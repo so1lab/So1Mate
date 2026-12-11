@@ -1,0 +1,20 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 1,
+  "id": "mori.qq",
+  "name": "QQ 机器人",
+  "version": "1.1.0",
+  "author": "守一桌伴 · 示例",
+  "license": "CC0-1.0",
+  "description": "接收官方 QQ 机器人通知，让桌宠提醒你。只登记事件类别和数量。",
+  "kind": "bridge",
+  "permissions": ["events.publish", "tools.provide"],
+  "publishes": ["message.received", "message.sample"],
+  "rules": [
+    {"on": "plugin.mori.qq.message.sample", "intent": "attentive", "bubble": "这是一条 QQ 连接测试通知。", "cooldownSeconds": 15},
+    {"on": "plugin.mori.qq.message.received", "intent": "attentive", "bubble": "QQ 机器人收到一条新消息。", "cooldownSeconds": 15}
+  ],
+  "tools": [
+    {"id": "recent-messages", "name": "查看 QQ 机器人近期通知", "description": "统计连接器最近 30 分钟收到的 QQ 机器人消息通知，无需参数。"}
+  ]
+}

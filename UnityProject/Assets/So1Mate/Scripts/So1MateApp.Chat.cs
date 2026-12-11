@@ -1,0 +1,483 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+
+namespace Mori {
+ public sealed partial class So1MateApp {
+  readonly List<ChatLine> conversation=new List<ChatLine>();
+  readonly ConversationSession session=new ConversationSession();
+  IConversationBackend conversationBackend;
+  ModelStatus modelStatusLive=>session.Status;
+  ChatMemorySuggestion memorySuggestion;
+  OperationSuggestion operationSuggestion;
+  string chatReply;
+  bool hasApiKey;
+  int chatRevision;
+  bool CanRetryChat=>session.RetryPrompt!=null&&modelStatusLive?.pending!=true&&(Settings.connection.enabled||SelfManagedChat);
+
+  bool SelfManagedChat=>emotionCore?.SelfManagedChat==true;
+  bool ChatBackendAvailable=>SelfManagedChat||(Settings.connection.enabled&&(!ModelEndpoint.RequiresKey(Settings.connection.provider)||hasApiKey));
+
+  void InitializeChat() {
+   var config=Settings.connection;
+   hasApiKey=desktop.Available&&ModelCredentials.HasKey(config);
+   session.Configure(ModelEndpoint.ChatUrl(config));
+  }
+
+  void SaveModelProfile(ModelProfile proposed,string key) {
+   var profile=ModelEndpoint.Normalize(proposed);
+   if(!string.IsNullOrWhiteSpace(key))ModelCredentials.SaveKey(profile,key.Trim());
+   var before=Settings.connection;
+   bool destinationChanged=before.provider!=profile.provider||before.baseUrl!=profile.baseUrl||before.model!=profile.model;
+   if(destinationChanged||before.includeMemory!=profile.includeMemory||!profile.enabled)
+    InvalidateModelContext();
+   else CancelModelRequest(false);
+   Settings.connection=profile;memory.Save();InitializeChat();
+  }
+
+  void RemoveModelKey() {
+   ModelCredentials.DeleteKey(Settings.connection);
+   InvalidateModelContext();Settings.connection.enabled=false;memory.Save();InitializeChat();
+  }
+
+  void InvalidateModelContext() {
+   CancelAnchoredGesture();ClearQuestion();session.ClearContext();memorySuggestion=null;DismissCapabilitySuggestion();chatRevision++;
+  }
+
+  void StoreUserPreference(string id,string label,string content,string personaId=null,bool localOnly=false) {
+   label=Required(label,26,"记忆标题");
+   var existing=string.IsNullOrEmpty(id)?memory.Value.memories.Find(m=>m.label==label&&m.personaId==personaId)?.id:id;
+   memory.Remember(existing,label,Required(content,160,"记忆内容"),personaId,localOnly);
+   InvalidateModelContext();
+  }
+
+  void AcceptMemorySuggestion() {
+   var candidate=memorySuggestion??throw new InvalidOperationException("当前没有可保存的建议。");
+   var pendingOperation=operationSuggestion;
+   operationSuggestion=null;
+   try {StoreUserPreference(null,candidate.label,candidate.content,memory.CurrentPersonaId,true);}
+   finally {operationSuggestion=pendingOperation;}
+   AddChat("assistant","好，我记住了「"+candidate.label+"」。","已保存到本机");
+  }
+
+  void CancelModelRequest(bool note=true) {
+   if(!session.Cancel())return;
+   if(note)AddChat("notice","已停止等待这条回复。","本机");
+  }
+
+  void ResetChat() {
+   CancelDesktopLayout();actorTopic=false;lastActorScene=null;InvalidateModelContext();currentResponse=null;conversation.Clear();chatReply=null;desktopReply=null;chatRevision++;
+   chatHistoryDirty=Settings.saveLocalConversation;
+   FlushResidentHistory();
+  }
+
+  ResponseRecord currentResponse;
+  void AddChat(string role,string text,string source,ResponseRecord owner=null,bool silent=false) {
+   if(role=="user")currentResponse=new ResponseRecord{id=Guid.NewGuid().ToString("N"),personaId=memory.CurrentPersonaId,
+    goal="dialogue",delivery=QuietCompany||SilentDelivery(text)?"quiet":"normal",actionResult="none",expressionResult="none"};
+   var response=owner??currentResponse;
+   if(response?.personaId!=memory.CurrentPersonaId&&owner==null)response=null;
+   if(role=="assistant"&&response!=null&&response.plan==null)AttachTurnPlan(response,BuildTurnPlan(text,action:response.action,expression:response.expression,stayStill:holdDialoguePose));
+   var line=new ChatLine{response=response,personaId=response?.personaId??memory.CurrentPersonaId,role=role,text=text,time=DateTime.Now.ToString("MM-dd HH:mm"),source=source};
+   conversation.Add(line);
+   TrimConversation();
+   chatHistoryDirty=Settings.saveLocalConversation;
+   if(response!=null&&string.IsNullOrEmpty(response.status)&&role=="assistant")response.status="answered";
+   if(role=="assistant"&&line.personaId==memory.CurrentPersonaId)chatReply=Limit(text,150);
+   if(!silent)OnDesktopConversationLine(line);
+   chatRevision++;
+  }
+
+  const string AttachmentMarker="【用户提供的附件资料】";
+  void BeginAttachmentChat(string prompt,ChatAttachment[] files){
+   if(modelStatusLive.pending)throw new InvalidOperationException("请等上一条回复完成。");
+   if(files.Length>8||files.Any(f=>f==null||string.IsNullOrWhiteSpace(f.name)||f.name.Length>255||(f.excerpt?.Length??0)>6000))
+    throw new ArgumentException("附件数据不完整，请重新添加。");
+   bool ask=string.IsNullOrWhiteSpace(prompt)||prompt.Trim().TrimEnd('。','！') is "帮我看看" or "看看" or "帮我看看这个文件";
+   prompt=string.IsNullOrWhiteSpace(prompt)?"请介绍这些附件，并说明哪些内容可以读取。":prompt.Trim();
+   var titles=string.Join("、",files.Select(f=>f.name));
+   ClearQuestion();session.ForgetRetry();memorySuggestion=null;DismissCapabilitySuggestion();
+   CancelDesktopLayout();
+   AddChat("user",prompt+"\n附件 · "+titles,"你");
+   if(ask){AskQuestion("这份附件，你想先看什么？",new[]{"三句摘要","找出待办"},files);return;}
+   RespondToFiles(prompt,files);
+  }
+  void RespondToFiles(string prompt,ChatAttachment[] files){
+   var config=Settings.connection;
+   if(!ChatBackendAvailable){
+    if(prompt=="三句摘要"||prompt=="找出待办"){
+     var lines=files.Where(f=>!string.IsNullOrWhiteSpace(f.excerpt)).SelectMany(f=>f.excerpt.Split(new[]{'\n','。','！','？'},StringSplitOptions.RemoveEmptyEntries))
+      .Select(line=>line.Trim()).Where(line=>line.Length>0);
+     bool tasks=prompt=="找出待办";
+     if(tasks)lines=lines.Where(line=>line.Contains("待办")||line.Contains("需要")||line.Contains("记得")||line.Contains("[ ]")||line.IndexOf("TODO",StringComparison.OrdinalIgnoreCase)>=0);
+     var found=lines.Take(tasks?6:3).Select(line=>"· "+Limit(line,130)).ToArray();
+     var result=found.Length==0?(tasks?"已读取的文字里没有找到明确标记的待办。":"没有可摘录的正文。"):
+      (tasks?"从正文中找到的待办线索：":"本地摘录的前三句：")+"\n"+string.Join("\n",found);
+     AddChat("assistant",result,"本机 · 文件摘录");return;
+    }
+    string summary=string.Join("\n",files.Select(f=>f.name+" · "+f.size+" 字节"+(string.IsNullOrEmpty(f.excerpt)?"（仅文件信息）":"\n"+Limit(f.excerpt,180))));
+    AddChat("assistant","已收到附件。本地预览：\n"+summary+"\n开启模型后可重新附上文件并提问。","本机 · 文件预览");return;
+   }
+   BeginModelRequest(AttachmentMarker+"\n"+JsonUtility.ToJson(new AttachmentQuestion{question=prompt,files=files}),false);
+  }
+  [Serializable] sealed class AttachmentQuestion{public string question;public ChatAttachment[] files;}
+  void BeginChat(string prompt) {
+   prompt=prompt?.Trim();
+   if(string.IsNullOrEmpty(prompt))throw new ArgumentException("请填写对话内容。");
+   if(HandleDialogueInterruption(prompt))return;
+   if(modelStatusLive.pending)throw new InvalidOperationException("上一条还在等待，你可以先点「停止等待」。");
+   peerLookUntil=0;CancelAnchoredGesture("new_user_turn");chatAttentionUntil=0;
+   string instruction=prompt.TrimEnd('。','！','？','!','?');
+   bool resume=instruction is "可以动了" or "继续动吧";
+   if(!DialogueInterruption.IsStop(prompt)&&(resume||RequestedSpokenAction(prompt)!=null||
+     ExplicitTravel.IsMatch(instruction)||GestureMemory.TryName(prompt,out _,out var skillKind)&&skillKind=="action")){
+    holdDialoguePose=false;
+    if(resume)quietCompanyUntil.Remove(memory.CurrentPersonaId);
+   }
+   if(resume){
+    ClearQuestion();
+    AddChat("user",prompt,"你");
+    ShowChatLine("好，我在。","本机 · 对话动作");
+    return;
+   }
+   bool afterChoice=modelQuestion;
+   CancelDesktopLayout();
+   ClearQuestion();session.ForgetRetry();
+   AddChat("user",prompt,"你");
+   StopDialogueTravelForTurn(prompt);
+   if(TryRecallMail(prompt,out string recall,out var previousRun)){
+    currentResponse.goal="recall_mail";currentResponse.relatedOperationId=previousRun?.id;
+    if(previousRun!=null)RecordTurnEffect(currentResponse,"lookup",previousRun.id,previousRun.status,previousRun.detail);
+    PresentChat(recall,"本机 · 查询回执");return;
+   }
+   memorySuggestion=null;DismissCapabilitySuggestion();
+   try {
+    if(prompt.TrimEnd('。','？','！') is "陪我聊聊" or "问我一个问题"){
+     CoreDialogue("question",null,null,prompt);return;
+    }
+    if(RelationChat(prompt))return;
+    if(TryDialogueWalkCommand(prompt))return;
+    if(TryOpenAppChat(prompt))return;
+    if(TryActorQuestion(prompt)||TryDesktopLayoutChat(prompt))return;
+    if(TryLocalChat(prompt,out string local)) {PresentChat(local,"本机 · 任务与设置");return;}
+    if(TryNamedChatGesture(prompt))return;
+    if(TryKnowledgeAnswer(prompt,out string knowledgeReply)){PresentChat(knowledgeReply,"本机 · 知识库");return;}
+    if(emotionCore!=null&&!emotionCore.Ready)StartCoroutine(RouteAfterHandshake(prompt,dialogueGeneration,afterChoice));
+    else RouteChat(prompt,afterChoice);
+   } catch(ArgumentException error) {AddChat("notice",error.Message,"本机");}
+     catch(InvalidOperationException error) {AddChat("notice",error.Message,"本机");}
+     catch(System.IO.IOException error) {AddChat("notice",error.Message,"本机");}
+  }
+
+  System.Collections.IEnumerator RouteAfterHandshake(string prompt,int generation,bool afterChoice){
+   float until=Time.realtimeSinceStartup+2;
+   while(!emotionCore.Ready&&generation==dialogueGeneration&&Time.realtimeSinceStartup<until)yield return null;
+   if(generation==dialogueGeneration&&!modelStatusLive.pending)RouteChat(prompt,afterChoice);
+  }
+  void RouteChat(string prompt,bool afterChoice=false){
+   // A connected dialogue model evaluates the full turn before the offline phrase planner.
+   if(ChatBackendAvailable){BeginModelRequest(prompt,false,afterChoice);return;}
+   if(emotionCore?.CompanionPlanning==true){
+    var e=Observe("appraise");e.text=prompt;e.resting=QuietCompany;e.recentSuccess=e.resting&&companySuccess.Contains(e.persona);e.roleNote=memory.RoleNote;e.personaName=memory.CurrentPersona.name;
+    var names=memory.Value.memories.Where(m=>m.label=="称呼"&&(m.personaId==e.persona||string.IsNullOrEmpty(m.personaId)));
+    e.address=Limit(names.OrderByDescending(m=>m.personaId==e.persona).FirstOrDefault()?.content??"",18);
+    e.recentEffort=conversation.Take(Math.Max(0,conversation.Count-1)).Reverse().Take(4)
+     .Any(line=>line.personaId==e.persona&&line.role=="user"&&(line.text.Contains("再试")||line.text.Contains("最后一次")));
+    int generation=dialogueGeneration;
+    emotionCore.Send(e,reply=>{
+     if(generation!=dialogueGeneration||!Current(e))return;
+     if(reply?.kind=="companion"&&!string.IsNullOrWhiteSpace(reply.text)){
+      ApplyCompany(reply);Receipt(e,reply,true);
+     }else RouteOrdinary(prompt);
+    });
+   }else RouteOrdinary(prompt);
+  }
+  void RouteOrdinary(string prompt){
+   if(ChatBackendAvailable)BeginModelRequest(prompt,false);
+   else PresentOfflineChat(prompt);
+  }
+
+  bool TryLocalChat(string prompt,out string reply) {
+   string command=prompt.TrimEnd('。','！','!','？','?').Trim();
+   if(TryDesktopRestCommand(command,out reply))return true;
+   if(TryDesktopSourceAnswer(command,out reply))return true;
+   if(IsUnreadRequest(command)){
+    if(currentResponse.delivery=="quiet")KeepQuietCompany(180);
+    currentResponse.goal=MailUnreadTool;
+    CapabilityRun mail;
+    try {mail=StartCapability(MailUnreadTool,"chat",true);}
+    catch(InvalidOperationException error){currentResponse.status="not_started";currentResponse.detail=error.Message;throw;}
+    operationSuggestion=new OperationSuggestion{id=mail.toolId,receiptId=mail.id,label=mail.name};
+    reply="要查收件箱的未读数量吗？";return true;
+   }
+   if(System.Text.RegularExpressions.Regex.IsMatch(command,@"^(?:请\s*)?(?:帮我\s*)?(?:检查(?:一下)?|查看(?:一下)?|看一下)\s*(?:指定|授权)(?:的)?文件夹$")){
+    StartCapability(FolderCapability.Id,"chat",false);
+    reply="我去检查你授权的文件夹，查完就告诉你。";return true;
+   }
+   if(System.Text.RegularExpressions.Regex.IsMatch(command,@"^(?:请\s*)?(?:帮我\s*)?(?:(?:检查|查看)(?:一下)?|看一眼|看一下)\s*演示目录(?=$|[\s，,。]|等我|晚点)")) {
+    bool later=Settings.focus||command.Contains("晚点")||command.Contains("忙完")||command.Contains("专注");
+    BeginWatch(null,later);reply=QuietCompany?"好，我查完留着，等你问。":later?"我去看看演示目录。查完后等你有空，再问你要不要听结果。":"我去看看演示目录，查完就回来。";return true;
+   }
+   if(command=="结束专注"||command=="我忙完了"){
+    SetFocus(false);
+    if(command=="我忙完了"&&memory.Value.task?.personaId==memory.CurrentPersonaId&&WatchReportOffered&&ReportWatch(force:true,transcript:false))reply=lastAction;
+    else reply="好，专注结束了。";
+    return true;
+   }
+   if(command=="进入专注"||command=="我在忙"){SetFocus(true);reply="我在旁边安静陪你。";return true;}
+   if(command=="取消待办"||command=="停止检查"){
+    reply=memory.CancelCheck()?"好，这件事先放下。":"目前没有待检查或待汇报的事项。";return true;
+   }
+   if(command=="现在汇报"||command=="汇报任务结果"){
+    reply=ReportWatch(force:true,transcript:false)?lastAction:DescribeWatch();return true;
+   }
+   if(command.Contains("任务进度")||!QuietCompany&&command.Contains("做到哪")||command.Contains("检查完")||command=="你在做什么") {
+    reply=command=="你在做什么"?BehaviorMind.Label(mind.State)+"。"+mind.Reason:DescribeWatch();return true;
+   }
+   if(command.StartsWith("记住：",StringComparison.Ordinal)||command.StartsWith("记住:",StringComparison.Ordinal)) {
+    string pair=command.Substring(3).Trim();int split=pair.IndexOfAny(new[]{'=','＝'});
+    if(split<1)throw new ArgumentException("用「记住：标题=内容」，例如「记住：称呼=小林」。");
+    StoreUserPreference(null,pair.Substring(0,split),pair.Substring(split+1));
+    reply="我记下了。你随时可以在「我们的相处」里更正。";return true;
+   }
+   reply=null;return false;
+  }
+
+  string DescribeWatch() {
+   var task=memory.Value.task;
+   return task?.phase switch {
+    "checking"=>"我还在检查文件夹。", "waiting"=>Settings.focus?"已经查完，等你结束专注后我会问你。":"已经查完。你可以说「现在汇报」。",
+    "reported" or "failed" or "cancelled" or "interrupted"=>task.result,
+    "expired"=>"上次检查已过期，可以重新发起。",_=>"手上没有正在检查的事项。"
+   };
+  }
+
+  string OfflineChat(string prompt) {
+   if(prompt.TrimEnd('？','?','。','！','!') is "你是谁" or "介绍一下自己" or "你是什么角色"){
+     return "我是「"+(memory.CurrentPersona.name)+"」。"+Limit(memory.RoleNote,180);
+   }
+   if(prompt.Contains("你好")||prompt.Contains("在吗")) {
+    var name=(memory.Value.memories.Find(m=>m.personaId==memory.CurrentPersonaId&&m.label=="称呼")??
+     memory.Value.memories.Find(m=>string.IsNullOrEmpty(m.personaId)&&m.label=="称呼"))?.content;
+    return string.IsNullOrEmpty(name)?memory.CurrentPersona.tone=="俏皮"?"在呢。要我在旁边陪你吗？":"你好，我在这里。":"你好，"+Limit(name,18)+"。我在这儿。";
+   }
+   return "我现在用本地模式。可以试试「你在做什么」「检查演示目录，等我忙完再说」或「记住：称呼=小林」。自由对话在「AI 与连接」中开启。";
+  }
+
+  void BeginModelRequest(string prompt,bool test,bool afterChoice=false) {
+   if(modelStatusLive.pending)throw new InvalidOperationException("上一条请求还在处理。");
+   var config=Settings.connection;
+   if(SelfManagedChat)config=new ModelProfile{provider="core",baseUrl="",model="本地核心",enabled=true,includeMemory=config.includeMemory,desktopBubble=config.desktopBubble};
+   if(ModelEndpoint.RequiresKey(config.provider)&&!hasApiKey)throw new InvalidOperationException(ModelEndpoint.MissingKey(config.provider));
+   var plan=test?null:PlanGestures(prompt);
+   var offered=test?Array.Empty<CapabilityDefinition>():OfferedCapabilities(prompt);
+   string context=test?"":ModelContext(prompt,plan,offered);
+   if(prompt.StartsWith(AttachmentMarker,StringComparison.Ordinal)){
+    context=memory.CurrentPersona.name;
+    plan=null;offered=Array.Empty<CapabilityDefinition>();
+   }
+   var turn=session.Begin(context,prompt,test,afterChoice);
+   conversationBackend??=new ModelConnection(()=>profileDirectory,()=>memory.CurrentPersonaId);
+   StartCoroutine(conversationBackend.Ask(config,turn,result=>FinishModelRequest(turn,config,result,plan,offered)));
+  }
+
+  void RetryModelChat(){
+   if(!CanRetryChat)throw new InvalidOperationException("当前没有可以重试的消息。");
+   BeginModelRequest(session.RetryPrompt,false,session.RetryAfterChoice);
+  }
+
+  CapabilityDefinition[] OfferedCapabilities(string prompt){
+   string requestedApp=RequestedAppTool(prompt);
+   return CapabilityCatalog().Where(item=>item.view.available&&(!IsAppTool(item.view.id)||item.view.id==requestedApp))
+    .OrderByDescending(item=>item.view.id==requestedApp||prompt.IndexOf(item.view.name,StringComparison.OrdinalIgnoreCase)>=0)
+    .Take(16).ToArray();
+  }
+
+  string ModelContext(string prompt,GesturePlan plan=null,CapabilityDefinition[] offered=null,PersonaProfile preview=null) {
+   plan??=PlanGestures(prompt);
+   var operations=new List<string>();
+   if(preview==null&&Settings.demoFiles&&memory.Value.task?.phase is not ("waiting" or "checking"))operations.Add("inspect_demo");
+   if(preview==null&&Settings.icons)operations.Add("gaze_desktop_icon");
+   var avatar=memory.Avatar(Settings.avatarId);
+   var persona=preview??memory.CurrentPersona;
+   var task=memory.Value.task;
+   if(task?.personaId!=memory.CurrentPersonaId)task=null;
+   var previous=conversation.Where(line=>line.role=="assistant"&&line.personaId==memory.CurrentPersonaId&&line.response!=null)
+    .Reverse().GroupBy(line=>line.response.id).Take(3).Select(group=>{
+     var record=group.First().response;
+     return new RecentInteraction{goal=record.goal,action=record.action,outcome=record.actionResult,reason=record.bodyReason,basis=record.plan?.body?.basis,expression=record.expressionResult=="shown"?record.expression:null};
+    }).ToArray();
+   var agreements=new List<CompanyAgreement>();
+   if(holdDialoguePose)agreements.Add(new CompanyAgreement{scope="body",source="user_stop",ends="user_resumes_motion"});
+   if(QuietCompany)agreements.Add(new CompanyAgreement{scope="company",source="quiet_request",ends="resume_or_expiry",
+    remainingSeconds=Mathf.CeilToInt(quietCompanyUntil[memory.CurrentPersonaId]-Time.realtimeSinceStartup)});
+   if(task?.reportOnRequest==true&&task.phase is ("checking" or "waiting"))
+    agreements.Add(new CompanyAgreement{scope="folder_report",source="quiet_request",ends="asked_or_task_closed",subject=task.id});
+   var facts=new ChatContext{desktopNow=preview==null?ObservePresence():null,verifiedScene=currentResponse!=null&&currentResponse.goal=="inspect_actor"?lastActorScene:null,conversationActor=ConversationTarget(),lastPeerQuestion=peerObserver==memory.CurrentPersonaId&&Time.unscaledTime-peerAskedAt<120?lastPeerLine:null,selfPersonaId=memory.CurrentPersonaId,selfAppearance=CurrentAppearance(),otherActor=Settings.windows&&Time.unscaledTime-companionsObservedAt<45?lastActorScene?.other:null,selfRegion=desktop.Available?OwnScreenRegion(desktopMonitors):null,
+    lastCompanionObservation=Settings.windows&&Time.unscaledTime-companionsObservedAt<45?observedCompanions:null,
+    companionObservationAgeSeconds=Settings.windows&&observedCompanions!=null&&Time.unscaledTime-companionsObservedAt<45?(int)(Time.unscaledTime-companionsObservedAt):-1,
+    agreements=agreements.ToArray(),role=persona.name,tone=persona.tone,selfDescription=persona.SelfDescription(),personaTrial=preview!=null,avatarName=avatar?.name,avatarRoleNote=avatar?.notes?.role,
+    posture=DialoguePosture,observation=desktopObservation,latestOperation=LatestOperationContext(),currentState=BehaviorMind.Label(mind.State),focused=mind.Quiet,resting=QuietCompany,
+    recentInteractions=previous,lastHandling=RecentHandling(),reportOnRequest=task?.reportOnRequest==true,taskPhase=task?.phase??"none",actions=plan.actions,expressions=plan.expressions,moves=plan.moves,
+    unavailableActions=GestureDirectory(plan.unavailableActions),unavailableExpressions=GestureDirectory(plan.unavailableExpressions),operations=operations,
+    capabilities=(offered??OfferedCapabilities(prompt)).Select(item=>new ToolHint{id=item.view.id,name=item.view.name,description=item.view.description}).ToArray()};
+   return JsonUtility.ToJson(facts);
+  }
+
+  void FinishModelRequest(ConversationTurn turn,ModelProfile config,ConversationResult result,GesturePlan plan,CapabilityDefinition[] offered) {
+   if(!session.Finish(turn,result))return;
+   if(turn.Test){managerNotice=modelStatusLive.detail;return;}
+   if(result.Error!=null){AddChat("notice",result.Error+" 可以重试上条消息。","模型连接");return;}
+   var reply=result.Reply;
+   string text=WithoutSelfAction(reply.text.Trim(),out var spokenAction);
+   bool containedOnlyAction=string.IsNullOrWhiteSpace(text);
+   if(containedOnlyAction)text="我听见啦。";
+   session.UseDisplayedReply(text);
+   if(turn.Prompt.StartsWith(AttachmentMarker,StringComparison.Ordinal)){ShowChatLine(text,config.model);return;}
+   if(liveDialogueCheck)liveModelReply=reply;
+   if(currentResponse!=null){
+    if(!string.IsNullOrWhiteSpace(reply.responseGoal))currentResponse.goal=Limit(reply.responseGoal,160);
+    if(reply.delivery=="quiet")currentResponse.delivery="quiet";
+   }
+   var subject=PeerReferent;
+   if(currentResponse!=null&&subject!=null&&reply.discussedActor==subject.actorRef){
+    currentResponse.actorRef=subject.actorRef;currentResponse.actorName=subject.actorName;currentResponse.actorAlias=subject.actorAlias;
+    var quote=reply.stanceQuote?.Trim();
+    if(reply.stanceKind is "affect" or "preference" && !string.IsNullOrEmpty(quote)&&quote.Length<=180&&text.Contains(quote)){
+     currentResponse.actorStanceKind=reply.stanceKind;currentResponse.actorStanceQuote=quote;
+    }
+   }
+   if(plan!=null)plan.style=reply.expressionStyle;
+
+   string requestedAction=RequestedSpokenAction(turn.Prompt);
+   if(reply.company=="resume")quietCompanyUntil.Remove(memory.CurrentPersonaId);
+   if(reply.company=="quiet"&&requestedAction==null){
+    KeepQuietCompany(180);
+    companySuccess.Remove(memory.CurrentPersonaId);
+    // The company preference and an explicitly requested task may coexist.
+   }
+   if(reply.intent=="recall_folder_check"&&memory.Value.task?.personaId==memory.CurrentPersonaId){
+    bool reported=ReportWatch(force:true,transcript:false);
+    string resultText=reported?lastAction:DescribeWatch();
+    RecordTurnEffect(currentResponse,"lookup",memory.Value.task.id,memory.Value.task.phase,resultText);
+    session.UseDisplayedReply(resultText);ShowChatLine(resultText,"本机 · 目录回执");return;
+   }
+   if(RouteActorMove(reply,plan,turn.Prompt))return;
+   var contract=requestedAction!=null?BodyGoal("perform_intent",requestedAction,"same_intent","user_request"):
+    reply.bodyScope=="free"?BodyGoal("respond_freely",null,"any_ready","user_delegated"):
+    (reply.bodyScope=="intent"||reply.bodyRequest=="perform")?BodyGoal("perform_intent",reply.actionIntent,"same_intent","model_interpretation"):null;
+   currentResponse.pendingBody=contract;
+   bool superseded=plan!=null&&plan.epoch!=bodyEpoch;
+   if(superseded){plan.still=true;currentResponse.bodyReason="body_context_changed";}
+   bool restrained=reply.participation is "words" or "face";
+   // Named actions keep their established path. A discretionary encore can be declined.
+   bool minimal=superseded||(restrained||QuietCompany)&&requestedAction==null&&contract?.successCondition!="perform_intent";
+   if((!minimal||reply.bodyRequest is "inventory" or "recall_move")&&HandleBodyRequest(reply,plan,turn.Prompt,config.model))return;
+   if(plan!=null&&(reply.expressionTone is "firm_decline" or "gentle_decline" or "comfort"))plan.style="subdued";
+   string exactAction=requestedAction??spokenAction;
+   bool suppressBody=minimal||plan?.still==true||requestedAction==null&&
+    (reply.company=="quiet"||reply.delivery=="quiet"||reply.actionIntent=="none");
+   string actionId=suppressBody?null:exactAction==null?SelectDialogueAction(plan,reply):SpokenActionId(plan,exactAction);
+   if(actionId!=null&&requestedAction!=null)text=WithoutStalePause(text);
+   bool describeAction=!suppressBody&&(reply.describeAction||exactAction!=null);
+   string expression=reply.participation=="words"?null:SelectDialogueExpression(plan,reply);
+   var capability=offered.FirstOrDefault(item=>item.view.id==reply.intent);
+   if(capability==null&&!QuietCompany&&reply.company!="quiet"&&!turn.AfterChoice&&reply.options!=null){
+    var choices=reply.options.Where(x=>!string.IsNullOrWhiteSpace(x)).Select(x=>x.Trim()).Distinct().Take(2).ToArray();
+    if(choices.Length==2){
+     string prompt=WithoutSelfAction(reply.choicePrompt,out _);
+     if(string.IsNullOrWhiteSpace(prompt)||prompt.Length>72)prompt="接下来你想选哪一个？";
+     if(currentResponse!=null)currentResponse.status="awaiting_choice";
+     DeliverModelLine(text,config.model,actionId,expression,plan,null,describeAction,
+      line=>AskQuestion(prompt,choices,fromModel:true,fullReply:line));
+     return;
+    }
+   }
+   string candidateLabel=Limit(reply.rememberLabel,26),candidateValue=Limit(reply.rememberValue,160);
+   if(!Relation().pauseLearning&&candidateLabel.Length>0&&candidateValue.Length>0)memorySuggestion=new ChatMemorySuggestion{label=candidateLabel,content=candidateValue};
+   operationSuggestion=reply.intent switch {
+    "inspect_demo" when Settings.demoFiles&&memory.Value.task?.phase is not ("waiting" or "checking")=>
+     new OperationSuggestion{id=reply.intent,label="只读检查演示目录"},
+    "gaze_desktop_icon" when Settings.icons=>new OperationSuggestion{id=reply.intent,label="读取图标位置并看过去"},
+    _=>null
+   };
+   if(operationSuggestion==null&&capability!=null){
+    bool desktopTool=IsDesktopTool(capability.view.id);
+    try{
+     var receipt=StartCapability(capability.view.id,"model",!desktopTool,offeredGrant:capability.grantId);
+     if(desktopTool){
+      text=DesktopToolReply(receipt);
+      if(receipt.status=="awaiting_confirmation")operationSuggestion=OrganizeSuggestion(receipt);
+     }else operationSuggestion=new OperationSuggestion{id=receipt.toolId,receiptId=receipt.id,label=receipt.name+" · "+receipt.scope};
+    }catch(Exception error)when(error is ArgumentException or InvalidOperationException or System.IO.IOException or UnauthorizedAccessException){
+     text="当前无法发起这项能力。"+error.Message;
+    }
+   }
+   bool walking=false;
+   if(!minimal&&!string.IsNullOrEmpty(reply.moveId)){
+    var move=plan?.moves?.Find(item=>item.id==reply.moveId);
+    walking=move!=null&&plan.avatarRevision==gestureAvatarRevision&&operationSuggestion==null&&capability==null&&
+     StartDialogueWalk(move,currentResponse);
+    if(!walking)SetDialogueWalkReceipt(currentResponse,reply.moveId,"skipped",feet.x,feet.x);
+   }
+   DeliverModelLine(text,config.model,walking?null:actionId,expression,plan,
+    walking||suppressBody||exactAction!=null?null:reply.scene,describeAction,
+    draft:reply.performance,legacyAnchor:reply.actionAnchor,requestedSentence:RequestedActionSentence(turn.Prompt),
+    actionIntent:exactAction??reply.actionIntent,prompt:turn.Prompt);
+  }
+
+  OperationSuggestion OrganizeSuggestion(CapabilityRun run)=>new OperationSuggestion{
+   id=run.toolId,receiptId=run.id,label="整理文件 · 查看完整计划",plan=run.detail
+  };
+
+  int organizeReviewRequest;
+  void RunSuggestedOperation(string expectedReceipt=null) {
+   var candidate=operationSuggestion??throw new InvalidOperationException("当前没有可执行的建议。");
+   if(candidate.receiptId!=null){
+    if(candidate.id==OrganizeTool&&!string.Equals(expectedReceipt,candidate.receiptId,StringComparison.Ordinal))
+     throw new InvalidOperationException("请打开并确认当前整理计划。");
+    ConfirmCapability(candidate.receiptId);
+    operationSuggestion=null;
+    AddChat("notice","已确认："+candidate.label+"。","本机");
+    return;
+   }
+   switch(candidate.id) {
+    case "inspect_demo":BeginWatch(null,Settings.focus);break;
+    case "gaze_desktop_icon":ScanDesktopIcons();break;
+    default:throw new InvalidOperationException("不支持这个操作。");
+   }
+   operationSuggestion=null;
+   AddChat("notice","已开始："+candidate.label+"。","本机 · 已确认");
+  }
+
+  void PresentChat(string text,string source,string expression=null,string actionId=null,GesturePlan plan=null,string scene=null) {
+   if(scene=="greeting"&&string.IsNullOrEmpty(actionId)&&string.IsNullOrEmpty(expression)&&HasWelcomeRule()){Welcome(false);return;}
+   if(source=="本机"&&KnownScene(scene)){
+    string line=SceneFor(memory.Avatar(Settings.avatarId),scene).line;
+    if(!string.IsNullOrWhiteSpace(line))text=line;
+   }
+   if(plan==null||plan.avatarRevision==gestureAvatarRevision){
+    if(!string.IsNullOrEmpty(actionId)||!string.IsNullOrEmpty(expression))ApplyChatGesture(plan,expression,actionId);
+    else if(CanStyleBody)PresentScene(scene,plan?.still==true);
+   }
+   ShowChatLine(text,source);
+  }
+
+  void ShowChatLine(string text,string source) {
+   AddChat("assistant",text,source);
+   if(PresentationNow.DialogueSpeech&&Settings.connection.desktopBubble)Say(Limit(text,100),5);
+  }
+
+  string LatestOperationContext(){
+   var run=capabilityJournal?.Runs.FirstOrDefault(r=>r.response!=null&&r.response.personaId==memory.CurrentPersonaId);
+   // Keep connector-provided free text out of model instructions.
+   return run==null?null:run.toolId+" / "+run.status+" / delivery="+run.response.delivery+" / posture="+run.response.completionPosture;
+  }
+  [Serializable] sealed class RecentInteraction {public string goal,action,outcome,expression,reason,basis;}
+  [Serializable] sealed class CompanyAgreement {public string scope,source,subject,ends;public int remainingSeconds;}
+  [Serializable] sealed class ChatContext {public DesktopPresence desktopNow;public SceneActors verifiedScene;public TalkTarget conversationActor;public ActorDescription selfAppearance,otherActor;public string lastPeerQuestion,selfPersonaId,selfRegion,lastCompanionObservation;public int companionObservationAgeSeconds;public CompanyAgreement[] agreements;public RecentInteraction[] recentInteractions;public string lastHandling;public bool reportOnRequest;public DesktopObservation observation;public string latestOperation;public string role,tone,selfDescription,avatarName,avatarRoleNote,currentState,taskPhase,posture;public bool focused,resting,personaTrial;public List<GestureHint> actions,expressions;public List<DialogueWalkOption> moves;public GestureDirectoryGroup[] unavailableActions,unavailableExpressions;public List<Fact> memories;public List<string> operations;public ToolHint[] capabilities;}
+  [Serializable] sealed class ToolHint {public string id,name,description;}
+  [Serializable] sealed class Fact {public string label,content;}
+ }
+}

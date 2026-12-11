@@ -1,0 +1,15 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 1,
+  "id": "mori.clock",
+  "name": "本机能力示例",
+  "version": "1.0.0",
+  "author": "守一桌伴 · 示例",
+  "license": "CC0-1.0",
+  "description": "允许桌宠请求独立的本机程序报告当前时间。",
+  "kind": "bridge",
+  "permissions": ["tools.provide"],
+  "tools": [
+    {"id": "local-time", "name": "读取本机时间", "description": "读取当前电脑时间。无需参数。"}
+  ]
+}

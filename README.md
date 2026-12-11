@@ -1,0 +1,119 @@
+# 守一桌伴（So1Mate）
+
+官方行为决策核心为 **So1Mate Core**，Windows 程序为 `So1MateCore.exe`。
+
+
+**0.8.17 · Windows x64 · 公开宿主工程。** 这是一个 Unity 3D 桌宠。Unity 宿主负责鼠标交互、角色表现、桌面对话、插件授权与执行回执。根目录的 `So1MateCore.exe` 是唯一随工程提供的预编译程序，负责情绪决策、长期记忆和模型对话。可以直接使用它，也可以接入自己的核心。
+
+## 使用与商业授权
+
+个人陪伴、学习、修改和非商业分享免费。个人在工作电脑上养桌宠、直播时桌宠自然入镜也可以。你可以单独销售原创插件，由用户自行安装。分享社区版时请附上对应许可，并确认角色、动作等素材允许该种分发或展示。
+
+出售桌宠或换皮版本、将它捆绑进收费产品，或用它运营收费服务，请事先联系守一取得书面授权。官方核心可随非商业版本免费分发原版 EXE，须附核心条款。涉及第三方素材的商业使用还需取得相应授权。
+
+[宿主许可与 SDK 适用范围](LICENSE.md) · [官方核心条款](CORE-LICENSE.md) · [联系守一](https://github.com/so1lab)
+
+## 目录导航
+
+~~~text
+So1Mate-Public/
+├── README.md
+├── .gitignore
+├── build.ps1                   Windows 构建入口
+├── So1MateCore.exe                官方闭源核心
+├── Notices/                    模型原始说明及第三方许可
+└── UnityProject/
+    ├── Assets/                 宿主 C#、场景、材质、内置模型与动作
+    ├── Packages/               Unity 包配置与内嵌 UniVRM 源码
+    ├── ProjectSettings/        Unity 版本、渲染与平台设置
+    ├── NativeManager/          原生管理页、桌面输入、托盘
+    ├── CapabilityWorker/       授权目录检查执行器
+    ├── PluginSdk/              扩展清单、示例客户端、连接器源码
+    ├── CoreSdk/                替代核心接入说明和离线 C# 示例
+    └── Docs/                   运行架构与情绪核心协议
+~~~
+
+修改桌面交互从 [Unity 主程序](UnityProject/Assets/So1Mate/Scripts/So1MateApp.cs) 进入。要看一次对话如何经过宿主、核心和插件，见[运行架构](UnityProject/Docs/运行架构.md)。
+
+## 编译并启动
+
+在 Windows x64 上安装并激活 Unity `6000.0.62f1`，通过 Unity Hub 安装 Windows Build Support（Mono）。准备 Python 3.12（`python`、`venv`、`pip`）和 Windows .NET Framework 4.x 编译器。首次构建需要能访问 Unity 与 Python 的包源，或具备相应缓存。
+
+在含有本 README 的目录打开 PowerShell，依次运行：
+
+~~~powershell
+.\build.ps1
+.\Windows\So1Mate.exe
+~~~
+
+默认构建读取同级 `So1MateCore.exe`，从源码编译 `So1MateManager.exe` 和 `So1MateCapability.exe`，并打包 QQ、邮箱连接器。请保留整个 `Windows\` 输出目录。首次启动后，把鼠标移到角色附近，点击脚下的聊天入口；右键角色或通过托盘可打开管理页。构建诊断见根目录生成的 `unity-build.log`。
+
+| 可选环境变量 | 用途 |
+|---|---|
+| `MORI_UNITY_EDITOR` | Unity 安装在其他位置时，指向 `Unity.exe` 的完整路径 |
+| `MORI_BUILD_OUTPUT` | 指定 Windows 成品输出目录 |
+| `SO1MATE_CORE_BINARY` | 指定本次要打包的兼容核心 EXE |
+| `MORI_CONNECTOR_BUILD` | 指定连接器虚拟环境与打包缓存的位置 |
+
+## 开发插件
+
+**行为包**可以只用清单订阅事件、触发预设表现。**能力插件**由清单和独立客户端组成。下面用时钟能力走一遍从打包到执行回执的流程。
+
+1. 构建并启动桌宠。在根目录运行下面的命令，生成一个 ZIP。`manifest.json` 应位于 ZIP 根目录。
+2. 打开「管理 → 扩展」，从本地 ZIP 安装并启用，到「开发者」选择该扩展，导出配对文件。将文件保存到个人配置目录，里面的令牌供该客户端使用。
+3. 启动下面的时钟客户端，把示例路径换成实际配对文件位置。构建目录中已经放好了它依赖的 `timer_client.py`。
+4. 打开「能力与授权」，授权「读取本机时间」并点击「调用测试」。客户端领取租约、读取时间、提交结果；在执行记录里可以看到该次调用的回执。
+
+~~~powershell
+New-Item -ItemType Directory -Force .\local-plugin | Out-Null
+Compress-Archive -Path .\UnityProject\PluginSdk\samples\tool\manifest.json -DestinationPath .\local-plugin\clock.zip -Force
+
+# 完成安装与配对后运行
+python .\Windows\So1Mate_Data\StreamingAssets\MoriExtensions\clock_client.py "$env:USERPROFILE\Documents\mori.clock.pairing.json"
+~~~
+
+开发自己的工具时，复制示例清单，更换扩展 ID、作者、工具 ID、名称和用途，在独立客户端中实现处理逻辑。接入点是 `capabilities.poll` 和 `capabilities.complete`；桌宠按清单授权，收到真实回执后才展示结果。[插件 SDK 与协议](UnityProject/PluginSdk/README.md) · [时钟清单](UnityProject/PluginSdk/samples/tool/manifest.json) · [客户端源码](UnityProject/PluginSdk/samples/tool/clock_client.py)
+
+## 接入自己的核心
+
+可以先把独立的离线示例编译为 EXE，再把它打进另一个输出目录。示例使用 .NET Framework 标准库，适合验证对话路由和记忆读写。
+
+~~~powershell
+$example = New-Item -ItemType Directory -Force .\local-core
+$compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+$binary = Join-Path $example.FullName 'So1MateCore.exe'
+& $compiler /nologo /codepage:65001 /r:System.Web.Extensions.dll ("/out:" + $binary) (Resolve-Path .\UnityProject\CoreSdk\OfflineExample.cs).Path
+if ($LASTEXITCODE) { throw '离线核心编译失败' }
+$env:SO1MATE_CORE_BINARY = $binary
+$env:MORI_BUILD_OUTPUT = Join-Path $PWD 'Windows-offline'
+.\build.ps1
+~~~
+
+退出当前桌宠，启动 `.\Windows-offline\So1Mate.exe`，输入「今天天气怎么样」一类普通消息。示例会返回带“替代模型回应”的固定文本，无需填写模型网址或密钥。重新打开 PowerShell 后，默认构建会再次选用工程根目录的官方核心。
+
+| 核心入口 | 需要实现的行为 |
+|---|---|
+| 常驻进程（无参数） | 标准输入输出交换 UTF-8 JSON Lines，响应 `hello` 为 `ready`。声明 `selfManagedChat: true` 可接管普通对话 |
+| `--model` | 接收一次模型任务，返回结构化正文、选项或表现建议；自管对话时 `provider` 为 `core` |
+| `--memory` | 加载、写入、删除记忆并返回快照；支持可选导入时声明 `memoryImport: true` |
+
+用户可以在「管理 → 我们的相处 → 换核心时带上记忆」导出 `.morimemory`，更换核心后预览并确认导入。文件包含人格关联和“仅本地”标记，属于用户的明文档案。[核心接入指南](UnityProject/CoreSdk/README.md) · [握手与行为协议](UnityProject/Docs/情绪核心接口.md) · [工作进程数据定义](UnityProject/Assets/So1Mate/Scripts/ServiceProtocol.cs)
+
+## 公开版素材
+
+默认角色 Vivi（ビビ）出自 pixiv 的 VRoid β Ver AvatarSample_2。模型、角色预览和图标均来自该 CC0 版本。公开版使用独立的 Windows 用户档案和托盘实例，可以与自用版并存。
+
+20 个内置动作分别来自 Quaternius 和 KayKit 的 CC0 动作包。逐文件来源、许可和校验值见[素材清单](Notices/ASSETS.md)。构建会将 Notices 一并放入 Windows 输出目录。宿主和官方核心的授权范围见上文「使用与商业授权」。
+
+## 匿名使用统计
+
+桌宠会向 `https://so1lab.com/api/so1mate/metrics` 上报两项计数。
+
+| 项目 | 计数时机 |
+|---|---|
+| 首次运行 | 同一个 Windows 用户第一次启动带统计功能的桌宠且托盘启动后计一次。日常启动、解压到新位置或覆盖升级沿用本地标记。旧版用户第一次运行新版也计一次。 |
+| 算力推荐页打开 | 从右键「投喂」或管理页「查看套餐」实际展示弹窗时计一次。关闭后重开再计一次。扫码、复制推广码和外链跳转不单独计数。 |
+
+上报只含事件类别和随机重试编号。每次打开推荐页都生成独立编号。服务端保存类别和编号摘要用于去重，此接口关闭访问日志；数据库不保存 IP、时间、设备标识或账号。联网时服务器仍需处理连接来源 IP。聊天、文件、API 密钥和用量不参与统计。
+
+本地状态位于 `%LOCALAPPDATA%\So1Mate\Metrics`。断网时事件留在本机，下次启动或托盘运行期间重试；删除本地标记会导致首次运行重新计数。如需停用，设用户环境变量 `SO1MATE_DISABLE_METRICS=1` 并重启桌宠。

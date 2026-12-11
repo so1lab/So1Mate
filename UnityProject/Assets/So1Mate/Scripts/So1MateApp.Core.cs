@@ -1,0 +1,134 @@
+using System;
+using System.IO;
+using UnityEngine;
+namespace Mori {
+ public sealed partial class So1MateApp {
+  CoreClient emotionCore;
+  float nextCoreTick,heldSeconds;
+  string gripId,settlingGrip;
+  int dialogueGeneration;
+  bool coreQuestion,tickPending;
+  string lastCoreReaction;
+  CoreEvent Observe(string kind,string context=null){
+   return new CoreEvent{kind=kind,id=Guid.NewGuid().ToString("N"),context=context,persona=memory.CurrentPersonaId,
+    avatar=Settings.avatarId,tone=memory.CurrentPersona.tone,state=mind.State,posture=DialoguePosture,quiet=mind.Quiet,
+    observation=desktopObservation,initiative=mind.Initiative,affinity=mind.Affinity};
+  }
+  bool Current(CoreEvent e)=>e.avatar==Settings.avatarId&&e.persona==memory.CurrentPersonaId;
+  void Receipt(CoreEvent e,CoreDecision r,bool applied){
+   var ack=Observe("receipt",e.id);ack.persona=e.persona;ack.avatar=e.avatar;
+   ack.selection=r.kind;ack.text=r.intent;ack.outcome=applied?"applied":"skipped";
+   emotionCore.Send(ack);
+  }
+  readonly System.Collections.Generic.Dictionary<string,float> quietCompanyUntil=new System.Collections.Generic.Dictionary<string,float>();
+  readonly System.Collections.Generic.HashSet<string> companySuccess=new System.Collections.Generic.HashSet<string>();
+  bool QuietCompany=>memory!=null&&quietCompanyUntil.TryGetValue(memory.CurrentPersonaId,out float until)&&Time.realtimeSinceStartup<until;
+  readonly System.Collections.Generic.Dictionary<string,(string interaction,float at)> recentHandling=new();
+  void NoteHandling(string interaction){
+   recentHandling[memory.CurrentPersonaId]=(interaction,Time.realtimeSinceStartup);
+  }
+  string RecentHandling()=>recentHandling.TryGetValue(memory.CurrentPersonaId,out var item)&&
+   Time.realtimeSinceStartup-item.at<120?item.interaction:null;
+  void KeepQuietCompany(float seconds){
+   quietCompanyUntil[memory.CurrentPersonaId]=Time.realtimeSinceStartup+seconds;
+   QuietRunningMail();
+   var task=memory.Value.task;
+   if(task?.personaId==memory.CurrentPersonaId&&(task.phase is "checking" or "waiting")&&!task.reportOnRequest){
+    task.reportOnRequest=true;memory.Save();
+   }
+  }
+  void ApplyCompany(CoreDecision reply){
+   if(reply.intent=="resume")quietCompanyUntil.Remove(memory.CurrentPersonaId);
+   else if(reply.intent=="quiet_company"){
+    if(reply.reportedSuccess)companySuccess.Add(memory.CurrentPersonaId);else companySuccess.Remove(memory.CurrentPersonaId);
+    KeepQuietCompany(Mathf.Clamp(reply.duration,1,600));
+   }
+   if(currentResponse!=null){
+    currentResponse.goal=reply.intent;
+    currentResponse.action=reply.pose;currentResponse.expression=reply.face;
+    currentResponse.actionResult=string.IsNullOrEmpty(reply.pose)?"none":"skipped";
+    currentResponse.expressionResult=string.IsNullOrEmpty(reply.face)?"none":"skipped";
+   }
+   string line=WithoutSelfAction(reply.text,out _);
+   PresentChat(string.IsNullOrWhiteSpace(line)?"我听见啦。":line,"So1Mate Core");
+   if(reply.pose=="Nod")StartDialogueNod(currentResponse);
+   if(reply.pose=="Look"&&CanStyleBody&&mind.State is ("Idle" or "Walk" or "Look" or "Wave" or "Sleep")){
+    if(currentResponse!=null)currentResponse.actionResult="started";
+    motions.StopAutomatic();mind.Set("Look","听见了，轻轻看你一眼。",1.4f);
+   }
+   if(CanStyleFace){
+    var face=pet.Expressions.Find(reply.face);
+    if(face!=null&&!face.binary&&GestureMemory.Permitted(face.chatMode,false)){
+     if(currentResponse!=null)currentResponse.expressionResult="shown";
+     expressionPlayback.Show(face.id,Mathf.Min(reply.expressionStyle=="subdued"?.22f:.3f,memory.CurrentPersona.expressionStrength),1.5f,false);
+    }
+   }
+  }
+  bool FreeToRoam=>dialogueWalk==null&&!placedHigh&&Time.unscaledTime>=peerLookUntil&&!holdDialoguePose&&Time.unscaledTime>=holdDialogueTravelUntil&&!DesktopObservationQuiet&&!Settings.focus&&!FocusEdgeHidesChat&&!QuietCompany&&mind.Autonomous&&PresentationNow.AmbientMovement&&!perched&&Time.time>=mind.Until;
+  void Think(bool near){
+   emotionCore.Pump();
+   if(QuietCompany&&CanPerform&&!motions.ManualBusy&&((mind.State is "Look" or "Wave" or "Sleep")&&Time.time>=mind.Until))mind.Set("Idle","按约定安静陪伴。",2);
+   if(tickPending||Time.unscaledTime<nextCoreTick)return;
+   nextCoreTick=Time.unscaledTime+.55f;tickPending=true;
+   var e=Observe("tick");e.available=FreeToRoam;e.near=near;
+   float stamp=mind.Until;
+   emotionCore.Send(e,r=>{
+    tickPending=false;
+    if(r?.kind!="pose")return;
+    bool apply=Current(e)&&FreeToRoam&&mind.Until==stamp&&mind.State==e.state&&mind.Quiet==e.quiet&&
+     (r.intent is "Idle" or "Look" or "Wave" or "Sleep");
+    if(apply){
+     bool resting=r.intent=="Sleep"&&StartAmbientRest(near?"sit":"lie");
+     if(!resting)mind.Set(r.intent,r.text,Mathf.Clamp(r.duration,1,15));
+    }
+    Receipt(e,r,apply);
+   });
+  }
+  void SenseLift(){
+   NoteHandling("lifted");
+   settlingGrip=null;gripId=Guid.NewGuid().ToString("N");
+   emotionCore.Send(Observe("lift",gripId));
+  }
+  void SenseRelease(bool interrupted){
+   if(gripId==null)return;
+   NoteHandling(interrupted?"handling_interrupted":"released");
+   heldSeconds=Time.time-liftStarted;
+   var e=Observe("release",gripId);e.duration=heldSeconds;emotionCore.Send(e);
+   settlingGrip=interrupted?null:gripId;
+  }
+  bool CanReactToLanding=>!QuietCompany&&!dragging&&!TaskBusy&&!avatarLoading&&!motions.ManualBusy&&!expressionPlayback.Manual&&!mind.Quiet&&!controlsVisible&&!desktopEditing&&pendingQuestion==null&&!DesktopWaiting&&!desktopExpanded&&!WatchReportOffered&&(perched||mind.State=="Idle");
+  void SenseSettled(){
+   if(settlingGrip==null||dragging||mind.State=="Fall"||Time.time<landingUntil||(perched&&Time.time<seatStarted+seatDuration))return;
+   var e=Observe("settled",settlingGrip);settlingGrip=null;e.duration=heldSeconds;e.available=CanReactToLanding;
+   float expires=Time.unscaledTime+2;
+   emotionCore.Send(e,r=>{
+    if(r?.kind!="react")return;
+    bool apply=Current(e)&&gripId==e.context&&CanReactToLanding&&e.state==mind.State&&Time.unscaledTime<expires;
+    if(apply){
+     if(!perched&&r.intent=="Look")mind.Set("Look","落稳后抬头看看你。",Mathf.Clamp(r.duration,1,4));
+     if(Settings.connection.desktopBubble)SetDesktopReply(r.text,"",4);
+     lastCoreReaction=e.context;AddEvent("情绪核心 · 落稳回应");
+    }
+    Receipt(e,r,apply);
+   });
+  }
+  void CoreDialogue(string kind,string context,string choice,string text,string originalPrompt=null){
+   var e=Observe(kind,context);e.selection=choice;e.text=text;
+   int generation=dialogueGeneration;
+   emotionCore.Send(e,r=>{
+    bool current=Current(e)&&generation==dialogueGeneration;
+    if(!current){if(r!=null)Receipt(e,r,false);return;}
+    if(r==null){AddChat("notice","情绪核心暂时没有回应，可以再问一次。","本机");return;}
+    switch(r.kind){
+     case "ask" when r.options?.Length==2 && !string.IsNullOrWhiteSpace(r.text):
+      AskQuestion(r.text,r.options);coreQuestion=true;break;
+     case "speak" when r.intent=="quiet_company":ApplyCompany(r);break;
+     case "speak":PresentChat(r.text,"情绪核心",scene:r.intent);break;
+     case "continue":ContinueWrittenAnswer(originalPrompt,text);break;
+     default:Receipt(e,r,false);return;
+    }
+    Receipt(e,r,true);
+   });
+  }
+ }
+}

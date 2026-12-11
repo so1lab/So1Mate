@@ -1,0 +1,12 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 1,
+  "id": "mori.agent",
+  "name": "智能体桌宠接口",
+  "version": "1.0.0",
+  "author": "守一桌伴",
+  "license": "CC0-1.0",
+  "description": "让已配对的本机智能体查询角色、请求桌面表现、查看执行回执。",
+  "kind": "bridge",
+  "permissions": ["pet.read", "pet.present"]
+}

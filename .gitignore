@@ -1,0 +1,15 @@
+/Windows*/
+/local-core/
+/local-plugin/
+/unity-build.log
+/verification.txt
+/UnityProject/Library/
+/UnityProject/Temp/
+/UnityProject/obj/
+/UnityProject/Logs/
+/UnityProject/UserSettings/
+/UnityProject/.vs/
+__pycache__/
+*.pyc
+*.pairing.json
+*.morimemory

@@ -1,0 +1,15 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 1,
+  "id": "mori.focus",
+  "name": "专注结束",
+  "version": "1.0.0",
+  "author": "守一桌伴 · 示例",
+  "license": "CC0-1.0",
+  "description": "结束专注后，让桌宠抬头打个招呼，提醒你活动一下。",
+  "kind": "behavior",
+  "rules": [
+    {"on":"focus.ended","intent":"attentive","bubble":"专注结束啦。起来活动一下吧！","cooldownSeconds":20},
+    {"on":"command.invoked","intent":"wave","bubble":"辛苦了，伸个懒腰吧！"}
+  ]
+}

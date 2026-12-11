@@ -1,0 +1,349 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using UnityEngine;
+
+namespace Mori {
+ internal sealed partial class PetMemory {
+  [Serializable] internal sealed class FaceSkill {
+   public string avatarId,expressionId,description,chatMode;
+   public bool dailyDefaultChecked,catalogDefaultChecked,chatModeCustomized;
+  }
+  [Serializable] internal sealed class Data {
+   public PetSettings settings=new PetSettings();
+   public List<AvatarProfile> avatars=new List<AvatarProfile>();
+   public List<RelationshipView> relationships=new List<RelationshipView>();
+   public List<PersonaProfile> personas=new List<PersonaProfile>();
+   public List<ActionProfile> actions=new List<ActionProfile>();
+   public bool dailyActionDefaultsChecked,catalogActionDefaultsChecked;
+   public List<FaceSkill> expressionSkills=new List<FaceSkill>();
+   public List<MemoryItem> memories=new List<MemoryItem>();
+   public List<MemoryItem> history=new List<MemoryItem>();
+   public WatchTask task;
+  }
+
+  readonly string directory, path;
+  public Data Value {get;private set;}
+  public string LoadNotice {get;private set;}
+  public PetMemory(string directory) {
+   this.directory=directory;
+   path=Path.Combine(directory,"pet-profile.json");
+   Directory.CreateDirectory(directory);
+   try { Value=File.Exists(path)?JsonUtility.FromJson<Data>(File.ReadAllText(path)):new Data(); }
+   catch(Exception e) {
+    Debug.LogWarning("Profile load: "+e.GetType().Name);
+    File.Copy(path,Path.Combine(directory,"unreadable-"+Guid.NewGuid().ToString("N")+".json"));
+    LoadNotice="配置无法读取，已备份原文件并载入默认设置。";
+    Value=new Data();
+   }
+   Value??=new Data();
+   Value.settings??=new PetSettings();
+   Value.settings.reaction??=new ReactionProfile();
+   var settings=Value.settings;
+   if(settings.conversationHistorySchema<1){
+    settings.saveLocalConversation=true;settings.conversationHistorySchema=1;
+   }
+   settings.display=DisplayProfile.Normalize(settings.display);
+   settings.reactions??=new List<ReactionProfile>();
+   settings.looks??=new List<AvatarLook>();
+   if(settings.connectionSchema<1) {
+    settings.connection=new ModelProfile {model=string.IsNullOrWhiteSpace(settings.deepSeekModel)?"deepseek-flash":settings.deepSeekModel,
+     enabled=settings.deepSeek,includeMemory=settings.modelMemory};
+    settings.connectionSchema=1;
+    if(settings.reactions.Count==0)settings.reactions.Add(settings.reaction);
+   }
+   try {settings.connection=ModelEndpoint.Normalize(settings.connection);}
+   catch(ArgumentException){settings.connection=new ModelProfile();}
+   foreach(var rule in settings.reactions)if(string.IsNullOrEmpty(rule.id))rule.id=Guid.NewGuid().ToString("N");
+   if(settings.reactions.Count>0)settings.reaction=settings.reactions[0];
+   Value.avatars??=new List<AvatarProfile>();
+   Value.relationships??=new List<RelationshipView>();
+   Value.personas??=new List<PersonaProfile>();
+   Value.actions??=new List<ActionProfile>();
+   Value.expressionSkills??=new List<FaceSkill>();
+   Value.memories??=new List<MemoryItem>();
+   try{LoadCoreMemory();}
+   catch(Exception e)when(e is IOException or InvalidOperationException){LoadNotice="长期记忆组件暂时不可用，已保留原档。";}
+   Value.history??=new List<MemoryItem>();
+   foreach(var relation in Value.relationships)
+    if(relation.lastResult=="正在回应"){relation.lastResult="上次回应在退出时中断";relation.revision++;}
+   if(Value.avatars.Find(a=>a.id=="builtin")==null)Value.avatars.Insert(0,new AvatarProfile());
+   if(Avatar(Value.settings.avatarId)==null)Value.settings.avatarId="builtin";
+   if(LoadNotice==null)RecoverAvatarDeletions();
+   bool initializedNotes=false;
+   foreach(var avatar in Value.avatars){
+    if(avatar.notesInitialized)continue;
+    avatar.notes=avatar.id=="builtin"?AvatarAttribution.BuiltIn():new AvatarNotes{
+     role="",design=Guid.TryParseExact(avatar.id,"N",out _)?AvatarAttribution.ReadDesign(AssetPath(avatar.id,".vrm")):""
+    };
+    avatar.notesInitialized=true;
+    initializedNotes=true;
+   }
+   for(int i=0;i<DesktopMotions.Labels.Length;i++) {
+    string id=DesktopMotions.BuiltInId(i);
+    if(Action(id)==null)Value.actions.Add(new ActionProfile{id=id,label=DesktopMotions.Labels[i],repetitions=i==1?3:i==18?6:1});
+   }
+   foreach(var action in Value.actions){
+    if(!action.restSequence||!string.IsNullOrEmpty(action.desktopRestRole))continue;
+    action.desktopRestRole=DesktopRestRole(action.label);
+    initializedNotes|=action.desktopRestRole!=null;
+   }
+   if(initializedNotes&&LoadNotice==null&&File.Exists(path)){
+    try{Save();}
+    catch(Exception error)when(error is IOException or UnauthorizedAccessException){Debug.LogWarning("Avatar notes migration: "+error.GetType().Name);}
+   }
+  }
+
+  public AvatarProfile Avatar(string id)=>Value.avatars.Find(a=>a.id==id);
+  public ActionProfile Action(string id)=>Value.actions.Find(a=>a.id==id);
+  internal static string DesktopRestRole(string label)=>label switch {
+   "地坐·坐下再起身"=>"sit",
+   "躺下·休息再起身"=>"lie",
+   _=>null
+  };
+
+  internal string PersonaId(AvatarProfile avatar)=>string.IsNullOrEmpty(avatar?.personaId)?avatar?.id??"builtin":avatar.personaId;
+  internal string CurrentPersonaId=>PersonaId(Avatar(Value.settings.avatarId));
+  internal PersonaProfile CurrentPersona=>Value.personas.Find(item=>item.id==CurrentPersonaId)??DefaultPersona(CurrentPersonaId);
+  internal PersonaProfile DefaultPersona(string id){
+   var settings=Value.settings;
+   return new PersonaProfile{id=id,name=id=="builtin"?settings.name:Avatar(id)?.name??settings.name,
+    tone=settings.tone,initiative=settings.initiative};
+  }
+  internal string RoleNote=>Avatar(CurrentPersonaId)?.notes?.role;
+  internal bool Applies(MemoryItem item)=>string.IsNullOrEmpty(item.personaId)||item.personaId==CurrentPersonaId;
+
+  internal bool SaveAvatarNotes(string id,AvatarNotes notes){
+   var avatar=Avatar(id)??throw new ArgumentException("找不到这个角色。");
+   if(notes==null)throw new ArgumentException("缺少角色档案内容。");
+   var role=NormalizeAvatarNote(notes.role,"角色设定");
+   var design=NormalizeAvatarNote(notes.design,"模型来源");
+   var appearance=NormalizeAvatarNote(notes.appearance,"外观描述");
+   var previous=avatar.notes;
+   bool roleChanged=(previous?.role??"")!=role;
+   roleChanged|=(previous?.appearance??"")!=appearance;
+   if(!roleChanged&&(previous?.design??"")==design)return false;
+   avatar.notes=new AvatarNotes{role=role,design=design,appearance=appearance};
+   try{Save();}
+   catch{avatar.notes=previous;throw;}
+   return roleChanged;
+  }
+
+  static string NormalizeAvatarNote(string value,string label){
+   var text=(value??"").Replace("\r\n","\n").Replace('\r','\n').Trim();
+   if(text.Length>AvatarNotes.MaxLength)throw new ArgumentException(label+"最多 "+AvatarNotes.MaxLength+" 字。");
+   return text;
+  }
+
+  internal void LoadSkills(string avatarId,List<ExpressionProfile> faces) {
+   bool changed=false;
+   foreach(var action in Value.actions){
+    if(!Value.dailyActionDefaultsChecked)changed|=GestureMemory.UpgradeActionDefault(action);
+    changed|=GestureMemory.Seed(action);
+    if(!Value.catalogActionDefaultsChecked)changed|=GestureMemory.BroadenMotionDefault(action);
+   }
+   if(!Value.dailyActionDefaultsChecked){Value.dailyActionDefaultsChecked=true;changed=true;}
+   if(!Value.catalogActionDefaultsChecked){Value.catalogActionDefaultsChecked=true;changed=true;}
+   foreach(var face in faces) {
+    var record=Value.expressionSkills.Find(s=>s.avatarId==avatarId&&s.expressionId==face.id);
+    GestureMemory.Seed(face,avatarId=="builtin");
+    if(record==null){record=new FaceSkill{avatarId=avatarId,expressionId=face.id};Value.expressionSkills.Add(record);}
+    if(!record.dailyDefaultChecked&&(face.id is "preset:blinkLeft" or "preset:blinkRight")){
+     if(GestureMemory.IsOldFaceDefault(face.id,record.description,record.chatMode)){
+      record.description=face.description;record.chatMode=face.chatMode;
+     }
+     record.dailyDefaultChecked=true;changed=true;
+    }
+    if(string.IsNullOrWhiteSpace(record.description)){record.description=face.description;changed=true;}
+    if(!GestureMemory.Valid(record.chatMode)){record.chatMode=face.chatMode;changed=true;}
+    if(!record.catalogDefaultChecked){
+     if(GestureMemory.BroadenFaceDefault(face.id,record.chatMode,record.chatModeCustomized))record.chatMode=GestureChatMode.Auto;
+     record.catalogDefaultChecked=true;changed=true;
+    }
+    face.description=record.description;face.chatMode=record.chatMode;
+   }
+   if(!changed)return;
+   try {Save();}
+   catch(Exception error)when(error is IOException or UnauthorizedAccessException){Debug.LogWarning("Gesture memory save: "+error.GetType().Name);}
+  }
+
+  internal void SaveExpression(string avatarId,ExpressionProfile face,string description,string chatMode) {
+   var entry=Value.expressionSkills.Find(s=>s.avatarId==avatarId&&s.expressionId==face.id);
+   if(entry==null)throw new InvalidOperationException("表情尚未加载，请稍后重试。");
+   string previous=entry.description,previousMode=entry.chatMode;bool customized=entry.chatModeCustomized;
+   entry.description=description;entry.chatMode=chatMode;entry.chatModeCustomized=true;
+   try{Save();}
+   catch{entry.description=previous;entry.chatMode=previousMode;entry.chatModeCustomized=customized;throw;}
+   face.description=description;face.chatMode=chatMode;
+  }
+
+  public string AssetPath(string id,string extension) {
+   if(!Guid.TryParseExact(id,"N",out _))throw new ArgumentException("无效资源 ID。");
+   return Path.Combine(directory,id+extension);
+  }
+
+  internal bool DeleteAvatar(AvatarProfile avatar){
+   var file=AssetPath(avatar.id,".vrm");
+   var pending=file+".deleting";
+   bool moved=File.Exists(file);
+   if(moved)File.Move(file,pending);
+   int index=Value.avatars.IndexOf(avatar);
+   var oldLooks=Value.settings.looks;
+   var oldSkills=Value.expressionSkills;
+   Value.avatars.RemoveAt(index);
+   Value.settings.looks=oldLooks.FindAll(look=>look.avatarId!=avatar.id);
+   Value.expressionSkills=oldSkills.FindAll(skill=>skill.avatarId!=avatar.id);
+   try{Save();}
+   catch{
+    Value.avatars.Insert(index,avatar);
+    Value.settings.looks=oldLooks;
+    Value.expressionSkills=oldSkills;
+    if(moved)File.Move(pending,file);
+    throw;
+   }
+   return CleanDeletedAsset(pending);
+  }
+
+  void RecoverAvatarDeletions(){
+   foreach(var pending in Directory.EnumerateFiles(directory,"*.vrm.deleting")){
+    var id=Path.GetFileName(pending).Split('.')[0];
+    if(!Guid.TryParseExact(id,"N",out _)||Path.GetFileName(pending)!=id+".vrm.deleting")continue;
+    var file=AssetPath(id,".vrm");
+    try{
+     if(Avatar(id)!=null&&!File.Exists(file))File.Move(pending,file);
+     else CleanDeletedAsset(pending);
+    }catch(Exception e)when(e is IOException or UnauthorizedAccessException){Debug.LogWarning("Could not recover the model file.");}
+   }
+  }
+
+  static bool CleanDeletedAsset(string pending){
+   try{File.Delete(pending);return true;}
+   catch(Exception e)when(e is IOException or UnauthorizedAccessException){
+    Debug.LogWarning("Could not clean up the removed model file.");
+    return false;
+   }
+  }
+
+  bool memoriesReady;
+  int lifeRevision;
+  string savedLife;
+  LifeSnapshot Life()=>new LifeSnapshot{history=Value.history,relationships=Value.relationships,task=Value.task};
+  void LoadCoreMemory()=>SyncMemories(new MemoryRequest{operation="load",seed=Value.memories,life=Life()});
+  void SyncMemories(MemoryRequest request){
+   request.directory=directory;
+   string core=WorkerCall.CorePath;
+   var result=Newtonsoft.Json.JsonConvert.DeserializeObject<MemorySnapshot>(WorkerCall.Run(core,"--memory",Newtonsoft.Json.JsonConvert.SerializeObject(request),4000));
+   if(result==null||result.version!=1||result.memories==null)throw new InvalidOperationException(result?.error??"长期记忆暂时不可用。");
+   Value.memories=result.memories;memoriesReady=true;
+   if((request.operation=="load"||request.operation=="import")&&result.life!=null){
+    Value.history=result.life.history??new List<MemoryItem>();
+    Value.relationships=result.life.relationships??new List<RelationshipView>();
+    Value.task=result.life.task;
+    savedLife=Newtonsoft.Json.JsonConvert.SerializeObject(Life());
+    lifeRevision=result.revision;
+   }
+   if(request.operation=="life")lifeRevision=result.revision;
+  }
+  void EditMemories(MemoryRequest request){
+   if(!memoriesReady)LoadCoreMemory();
+   SyncMemories(request);
+  }
+  public void Forget(string id,string label=null)=>EditMemories(new MemoryRequest{operation=label==null?"delete":"deleteLabel",id=id,label=label});
+
+  public void Save() {
+   string temp=path+".tmp";
+   var snapshot=Value.memories;
+   var life=Life();
+   string state=Newtonsoft.Json.JsonConvert.SerializeObject(life);
+   if(memoriesReady&&state!=savedLife){
+    SyncMemories(new MemoryRequest{operation="life",life=life,revision=lifeRevision});
+    savedLife=state;
+   }
+   try{
+    if(memoriesReady){Value.memories=null;Value.history=null;Value.relationships=null;Value.task=null;}
+    File.WriteAllText(temp,JsonUtility.ToJson(Value,true));
+   }finally{Value.memories=snapshot;Value.history=life.history;Value.relationships=life.relationships;Value.task=life.task;}
+   if(File.Exists(path))File.Replace(temp,path,null);
+   else File.Move(temp,path);
+  }
+
+  public MemoryItem Remember(string id,string label,string content,string personaId=null,bool localOnly=false) {
+   var item=new MemoryItem{id=string.IsNullOrEmpty(id)?Guid.NewGuid().ToString("N"):id,personaId=personaId,localOnly=localOnly,
+    label=label,content=content,source="用户填写",updated=DateTime.Now.ToString("yyyy-MM-dd HH:mm")};
+   EditMemories(new MemoryRequest{operation="upsert",item=item});return item;
+  }
+
+  public bool Preference(string label)=>Value.memories.Exists(m=>Applies(m)&&m.label==label&&m.content=="启用");
+
+  public void Record(string label,string content) {
+   if(!Value.settings.rememberHistory)return;
+   AddHistory(label,content,CurrentPersonaId);
+   Save();
+  }
+
+  void AddHistory(string label,string content,string personaId) {
+   Value.history.Insert(0,new MemoryItem{id=Guid.NewGuid().ToString("N"),label=label,content=content,personaId=personaId,
+    source="任务回执",updated=DateTime.Now.ToString("yyyy-MM-dd HH:mm")});
+   if(Value.history.Count>30)Value.history.RemoveAt(Value.history.Count-1);
+  }
+
+  public WatchTask StartCheck(string target,bool demo,bool defer) {
+   if(Value.task!=null&&(Value.task.phase=="checking"||Value.task.phase=="waiting"))
+    throw new InvalidOperationException("已有未汇报的事项，请先处理或取消它。");
+   var task=new WatchTask{id=Guid.NewGuid().ToString("N"),target=target,personaId=CurrentPersonaId,isDemo=demo,phase="checking",
+    waitForFocusExit=defer,created=DateTime.UtcNow.ToString("o"),expires=DateTime.UtcNow.AddDays(1).ToString("o")};
+   Value.task=task;Save();return task;
+  }
+
+  public void FinishCheck(string id,string result,bool success) {
+   var task=Value.task;
+   if(task==null||task.id!=id||task.phase!="checking")return;
+   task.result=result;task.phase=success?"waiting":"failed";Save();
+  }
+
+  public string ReportCheck(bool focused,bool force=false) {
+   var task=Value.task;
+   if(task==null||task.phase!="waiting"||(!force&&focused))return null;
+   if(ExpirePendingCheck())return null;
+   var previous=Value.history;
+   if(Value.settings.rememberHistory) {
+    Value.history=new List<MemoryItem>(previous);
+    AddHistory("检查文件夹",task.result,task.personaId);
+   }
+   task.phase="reported";
+   try {Save();}
+   catch {task.phase="waiting";Value.history=previous;throw;}
+   return task.result;
+  }
+
+  public void RestoreCheck() {
+   var task=Value.task;
+   if(task==null)return;
+   if(task.phase=="checking") { task.phase="interrupted";task.result="上次退出时还在检查，可以重新发起。";Save(); }
+   else ExpirePendingCheck();
+  }
+
+  public bool ExpirePendingCheck() {
+   var task=Value.task;
+   if(task?.phase!="waiting"||!Expired(task))return false;
+   task.phase="expired";Save();return true;
+  }
+
+  public bool DismissCheckOffer(string id) {
+   var task=Value.task;
+   if(task?.phase!="waiting"||task.id!=id||task.reportOfferDismissed||ExpirePendingCheck())return false;
+   task.reportOfferDismissed=true;
+   try {Save();}
+   catch {task.reportOfferDismissed=false;throw;}
+   return true;
+  }
+
+  static bool Expired(WatchTask task)=>!DateTime.TryParse(task.expires,CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind,out var expires)||expires<=DateTime.UtcNow;
+
+  public bool CancelCheck() {
+   if(Value.task==null||(Value.task.phase!="checking"&&Value.task.phase!="waiting"))return false;
+   Value.task.phase="cancelled";Value.task.result="你已取消这件事。";Save();return true;
+  }
+ }
+}

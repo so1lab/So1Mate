@@ -1,0 +1,18 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 1,
+  "id": "mori.timer",
+  "name": "外部番茄钟",
+  "version": "1.0.0",
+  "author": "守一桌伴 · 示例",
+  "license": "CC0-1.0",
+  "description": "让独立计时器发送到点事件，桌宠会在桌面上祝贺你。",
+  "kind": "bridge",
+  "permissions": ["pet.read","events.read","events.publish","pet.present"],
+  "subscriptions": ["plugin.mori.timer.timer.completed"],
+  "publishes": ["timer.completed"],
+  "rules": [
+    {"on":"plugin.mori.timer.timer.completed","intent":"celebrate","bubble":"番茄时间到！休息一下，再继续。","cooldownSeconds":4},
+    {"on":"command.invoked","intent":"celebrate","bubble":"我会在计时结束时提醒你。"}
+  ]
+}

@@ -1,0 +1,348 @@
+using System;
+using System.Collections.Generic;
+
+namespace Mori {
+ public static class DialogueInterruption {
+  const string StopWords=@"(?:请\s*)?(?:你\s*)?(?:就|这回|现在|暂时)?\s*(?:先\s*)?(?:别动|不要动|不许动|停下动作|先停一下|只说话|别做动作|不要做动作)";
+  static readonly System.Text.RegularExpressions.Regex Stop=new System.Text.RegularExpressions.Regex(@"(?:^|[，,。；;！!\n])\s*"+StopWords+@"(?=$|[，,。；;！!？?\s]|了|吧)");
+  static readonly System.Text.RegularExpressions.Regex Only=new System.Text.RegularExpressions.Regex("^"+StopWords+@"(?:了|吧)?[。！!？?\s]*$");
+  public static bool IsStop(string text){return Stop.IsMatch(text??"");}
+  public static bool IsOnlyStop(string text){return Only.IsMatch(text??"");}
+ }
+
+ [Serializable] public sealed class ControlRequest {
+  public string action, id, text, extra, tone, expression, description, chatMode, catalogIntent;
+  public float value, second, third;
+  public float expressionWeight;
+  public int sinceChatRevision,editorHeightDip;
+  public bool flag, enabled, closeUp, restSequence;
+  public ModelProfile connection;
+  public ReactionProfile reaction;
+  public AvatarLook look;
+  public AvatarNotes avatarNotes;
+  public DisplayProfile display;
+  public ConnectorInput connector;
+  public ChatAttachment[] attachments;
+ }
+
+ [Serializable] public sealed class PetQuestion {
+  public string id,prompt;public string[] options;
+ }
+ [Serializable] public sealed class ChatAttachment {
+  public string name,excerpt;public long size;public bool truncated;
+ }
+ [Serializable] public sealed class AvatarPreviewFrame {
+  public string image,notice,trial;
+  public bool humanoid,tail;
+  public string[] approvedActions;
+  public List<ExpressionProfile> expressions;
+ }
+
+
+ [Serializable] public sealed class DesktopObservation {
+  public int version=1, monitorCount, idleSeconds=-1, batteryPercent=-1;
+  public string playback="disabled",track,artist,audio="disabled",audioOutput;
+  public bool folderWatching;
+  public int folderChanges;
+  public string observedUtc, session="unknown", network="unknown", power="unknown", posture, pointer;
+  public bool windowAvailable, fullscreen, petFocus, editing, reading, seated;
+ }
+ [Serializable] public sealed class DesktopMonitor {
+  public int left,top,right,bottom,workLeft,workTop,workRight,workBottom;
+  public bool primary;
+ }
+
+ [Serializable] public sealed class ModelUsageEntry {
+  public string at,provider,model,kind,outcome;
+  public int input,output;
+  public bool known;
+ }
+ [Serializable] public sealed class ModelUsageGroup {
+  public string day,provider,model,kind;
+  public int requests,unknown;
+  public long input,output;
+ }
+ [Serializable] public sealed class ModelUsageView {
+  public ModelUsageGroup[] groups;
+  public ModelUsageEntry[] recent;
+  public string error;
+ }
+
+ [Serializable] public sealed class ModelKeyPresence {public bool stored;}
+
+ [Serializable] public sealed class ControlSnapshot {
+  public DesktopObservation desktopObservation;
+  public bool desktopLayoutPending;
+  public DesktopMonitor[] desktopMonitors;
+  public string folderWatchStatus,folderWatchChangedAt;
+  public int folderWatchChanges;
+  public KnowledgeEntry[] knowledge;
+  public PersonaTrialView personaTrial;
+  public string importTicket;
+  public PetQuestion question;
+  public PersonaProfile persona;
+  public RelationshipView relationship;
+  public int actionLibraryRequest,organizeReviewRequest;
+  public float desktopX,desktopY;
+  public string dialogueAttention;
+  public CapabilityRun desktopTask;
+  public string status, reason, lastResult, notice, chat, aiStatus, modelStatus;
+  public bool ok, hasKey, busy,canRetryChat;
+  public PetSettings settings;
+  public List<AvatarProfile> avatars;
+  public List<ActionProfile> actions;
+  public List<ExpressionProfile> expressions;
+  public string previewExpression,previewMotionId;
+  public List<MemoryItem> memories, history;
+  public List<string> events;
+  public WatchTask task;
+  public List<ChatLine> conversation;
+  public ModelStatus connectionStatus;
+  public ChatMemorySuggestion suggestion;
+  public OperationSuggestion operation;
+  public List<DesktopIcon> desktopIcons;
+  public int chatRevision;
+  public bool conversationUnchanged;
+  public ExtensionView[] extensions;
+  public ExtensionActivity[] extensionActivity;
+  public string extensionNotice,extensionApiStatus;
+  public string capabilityNotice;
+  public CapabilityFolder capabilityFolder;
+  public CapabilityView[] capabilityTools;
+  public CapabilityRun[] capabilityRuns;
+  public DisplayRuntime displayRuntime;
+ }
+
+ [Serializable] public sealed class PetSettings {
+  public bool senseMusic,senseAudio,allowFullscreenActivity;
+  public DesktopOperationSettings desktopOperations;
+  public string name="Vivi", tone="俏皮", deepSeekModel="deepseek-flash";
+  public string avatarId="builtin", quietFrom="23:00", quietTo="07:00";
+  public bool autonomous=true, focus, quietHours, rememberHistory=true;
+  public bool saveLocalConversation=true;
+  public int conversationHistorySchema;
+  public bool windows=true, icons, demoFiles=true, deepSeek, modelMemory;
+  public float initiative=.60f;
+  public ReactionProfile reaction=new ReactionProfile();
+  public List<ReactionProfile> reactions;
+  public List<AvatarLook> looks;
+  public ModelProfile connection;
+  public int connectionSchema;
+  public DisplayProfile display;
+ }
+
+ [Serializable] public sealed class DesktopOperationSettings {
+  public bool media,app,folder,appsMigrated;
+  public string appPath,folderPath,mediaGrant,appGrant,folderGrant;
+  public List<DesktopAppAuthorization> apps;
+ }
+
+ [Serializable] public sealed class DesktopAppAuthorization {
+  public string id,name,path,grant;
+  public bool enabled;
+ }
+
+ [Serializable] public sealed class DisplayProfile {
+  public static readonly int[] FrameRates={24,30,45,60,90,120,144,165,240};
+  public static readonly int[] IdleLimits={0,15,24,30};
+  public static readonly int[] SampleCounts={0,2,4,8};
+  public const int MinLight=60,MaxLight=140;
+  public int targetFps=60,idleFps,msaa=4,lightPercent=100;
+  public bool sync;
+
+  public static DisplayProfile Normalize(DisplayProfile value) {
+   if(value==null)return new DisplayProfile();
+   return new DisplayProfile{
+    targetFps=Array.IndexOf(FrameRates,value.targetFps)>=0?value.targetFps:60,
+    idleFps=Array.IndexOf(IdleLimits,value.idleFps)>=0?value.idleFps:0,
+    msaa=Array.IndexOf(SampleCounts,value.msaa)>=0?value.msaa:4,
+    lightPercent=value.lightPercent>=MinLight&&value.lightPercent<=MaxLight?value.lightPercent:100,
+    sync=value.sync
+   };
+  }
+ }
+
+ [Serializable] public sealed class DisplayRuntime {
+  public float fps,refreshRate;
+  public int width,height,targetFps,renderInterval,msaa;
+  public bool synced;
+ }
+
+ [Serializable] public sealed class AvatarLook {
+  public string id,name,avatarId;
+  public float size,light,facing;
+ }
+
+ [Serializable] public sealed class ReactionProfile {
+  public string name="探头打招呼", motionId="", expression="开心", trigger="靠近";
+  public string id;
+  public string line="嘿，你来啦。";
+  public float cooldown=42;
+  public bool enabled=true;
+ }
+
+ [Serializable] public sealed class ModelProfile {
+  public string provider="deepseek",baseUrl="https://api.deepseek.com",model="deepseek-flash";
+  public bool enabled,includeMemory,desktopBubble=true;
+ }
+
+ [Serializable] public sealed class ModelStatus {
+  public string endpoint,phase="就绪",detail;
+  public int milliseconds,inputTokens,outputTokens;
+  public bool pending;
+ }
+
+ [Serializable] public sealed class TurnSegment {public string id,text;}
+ [Serializable] public sealed class BodyContract {
+  public string successCondition,requestedTarget,substitution,basis;
+ }
+ [Serializable] public sealed class TurnPlan {
+  public BodyContract body;
+  public int version;
+  public TurnSegment[] segments;
+  public string actionId,actionIntent,expressionId,actionSegmentId,goal,delivery,operationId;
+  public bool stayStill;
+ }
+ [Serializable] public sealed class TurnEffect {
+  public string id,channel,target,variantId,segmentId,state,detail,startedUtc,endedUtc;
+ }
+ [Serializable] public sealed class ResponseRecord {
+  [NonSerialized] public BodyContract pendingBody;
+  public string bodyReason;
+  public TurnPlan plan;
+  public List<TurnEffect> effects;
+  public string relatedOperationId,actorRef,actorName,actorAlias,actorStanceKind,actorStanceQuote;public int[] peerBounds;public float moveTargetY,moveToY;
+  public string id,personaId,goal,delivery,action,expression,actionResult,expressionResult,operationId,status,detail,completionPosture;
+  public string movement,movementResult,movementReason,requestPosture;
+  public int actionPage;
+  public float moveFromX,moveToX,moveTargetX;
+ }
+ [Serializable] public sealed class ChatLine {
+  public ResponseRecord response;
+  public string personaId;
+  public string role,text,time,source;
+ }
+
+ [Serializable] public sealed class DesktopInputState {
+  public string personaName;
+  public bool open,waiting,submitted;
+  public int x,y,width,height,dpi;
+  public long returnWindow;
+  public string draft;
+ }
+
+ [Serializable] public sealed class ChatMemorySuggestion {
+  public string label,content;
+ }
+
+ [Serializable] public sealed class OperationSuggestion {
+  public string id,label,receiptId,plan;
+ }
+
+ [Serializable] public sealed class AvatarProfile {
+  public string personaId;
+  public List<SceneGesture> gestures;
+  public List<MotionApproval> motionApprovals;
+  public List<MotionPreference> motionPreferences;
+  public bool staged;
+  public string id="builtin", name="Vivi · VRoid";
+  public float size=.55f, light=.65f, facing;
+  public AvatarNotes notes;
+  public bool notesInitialized;
+ }
+
+ [Serializable] public sealed class RelationshipView {
+  public string personaId,mode,source,quietDay,lastId,lastTime,lastResult,lastReason;
+  public int revision;
+  public bool pauseLearning;
+ }
+ [Serializable] public sealed class KnowledgeEntry {
+  public string id,name,updated;
+ }
+ [Serializable] public sealed class PersonaTrialView {
+  public string personaId,text,action,expression,detail;
+  public bool pending;
+ }
+ [Serializable] public sealed class PersonaProfile {
+  public const int SelfDescriptionLimit=1200;
+  public const string PreviousDefaultSelfDescription="我调皮可爱，还有点呆。偶尔慢半拍，接上话又会突然冒一句抽象发言，或者对眼前的事轻轻毒舌一句。我会偷懒、耍皮、做鬼脸捣乱，也会拒绝反复表演。熟了以后我会更皮一点。你在认真办事，或者心情不好时，我会收起玩笑，把事情说清楚，或者安静陪着你。";
+  public string selfDescription;
+  public const string DefaultSelfDescription=PreviousDefaultSelfDescription+"我还有点爱吃醋。发现你桌边多了一只大肥鱼，会瞄它一眼，酸溜溜地问一句怎么又来了一只。你解释了我就收住。";
+  public string SelfDescription(){return string.IsNullOrWhiteSpace(selfDescription)||selfDescription==PreviousDefaultSelfDescription?DefaultSelfDescription:selfDescription;}
+  public bool NoticesOtherPets(){
+   var text=SelfDescription();
+   return text.Contains("吃醋")&&!System.Text.RegularExpressions.Regex.IsMatch(text,@"(?:不|别|不会|不要|不爱|从不|不再|不喜欢)(?:再|爱|乱|随便)?吃醋");
+  }
+
+  public string id,name,tone;
+  public float initiative,expressionStrength=.75f;
+ }
+
+ [Serializable] public sealed class MotionApproval {
+  public string actionId,revision;
+ }
+
+ [Serializable] public sealed class SceneGesture {
+  public string scene,actionId,expressionId,line;
+ }
+
+ [Serializable] public sealed class AvatarNotes {
+  public const int MaxLength=2000;
+  public string role,design,appearance;
+ }
+
+ [Serializable] public sealed class MotionPreference {public string intent,posture,variantId;}
+ [Serializable] public sealed class MotionCapabilityView {
+  public string id,label,intent,role,posture,bodyParts,strength,adapter,description,mode,fit,state;
+  public bool preferred;
+ }
+ [Serializable] public sealed class MotionDirectoryView {
+  public bool ok;
+  public string modelId,modelName,posture,currentPosture;
+  public MotionCapabilityView[] entries;
+ }
+ public static class MotionIntents {
+  public static readonly string[] Ids={"","wave","nod","shake","shrug","clap","thanks","greet","startle","laugh","celebrate","cold","stretch","mimic","banter","comfort","hesitate","social","mime","decline"};
+  public static readonly string[] Labels={"根据名称和说明","挥手","点头","摇头","耸肩","拍手","道谢","招呼或道别","受惊","大笑","庆祝","打寒颤","伸展或哈欠","拟态","打趣","安慰","犹豫或思考","交流手势","模拟操作","婉拒"};
+  public static string Label(string id){int i=Array.IndexOf(Ids,id);return i>0?Labels[i]:"待归类";}
+ }
+ [Serializable] public sealed class ActionProfile {
+  public string id,label,description,chatMode,catalogIntent;
+  public float speed=1;
+  public int repetitions=1;
+  public bool autonomous,danceTail,restSequence,chatModeCustomized;
+  public string desktopRestRole;
+ }
+
+ [Serializable] public sealed class ExpressionProfile {
+  public string id,name,label,category,description,chatMode,recipeTone;
+  public bool binary;
+ }
+
+ public static class GestureChatMode {
+  public const string Auto="auto", Context="context", Request="request", Off="off";
+ }
+
+ [Serializable] public sealed class MemoryItem {
+  public string id, label, content, source, updated;
+  public string personaId;
+  public bool localOnly;
+ }
+
+ [Serializable] public sealed class WatchTask {
+  public string id, phase, target, result, created, expires,personaId;
+  public bool reportOnRequest,waitForFocusExit, isDemo, reportOfferDismissed;
+ }
+
+ [Serializable] public sealed class DesktopIcon {
+  public string name;
+  public int x,y;
+ }
+
+ [Serializable] public sealed class DesktopIcons {
+  public string status;
+  public bool truncated;
+  public List<DesktopIcon> items = new List<DesktopIcon>();
+ }
+}
+

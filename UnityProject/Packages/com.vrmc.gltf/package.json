@@ -1,0 +1,16 @@
+{
+  "name": "com.vrmc.gltf",
+  "version": "0.128.0",
+  "displayName": "UniGLTF",
+  "description": "GLTF importer and exporter",
+  "unity": "2021.3",
+  "keywords": [
+    "gltf"
+  ],
+  "author": {
+    "name": "VRM Consortium"
+  },
+  "dependencies": {
+    "com.unity.modules.animation": "1.0.0"
+  }
+}
