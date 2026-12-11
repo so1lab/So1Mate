@@ -16,7 +16,7 @@
 ## 目录导航
 
 ~~~text
-So1Mate-Public/
+So1Mate/
 ├── README.md
 ├── .gitignore
 ├── build.ps1                   Windows 构建入口
