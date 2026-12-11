@@ -11,9 +11,9 @@ using Mori;
 
 internal sealed partial class ManagerForm : Form {
  const string RolePage="角色与表情",AbilitiesPage="能力与扩展",MemoryPage="性格与记忆";
- static readonly string[] Pages={"概览","聊天",RolePage,"动作与行为","显示与性能",MemoryPage,AbilitiesPage,"AI 与连接"};
+ static readonly string[] Pages={"概览","聊天",RolePage,"动作与行为","显示与性能",MemoryPage,AbilitiesPage,"AI 与连接",AboutPageTitle};
  static readonly string[] PageNotes={"查看桌宠状态、待办和最近活动","查看对话记录和待处理的建议","管理角色的外观、表情和档案",
-  "试播动作，设定桌宠在什么情况下主动行动","调整目标帧率、抗锯齿与全局光照","设置角色性格，查看相处约定和记忆","设置电脑感知和操作权限，管理已安装的扩展","设置大模型服务、地址与密钥"};
+  "试播动作，设定桌宠在什么情况下主动行动","调整目标帧率、抗锯齿与全局光照","设置角色性格，查看相处约定和记忆","设置电脑感知和操作权限，管理已安装的扩展","设置大模型服务、地址与密钥","查看版本与正式更新"};
  readonly string pipe;
  readonly int owner;
  readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer {Interval=550};
@@ -166,6 +166,7 @@ internal sealed partial class ManagerForm : Form {
    case MemoryPage: Memory();break;
    case AbilitiesPage: Capabilities();break;
    case "AI 与连接": AIPage();break;
+   case AboutPageTitle: AboutPage();break;
   }
   SizeCards();stack.ResumeLayout();stack.AutoScrollPosition=new Point(0,scroll);UpdateLive();
  }

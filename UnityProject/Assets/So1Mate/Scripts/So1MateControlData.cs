@@ -71,6 +71,7 @@ namespace Mori {
  [Serializable] public sealed class ModelKeyPresence {public bool stored;}
 
  [Serializable] public sealed class ControlSnapshot {
+  public string appVersion;
   public DesktopObservation desktopObservation;
   public bool desktopLayoutPending;
   public DesktopMonitor[] desktopMonitors;
