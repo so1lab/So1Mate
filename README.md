@@ -121,3 +121,5 @@ $env:MORI_BUILD_OUTPUT = Join-Path $PWD 'Windows-offline'
 ## 检查更新
 
 在「管理 → 关于守一桌伴」点击「检查更新」，有新版时可查看说明并打开 GitHub 发布页。正式发布使用 v主版本.次版本.修订号 标签，并附上名为 So1Mate-Windows-x64.zip 的完整运行包。
+
+GitHub API 返回 403 或 429 时，应用通过同一网络设置读取 so1lab.com 的官方发布列表缓存。备用源每 15 分钟尝试刷新一次。超过 24 小时的缓存会显示检查失败。

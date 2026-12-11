@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 internal sealed partial class ManagerForm {
  const string AboutPageTitle="关于守一桌伴";
- bool checkingUpdate,updateCheckFailed;
+ bool checkingUpdate,updateCheckFailed,updateUsedMirror;
  DateTime? updateCheckedAt;
  So1MateRelease officialRelease;
 
@@ -27,7 +27,8 @@ internal sealed partial class ManagerForm {
    newer?"发现新版 "+officialRelease.Number+"。":"当前版本已是最新。";
   Place(summary,TextLabel(status,9,false,updateCheckFailed?Alert:Muted),20,80,550,21);
   if(updateCheckedAt.HasValue)
-   Place(summary,TextLabel("上次检查 · "+updateCheckedAt.Value.ToString("yyyy-MM-dd HH:mm"),8.5f,false,Muted),20,102,430,21);
+   Place(summary,TextLabel("上次检查 · "+updateCheckedAt.Value.ToString("yyyy-MM-dd HH:mm")+
+    (updateUsedMirror?" · 官网备用源":""),8.5f,false,Muted),20,102,430,21);
 
   if(!newer||updateCheckFailed)return;
   var details=Card("新版 "+officialRelease.Number,302);
@@ -43,9 +44,12 @@ internal sealed partial class ManagerForm {
  async void CheckForUpdate() {
   if(checkingUpdate)return;
   checkingUpdate=true;
+  updateUsedMirror=false;
   Render();
   try {
-   officialRelease=await Task.Run(()=>So1MateRelease.Check());
+   bool usedMirror=false;
+   officialRelease=await Task.Run(()=>So1MateRelease.Check(out usedMirror));
+   updateUsedMirror=usedMirror;
    updateCheckFailed=false;
   } catch(Exception error) {
    if(!(error is WebException||error is IOException||error is InvalidDataException||

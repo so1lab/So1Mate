@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Text.RegularExpressions;
@@ -6,6 +7,7 @@ using System.Web.Script.Serialization;
 
 internal sealed class So1MateRelease {
  const string ApiUrl="https://api.github.com/repos/so1lab/So1Mate/releases?per_page=30";
+ const string MirrorUrl="https://so1lab.com/api/so1mate/releases";
  const string ReleasePage="https://github.com/so1lab/So1Mate/releases/tag/";
  const string PackageName="So1Mate-Windows-x64.zip";
  const int MaxResponse=2*1024*1024;
@@ -20,9 +22,23 @@ internal sealed class So1MateRelease {
   DownloadPage=ReleasePage+Uri.EscapeDataString(tag);
  }
 
- internal static So1MateRelease Check() {
+ internal static So1MateRelease Check(out bool usedMirror) {
   ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
-  var request=(HttpWebRequest)WebRequest.Create(ApiUrl);
+  usedMirror=false;
+  try {return Fetch(ApiUrl,false);}
+  catch(WebException error) {
+   using(var response=error.Response as HttpWebResponse) {
+    int status=response==null?0:(int)response.StatusCode;
+    if(status!=403&&status!=429)throw;
+   }
+  }
+  var release=Fetch(MirrorUrl,true);
+  usedMirror=true;
+  return release;
+ }
+
+ static So1MateRelease Fetch(string url,bool mirror) {
+  var request=(HttpWebRequest)WebRequest.Create(url);
   request.UserAgent="So1Mate-UpdateCheck";
   request.Accept="application/vnd.github+json";
   request.Timeout=10000;
@@ -31,6 +47,13 @@ internal sealed class So1MateRelease {
   using(var response=(HttpWebResponse)request.GetResponse())
   using(var reader=new StreamReader(response.GetResponseStream())) {
    if(response.StatusCode!=HttpStatusCode.OK)throw new InvalidDataException("Unexpected release response");
+   if(mirror) {
+    DateTimeOffset modified;
+    if(!DateTimeOffset.TryParseExact(response.Headers[HttpResponseHeader.LastModified],"r",
+        CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal,out modified)||
+       modified<DateTimeOffset.UtcNow.AddHours(-24))
+     throw new InvalidDataException("Release mirror is stale");
+   }
    var buffer=new char[MaxResponse+1];
    int count=reader.ReadBlock(buffer,0,buffer.Length);
    if(count>MaxResponse)throw new InvalidDataException("Release response too large");
