@@ -14,7 +14,7 @@ namespace Mori {
   public string action, id, text, extra, tone, expression, description, chatMode, catalogIntent;
   public float value, second, third;
   public float expressionWeight;
-  public int sinceChatRevision,editorHeightDip;
+  public int sinceChatRevision,editorHeightDip,bondRevision;
   public bool flag, enabled, closeUp, restSequence;
   public ModelProfile connection;
   public ReactionProfile reaction;
@@ -70,7 +70,105 @@ namespace Mori {
 
  [Serializable] public sealed class ModelKeyPresence {public bool stored;}
 
+ [Serializable] public sealed class LifeInterest {
+  public string kind,last,source;
+  public int completed,signal;
+  public float preference,benefit;
+ }
+ [Serializable] public sealed class HabitView {
+  public string id,kind,context;
+  public int days;
+  public bool established,matching,paused;
+ }
+ [Serializable] public sealed class DiaryEntry {
+  public string id,category,topic,actor,appearance,fact,emotion,date,related;
+  public long utc,first;
+  public int importance,count;
+  public bool measured,retired,pinned;
+  public float benefit;
+ }
+ [Serializable] public sealed class DiaryInsight {
+  public string topic,description,judgment;
+  public string[] evidence;
+  public int sign;
+ }
+ [Serializable] public sealed class DiaryTrait {
+  public string topic,title,description,theme;
+  public int days,observed;
+  public float weight;
+  public string[] evidence;
+ }
+ [Serializable] public sealed class DiaryView {
+  public DiaryTrait[] traits,conversationTopics;
+  public string persona,status,stamp;
+  public DiaryEntry[] entries;
+  public DiaryInsight[] insights;
+ }
+ [Serializable] public sealed class IdeaView {
+  public string id,origin,trigger,title,route,phase,progress,result,completedSteps,adjustment;
+  public int done,total,changes;
+ }
+ [Serializable] public sealed class GoalView {
+  public string id,title,why,phase,detail;
+  public int retries;
+ }
+ [Serializable] public sealed class AffectView {
+  public string persona,mode,feeling,source;
+  public int revision;
+  public float pleasure,arousal,irritation,curiosity,attachment,security,fatigue,jealousy;
+ }
+ [Serializable] public sealed class Impression {
+  public string key,title,summary,basis,positive,negative;
+  public int direction;
+  public bool confirmed,recorded;
+ }
+ [Serializable] public sealed class BondView {
+  public int revision;
+  public bool paused;
+  public string summary;
+  public Impression[] items;
+ }
+ [Serializable] public sealed class WishView {
+  public string id,kind,title,why,phase,detail;
+  public int days;
+ }
+ [Serializable] public sealed class ReflectionView {
+  public string id,kind,cue,question,earlier,stage,update,note,firstOutcome,laterOutcome;
+  public long opened,recalled,reviewed;
+ }
+ [Serializable] public sealed class InquiryView {
+  public string id,kind,cue,trigger,basis,question,phase,outcome,execution;
+ }
+ [Serializable] public sealed class AttentionView {
+  public string focus,title,scene,reason,recent,change,previousScene;
+  public bool hush,block,playing;
+ }
+ [Serializable] public sealed class LifeView {
+  public bool supportsTopics,supportsReflection;
+  public ReflectionView reflection;
+  public bool supportsInquiry;
+  public InquiryView inquiry;
+  public bool supportsAttention;
+  public AttentionView attention;
+  public bool supportsWishes;
+  public WishView wish;
+  public BondView bond;
+  public IdeaView idea;
+  public AffectView affect;
+  public GoalView goal;
+  public HabitView[] habits;
+  public string situation;
+  public bool habitsPaused;
+  public LifeInterest[] interests;
+  public string[] recent;
+  public string current,status,persona;
+  public int revision;
+  public float energy,curiosity,boredom;
+ }
  [Serializable] public sealed class ControlSnapshot {
+  public LifeView lifeView;
+  public string lifeShareStatus,ideaStatus;
+  public DiaryView diary;
   public string appVersion;
   public DesktopObservation desktopObservation;
   public bool desktopLayoutPending;
@@ -119,6 +217,12 @@ namespace Mori {
   public DesktopOperationSettings desktopOperations;
   public string name="Vivi", tone="俏皮", deepSeekModel="deepseek-flash";
   public string avatarId="builtin", quietFrom="23:00", quietTo="07:00";
+  public bool disableIdeas,modelIdeas,disableDiary,disableDiaryAI,disableWishes,disableAttention,disableInquiry,disableReflection;
+  public long ideaNextUtc;
+  public int ideaDay,ideaCount;
+  public bool shareLife,shareAwaiting,disableTopicQuestions;
+  public long shareNextUtc,questionNextUtc;
+  public int shareDay,shareCount;
   public bool autonomous=true, focus, quietHours, rememberHistory=true;
   public bool saveLocalConversation=true;
   public int conversationHistorySchema;
@@ -140,6 +244,7 @@ namespace Mori {
 
  [Serializable] public sealed class DesktopAppAuthorization {
   public string id,name,path,grant;
+  public bool gameContext;
   public bool enabled;
  }
 
@@ -177,7 +282,7 @@ namespace Mori {
  [Serializable] public sealed class ReactionProfile {
   public string name="探头打招呼", motionId="", expression="开心", trigger="靠近";
   public string id;
-  public string line="嘿，你来啦。";
+  public string line="";
   public float cooldown=42;
   public bool enabled=true;
  }
@@ -201,7 +306,7 @@ namespace Mori {
   public BodyContract body;
   public int version;
   public TurnSegment[] segments;
-  public string actionId,actionIntent,expressionId,actionSegmentId,goal,delivery,operationId;
+  public string actionId,actionIntent,expressionId,actionSegmentId,goal,delivery,operationId,visualEffectId;
   public bool stayStill;
  }
  [Serializable] public sealed class TurnEffect {

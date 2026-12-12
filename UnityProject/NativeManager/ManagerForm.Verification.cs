@@ -166,7 +166,7 @@ internal sealed partial class ManagerForm {
     foreach(var size in new[]{Size,MinimumSize}){
      Size=size;
      foreach(var target in Pages){
-      int count=target==RolePage?5:target=="扩展"?4:target==MemoryPage?2:target=="动作与行为"?3:target=="聊天"||target==AbilitiesPage?2:1;
+      int count=target==RolePage?5:target=="扩展"?4:target==MemoryPage?3:target=="动作与行为"?3:target=="聊天"||target==AbilitiesPage?2:1;
       for(int index=0;index<count;index++){
        if(target==RolePage)roleTab=index;
        if(target==MemoryPage)memoryTab=index;

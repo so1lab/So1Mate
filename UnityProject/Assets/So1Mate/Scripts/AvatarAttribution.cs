@@ -12,6 +12,11 @@ namespace Mori {
    design="模型制作 pixiv Inc.／VRoid Project\n角色 Vivi（ビビ），β Ver AvatarSample_2\n授权 CC0 1.0\nhttps://vroid.pixiv.help/hc/en-us/articles/360014900273"
   };
 
+  internal static AvatarNotes Vivi()=>new AvatarNotes{
+   role="Vivi 喜欢烘焙，性格直率，喜欢看大家品尝点心时的表情。",
+   design="模型制作 pixiv Inc.／VRoid Project\n角色 Vivi（ビビ），β Ver AvatarSample_2\n授权 CC0 1.0\nhttps://vroid.pixiv.help/hc/en-us/articles/360014900273"
+  };
+
   public static string ReadDesign(string path) {
    try {
     using var reader=new BinaryReader(File.OpenRead(path));

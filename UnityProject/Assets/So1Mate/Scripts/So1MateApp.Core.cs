@@ -64,17 +64,28 @@ namespace Mori {
     }
    }
   }
-  bool FreeToRoam=>dialogueWalk==null&&!placedHigh&&Time.unscaledTime>=peerLookUntil&&!holdDialoguePose&&Time.unscaledTime>=holdDialogueTravelUntil&&!DesktopObservationQuiet&&!Settings.focus&&!FocusEdgeHidesChat&&!QuietCompany&&mind.Autonomous&&PresentationNow.AmbientMovement&&!perched&&Time.time>=mind.Until;
+  bool FreeToRoam=>dialogueWalk==null&&!placedHigh&&!desktopInventoryGaze&&maidPerformanceOwner==null&&!ComplaintPoseActive&&Time.unscaledTime>=peerLookUntil&&!holdDialoguePose&&Time.unscaledTime>=holdDialogueTravelUntil&&!DesktopObservationQuiet&&!Settings.focus&&!FocusEdgeHidesChat&&!QuietCompany&&mind.Autonomous&&PresentationNow.AmbientMovement&&!perched&&Time.time>=mind.Until;
   void Think(bool near){
-   emotionCore.Pump();
+   emotionCore.Pump();TickDiary();
    if(QuietCompany&&CanPerform&&!motions.ManualBusy&&((mind.State is "Look" or "Wave" or "Sleep")&&Time.time>=mind.Until))mind.Set("Idle","按约定安静陪伴。",2);
-   if(tickPending||Time.unscaledTime<nextCoreTick)return;
+   if(tickPending||ControlsRecovery||Time.unscaledTime<nextCoreTick)return;
    nextCoreTick=Time.unscaledTime+.55f;tickPending=true;
+   TrackShareAnswer();
    var e=Observe("tick");e.available=FreeToRoam;e.near=near;
+   if(LifeEnabled){e.available=CanChooseLife;e.life=PerceiveLife(near,e.available);}
+   var offered=desktop.LastExternal.Handle;
    float stamp=mind.Until;
    emotionCore.Send(e,r=>{
     tickPending=false;
-    if(r?.kind!="pose")return;
+    if(e.life!=null){
+     AcceptLifeView(e,r);
+     AcceptAttention(e,r);
+     if(r?.kind=="plan_life")PlanLife(e,r.ideaOffer);
+     else if(r?.kind=="life_share")TryShareLife(e,r.share,stamp);
+     else if(r?.kind=="life")ChooseLife(e,r.life,stamp,offered);
+     return;
+    }
+    if(LifeEnabled||r?.kind!="pose")return;
     bool apply=Current(e)&&FreeToRoam&&mind.Until==stamp&&mind.State==e.state&&mind.Quiet==e.quiet&&
      (r.intent is "Idle" or "Look" or "Wave" or "Sleep");
     if(apply){
@@ -85,32 +96,29 @@ namespace Mori {
    });
   }
   void SenseLift(){
+   SignalGoal("lift");
    NoteHandling("lifted");
-   settlingGrip=null;gripId=Guid.NewGuid().ToString("N");
+   settlingGrip=null;
    emotionCore.Send(Observe("lift",gripId));
   }
   void SenseRelease(bool interrupted){
    if(gripId==null)return;
    NoteHandling(interrupted?"handling_interrupted":"released");
+   RecordDrop(gripId,interrupted);
    heldSeconds=Time.time-liftStarted;
    var e=Observe("release",gripId);e.duration=heldSeconds;emotionCore.Send(e);
    settlingGrip=interrupted?null:gripId;
+   if(interrupted&&WaitingActivity)EndActivity("lost_capture");
   }
-  bool CanReactToLanding=>!QuietCompany&&!dragging&&!TaskBusy&&!avatarLoading&&!motions.ManualBusy&&!expressionPlayback.Manual&&!mind.Quiet&&!controlsVisible&&!desktopEditing&&pendingQuestion==null&&!DesktopWaiting&&!desktopExpanded&&!WatchReportOffered&&(perched||mind.State=="Idle");
   void SenseSettled(){
    if(settlingGrip==null||dragging||mind.State=="Fall"||Time.time<landingUntil||(perched&&Time.time<seatStarted+seatDuration))return;
-   var e=Observe("settled",settlingGrip);settlingGrip=null;e.duration=heldSeconds;e.available=CanReactToLanding;
-   float expires=Time.unscaledTime+2;
-   emotionCore.Send(e,r=>{
-    if(r?.kind!="react")return;
-    bool apply=Current(e)&&gripId==e.context&&CanReactToLanding&&e.state==mind.State&&Time.unscaledTime<expires;
-    if(apply){
-     if(!perched&&r.intent=="Look")mind.Set("Look","落稳后抬头看看你。",Mathf.Clamp(r.duration,1,4));
-     if(Settings.connection.desktopBubble)SetDesktopReply(r.text,"",4);
-     lastCoreReaction=e.context;AddEvent("情绪核心 · 落稳回应");
-    }
-    Receipt(e,r,apply);
-   });
+   RecordLanding(settlingGrip);
+   var e=Observe("settled",settlingGrip);settlingGrip=null;e.duration=heldSeconds;
+   if(WaitingActivity){
+    activity.due=Time.realtimeSinceStartup+.45f;
+    activity.deadline=activity.due+6;
+   }
+   SendContact(e);
   }
   void CoreDialogue(string kind,string context,string choice,string text,string originalPrompt=null){
    var e=Observe(kind,context);e.selection=choice;e.text=text;

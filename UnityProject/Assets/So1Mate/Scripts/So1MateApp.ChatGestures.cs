@@ -38,6 +38,7 @@ namespace Mori {
    public GestureMemory.DialogueCue cue;
    public List<GestureHint> actions=new(),expressions=new(),unavailableActions=new(),unavailableExpressions=new();
    public List<DialogueWalkOption> moves;
+   public ToolHint[] visualEffects;
   }
 
 
@@ -92,6 +93,7 @@ namespace Mori {
   GesturePlan PlanGestures(string prompt) {
    var cue=new GestureMemory.DialogueCue(prompt);
    var plan=new GesturePlan{epoch=bodyEpoch,avatarRevision=gestureAvatarRevision,still=cue.Still||holdDialoguePose,cue=cue,moves=PlanDialogueWalks(prompt,cue.Still||holdDialoguePose)};
+   plan.visualEffects=OfferConversationVisuals(prompt,plan.still);
    var avatar=memory.Avatar(Settings.avatarId);
    string explicitIntent=RequestedSpokenAction(prompt);
    var entries=CatalogEntries(CatalogPosture);
@@ -201,10 +203,10 @@ namespace Mori {
    return candidates.FirstOrDefault()??(reply.participation=="face"?preferred?.id:null);
   }
 
-  bool ApplyChatGesture(GesturePlan plan,string expression,string actionId) {
+  bool ApplyChatGesture(GesturePlan plan,string expression,string actionId,ResponseRecord owner=null) {
    if(plan==null||plan.avatarRevision!=gestureAvatarRevision)return false;
    bool result=false;
-   var response=currentResponse;
+   var response=owner??currentResponse;
    if(response!=null){
     if(actionId!=null||response.plan?.actionId==null)response.action=actionId;
     response.expression=expression;
@@ -219,7 +221,9 @@ namespace Mori {
    var face=pet.Expressions.Find(facialChoice?.id);
    if(face!=null&&ChatExpressionState(face,facialChoice.requested,plan.cue)=="ready"){
     float strength=facialChoice.requested?1:Mathf.Min(QuietCompany||plan.style=="subdued"?.3f:plan.style=="playful"?1f:.8f,memory.CurrentPersona.expressionStrength);
-    expressionPlayback.Show(face.id,face.binary?1:strength,GestureMemory.ExpressionDuration(face.id,facialChoice.requested),false);
+    if(owner?.goal=="主动分享")
+     expressionPlayback.Show(face.id,face.binary?1:strength,face.binary?1.65f:2.8f,false,.18f,.45f);
+    else expressionPlayback.Show(face.id,face.binary?1:strength,GestureMemory.ExpressionDuration(face.id,facialChoice.requested),false);
     if(!facialChoice.requested&&facialChoice.tones?.Any(RotateDialogueFace)==true)recentDialogueFaces[face.id]=Time.time;
     if(response!=null)response.expressionResult="shown";
     result=true;

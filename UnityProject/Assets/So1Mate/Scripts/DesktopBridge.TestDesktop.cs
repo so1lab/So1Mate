@@ -11,6 +11,7 @@ namespace Mori {
   }
 
   bool isolatedDesktopInput;
+  internal bool IsolatedContact=>isolatedDesktopInput;
   internal bool HasStartupVirtualDesktop {get;private set;}
   internal bool PlacePlayerOnVirtualDesktop(Guid target,bool isolatedTest=false) {
    if(!Available||!LocatePlayerWindow())return false;
@@ -28,6 +29,15 @@ namespace Mori {
    }
   }
 
+  internal bool VisibleOnUserDesktop(){
+   if(!Available||handle==IntPtr.Zero)return false;
+   object service=null;
+   try{
+    service=Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("AA509086-5CA9-4C25-8F95-589D3C07B48A"),true));
+    return ((IVirtualDesktopManager)service).IsWindowOnCurrentVirtualDesktop(handle,out bool current)==0&&current;
+   }catch(Exception){return false;}
+   finally{if(service!=null)Marshal.ReleaseComObject(service);}
+  }
   bool MoveIsolatedWindow(IntPtr window,Guid target){
    object service=null;
    try {

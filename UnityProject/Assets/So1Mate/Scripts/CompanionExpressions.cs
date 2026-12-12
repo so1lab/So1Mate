@@ -8,15 +8,18 @@ using UnityEngine;
 namespace Mori {
  internal sealed class ExpressionPlayback {
   internal string Id {get;private set;}
-  internal float Weight {get;private set;}
-  float endsAt;
+  internal float Weight=>strength*
+   (fadeIn>0?Mathf.SmoothStep(0,1,(Time.time-startedAt)/fadeIn):1)*
+   (fadeOut>0?Mathf.SmoothStep(0,1,(endsAt-Time.time)/fadeOut):1);
+  float strength,startedAt,endsAt,fadeIn,fadeOut;
   internal bool Manual => Id!=null&&Time.time<endsAt&&manual;
   internal string ActiveId => Time.time<endsAt?Id:null;
   bool manual;
 
-  internal void Show(string id,float weight,float duration,bool preview) {
+  internal void Show(string id,float weight,float duration,bool preview,float fadeIn=0,float fadeOut=0) {
    if(!preview&&Manual)return;
-   Id=id;Weight=weight;endsAt=Time.time+duration;manual=preview;
+   Id=id;strength=weight;startedAt=Time.time;endsAt=startedAt+duration;manual=preview;
+   this.fadeIn=fadeIn;this.fadeOut=fadeOut;
   }
   internal void Clear(){Id=null;endsAt=0;manual=false;}
  }
@@ -64,7 +67,7 @@ namespace Mori {
    return Profiles.FirstOrDefault(p=>p.label==value||p.name==value);
   }
 
-  internal void ApplyIdle(ExpressionPlayback playback,float blink,float happy,float relaxed,float surprised) {
+  internal void ApplyIdle(ExpressionPlayback playback,float blink,float happy,float relaxed,float surprised,string cue=null,float strength=0) {
    var expression=avatar.Runtime.Expression;
    if(Active(playback,out var selected)) {
     foreach(var entry in entries)expression.SetWeight(entry.Key,ChannelWeight(selected,entry,playback.Weight));
@@ -75,7 +78,9 @@ namespace Mori {
       ExpressionPreset.blink=>blink, ExpressionPreset.happy=>happy,
       ExpressionPreset.relaxed=>relaxed, ExpressionPreset.surprised=>surprised, _=>0
      };
-     expression.SetWeight(entry.Key,weight);
+     if(cue!=null&&byId.TryGetValue(cue,out var contact))
+       weight=weight*(1-strength)+ChannelWeight(contact,entry,strength);
+      expression.SetWeight(entry.Key,weight);
     }
     avatar.Runtime.LookAt.LookAtInput=NeutralGaze;
    }

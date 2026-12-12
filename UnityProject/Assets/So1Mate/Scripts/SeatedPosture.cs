@@ -52,6 +52,15 @@ namespace Mori {
    right.Place(hips.position,frame,weight*rightWeight,onLedge?.77f:.73f);
   }
 
+  internal void HandsOnHips(Transform frame,float leftWeight,float rightWeight){
+   if(hips==null)return;
+   if(leftWeight>.001f)left.Place(hips.position,frame,leftWeight,0,true);
+   if(rightWeight>.001f)right.Place(hips.position,frame,rightWeight,0,true);
+  }
+
+  internal bool LooksLikeHandsOnHips(Transform frame)=>hips!=null&&
+   left.HandByHip(hips.position,frame)&&right.HandByHip(hips.position,frame);
+
   sealed class Arm {
    readonly Transform shoulder,elbow,wrist,knee;
    internal Arm(UniHumanoid.Humanoid rig,bool left){
@@ -60,20 +69,21 @@ namespace Mori {
     wrist=rig.GetBoneTransform(left?HumanBodyBones.LeftHand:HumanBodyBones.RightHand);
     knee=rig.GetBoneTransform(left?HumanBodyBones.LeftLowerLeg:HumanBodyBones.RightLowerLeg);
    }
-   internal void Place(Vector3 hip,Transform model,float weight,float alongLeg){
-    if(shoulder==null||elbow==null||wrist==null||knee==null)return;
+   internal void Place(Vector3 hip,Transform model,float weight,float alongLeg,bool waist=false){
+    if(shoulder==null||elbow==null||wrist==null||(!waist&&knee==null))return;
     var origin=shoulder.position;
     float upper=Vector3.Distance(origin,elbow.position),lower=Vector3.Distance(elbow.position,wrist.position);
     float span=upper+lower;
     if(upper<.0001f||lower<.0001f)return;
     var outward=Vector3.ProjectOnPlane(origin-hip,Vector3.up);
     outward=Vector3.Project(outward,model.right).normalized;
-    var target=Vector3.Lerp(hip,knee.position,alongLeg)+outward*(span*.25f)+Vector3.up*(span*.17f)+model.forward*(span*.10f);
+    var target=waist?WaistTarget(hip,origin,model,outward,span):
+     Vector3.Lerp(hip,knee.position,alongLeg)+outward*(span*.25f)+Vector3.up*(span*.17f)+model.forward*(span*.10f);
     var displacement=target-origin;
     if(displacement.sqrMagnitude<.000001f)return;
     float distance=Mathf.Clamp(displacement.magnitude,Mathf.Abs(upper-lower)+span*.03f,span*.94f);
     var direction=displacement.normalized;
-    var pole=Vector3.ProjectOnPlane(outward*.9f-model.forward*.32f,direction).normalized;
+    var pole=Vector3.ProjectOnPlane(outward*.9f-model.forward*(waist?.12f:.32f),direction).normalized;
     if(pole.sqrMagnitude<.001f)return;
     float along=(upper*upper+distance*distance-lower*lower)/(2*distance);
     float bend=Mathf.Sqrt(Mathf.Max(0,upper*upper-along*along));
@@ -81,6 +91,20 @@ namespace Mori {
     var desiredWrist=origin+direction*distance;
     Rotate(shoulder,elbow,desiredElbow,weight);
     Rotate(elbow,wrist,desiredWrist,weight);
+   }
+   internal bool HandByHip(Vector3 hip,Transform frame){
+    if(shoulder==null||elbow==null||wrist==null)return false;
+    float span=Vector3.Distance(shoulder.position,elbow.position)+Vector3.Distance(elbow.position,wrist.position);
+    var outward=Vector3.Project(shoulder.position-hip,frame.right).normalized;
+    var target=WaistTarget(hip,shoulder.position,frame,outward,span);
+    return span>.001f&&Vector3.Dot(elbow.position-wrist.position,outward)>span*.10f&&
+     Vector3.Distance(wrist.position,target)<span*.24f;
+   }
+   static Vector3 WaistTarget(Vector3 hip,Vector3 shoulderPosition,Transform frame,Vector3 outward,float span){
+    var shoulderOffset=shoulderPosition-hip;
+    float height=Mathf.Max(span*.36f,Vector3.Dot(shoulderOffset,frame.up)-span*.62f);
+    float side=Mathf.Max(span*.42f,Vector3.Dot(shoulderOffset,outward)-span*.07f);
+    return hip+outward*side+frame.up*height+frame.forward*(span*.31f);
    }
    static void Rotate(Transform start,Transform end,Vector3 target,float weight){
     var current=end.position-start.position;var desired=target-start.position;

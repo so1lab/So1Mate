@@ -28,7 +28,7 @@ namespace Mori {
   int folderWatchChanges;
   string folderWatchStatus="stopped",folderWatchChangedAt;
 
-  bool MusicSwayAllowed=>Settings.senseMusic&&desktopObservation?.playback=="playing"&&mind.Autonomous&&
+  bool MusicSwayAllowed=>(!LifeEnabled||living?.choice.kind=="listen")&&Settings.senseMusic&&desktopObservation?.playback=="playing"&&mind.Autonomous&&
    mind.State=="Idle"&&!QuietCompany&&!DesktopObservationQuiet&&PresentationNow.AutomaticReaction&&
    !desktopExpanded&&!DesktopEngaged&&!perched&&Time.time>=dialogueNodUntil;
 

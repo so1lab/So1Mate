@@ -31,6 +31,7 @@ namespace Mori {
    if(q==null||id!=q.id)throw new InvalidOperationException("这道问题已经结束。");
    string answer=option=="first"?q.options[0]:option=="second"?q.options[1]:option=="write"?written?.Trim():null;
    if(string.IsNullOrWhiteSpace(answer))throw new ArgumentException("请选择一项，或写下自己的回答。");
+   InterruptMotionPreviewForChat();
    bool fromCore=coreQuestion;
    var files=questionFiles;bool fromModel=modelQuestion;
    ClearQuestion();AddChat("user",answer,"你的回答");

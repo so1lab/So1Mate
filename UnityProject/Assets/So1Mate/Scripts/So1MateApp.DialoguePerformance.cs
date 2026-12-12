@@ -22,7 +22,18 @@ namespace Mori {
 
   bool HandleDialogueInterruption(string prompt){
    if(!DialogueInterruption.IsStop(prompt))return false;
+   SignalGoal("stop");
+   FinishLife("rejected","用户叫停");
+   InterruptMotionPreviewForChat();
+   CancelMaidPerformance("用户要求停下动作");
+   if(ProtestVisible)ToggleProtest();
    holdDialoguePose=true;
+   if(WaitingActivity){
+    if(activity.phase=="returning"&&perched)ReturnGround();
+    EndActivity("user_stop");
+   }
+   if(activeDesktopRest!=null)InterruptDesktopRest("用户要求停下动作");
+   if(mind.State=="Sleep")mind.Set("Idle","按你的意思先停住。",4);
    QuietRunningMail();
    InterruptBodyChannels("user_stop");
    dialogueNodUntil=0;
@@ -41,6 +52,14 @@ namespace Mori {
    currentResponse.actionResult="kept_pose";
    ShowChatLine("好，我先停在这儿。","本机 · 对话动作");
    return true;
+  }
+
+  void InterruptMotionPreviewForChat(){
+   if(!motions.LoopingPreview&&(previewMotionId==null||!motions.ManualBusy))return;
+   const string reason="发送消息，结束动作试播";
+   if(activeDesktopRest!=null)InterruptDesktopRest(reason);
+   else motions.Stop(reason);
+   previewMotionId=null;
   }
 
   string DialogueAttentionPhase=>holdDialoguePose?"still":

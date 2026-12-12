@@ -31,11 +31,11 @@ namespace Mori {
   }
 
   void TickReactions(bool entered) {
-   if(QuietCompany||!mind.Autonomous||!PresentationNow.AutomaticReaction||
+   if(QuietCompany||holdDialoguePose||dragging||Settings.focus||!mind.Autonomous||!PresentationNow.AutomaticReaction||
       Time.time<watchReportUntil||Time.time<nextAnyReaction||mind.Initiative<.05f)return;
    ReactionProfile best=null;int priority=0;
    foreach(var rule in Settings.reactions) {
-    if(!rule.enabled||ruleCooldowns.TryGetValue(rule.id,out float next)&&Time.time<next)continue;
+    if(!rule.enabled||BuiltInApproach(rule)||ruleCooldowns.TryGetValue(rule.id,out float next)&&Time.time<next)continue;
     int score=rule.trigger switch {
      "任务完成" when HasReactionEvent("任务完成")=>4,
      "结束专注" when HasReactionEvent("结束专注")=>3,

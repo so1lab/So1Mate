@@ -32,6 +32,19 @@ namespace Mori {
    return monitors.ToArray();
   }
 
+  internal bool ForegroundIsMarkedGame(List<DesktopAppAuthorization> apps){
+   if(!Available||isolatedDesktopInput||apps==null||!apps.Exists(a=>a.gameContext)||!QueryWindow(handle,out _))return false;
+   var front=GetForegroundWindow();
+   var pid=SeatOwner(front);
+   if(pid==0||pid==ownProcessId||!QueryWindow(front,out _))return false;
+   try{
+    using(var process=System.Diagnostics.Process.GetProcessById((int)pid)){
+     var path=process.MainModule?.FileName;
+     return !string.IsNullOrEmpty(path)&&apps.Exists(a=>a.gameContext&&string.Equals(a.path,path,StringComparison.OrdinalIgnoreCase));
+    }
+   }catch(Exception ex)when(ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException or UnauthorizedAccessException){return false;}
+  }
+
   internal bool ForegroundSurface(out bool coversMonitor){
    coversMonitor=false;
    if(!Available)return false;

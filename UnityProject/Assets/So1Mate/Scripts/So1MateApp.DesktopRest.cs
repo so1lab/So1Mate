@@ -18,7 +18,7 @@ namespace Mori {
    return CanPerform&&!placedHigh&&Mathf.Abs(feet.y-Ground())<=3&&feet.x>=edge&&feet.x<=W-edge;
   }
 
-  bool CanOfferAmbientRest=>mind.Autonomous&&!mind.Quiet&&!QuietCompany&&!motions.ManualBusy&&
+  bool CanOfferAmbientRest=>!holdDialoguePose&&!ControlsRecovery&&mind.Autonomous&&!mind.Quiet&&!QuietCompany&&!motions.ManualBusy&&
    !expressionPlayback.Manual&&!controlsVisible&&!desktopEditing&&!DesktopWaiting&&!desktopExpanded&&
    !WatchReportOffered&&pendingQuestion==null&&Time.unscaledTime>=desktopRestAvailableAt&&
    (Settings.avatarId=="builtin"||memory.Avatar(Settings.avatarId)?.motionApprovals!=null);
@@ -32,7 +32,7 @@ namespace Mori {
     InterruptDesktopRest("让出桌宠交互");
    if(Time.unscaledTime<groundSitScheduledAt)return;
    groundSitScheduledAt=float.PositiveInfinity;
-   if(CanOfferAmbientRest&&mind.State=="Idle")StartAmbientRest("sit");
+   if(!LifeEnabled&&CanOfferAmbientRest&&mind.State=="Idle")StartAmbientRest("sit");
   }
 
   bool StartAmbientRest(string role){
@@ -42,19 +42,19 @@ namespace Mori {
     PlayDesktopRest(action,true);
   }
 
-  bool PlayDesktopRest(ActionProfile action,bool ambient=false){
+  bool PlayDesktopRest(ActionProfile action,bool ambient=false,float resumeProgress=0){
    string role=action.desktopRestRole??PetMemory.DesktopRestRole(action.label);
    if(!RestFitsDesktop(role))return false;
    var reason=role=="lie"?"在桌面躺一小会儿。":"在桌面坐一小会儿。";
    if(!TryPlay(action.id,reason,ActionPlayback.Once,result=>{
+    if(activity?.clip==action.id&&activity.phase=="running")EndActivity(result,result=="completed");
     activeDesktopRest=null;ambientDesktopRest=false;
     if(mind.State=="Rest")mind.Set("Idle",result=="completed"?"休息好了。":"结束休息。",3);
-   })||!motions.ManualBusy)return false;
+   },()=>motions.ResumeRest(resumeProgress))||!motions.ManualBusy)return false;
    activeDesktopRest=action.id;ambientDesktopRest=ambient;
    groundSitScheduledAt=float.PositiveInfinity;
    desktopRestAvailableAt=Time.unscaledTime+DesktopRestCooldown;
    walksBeforeRest=0;
-   previewMotionId=action.id;
    if(!ambient)RememberQuickAction(action.id);
    mind.Set("Rest",reason,15);
    return true;

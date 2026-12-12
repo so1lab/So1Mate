@@ -14,6 +14,9 @@ namespace Mori {
    var owner=currentResponse;
    owner.requestPosture=CatalogPosture;
    switch(reply.bodyRequest){
+    case "recall_activity":
+     owner.goal="回顾实际经历";
+     return false;
     case "inventory":
      owner.goal="查询当前角色动作目录";
      int ready=plan.actions.Count;
@@ -23,6 +26,7 @@ namespace Mori {
      owner.goal="查询并报告上次实际位移";
      var last=conversation.LastOrDefault(line=>line.role=="assistant"&&line.personaId==memory.CurrentPersonaId&&
       !string.IsNullOrEmpty(line.response?.movement))?.response;
+     if(last==null&&HasExperience){owner.goal="回顾实际经历";return false;}
      if(last!=null)RecordTurnEffect(owner,"lookup",last.id,"succeeded",last.movementResult);
      bool advanced=last!=null&&Mathf.Abs(last.moveToX-last.moveFromX)>=1;
      string result=last?.movementResult switch{

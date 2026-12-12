@@ -20,124 +20,57 @@ namespace Mori {
   }
   SceneActors lastActorScene;
   string previousLookName,previousPersonaName;
-  bool actorTopic,peerAnnounced,peerDecisionPending;
-  float nextPeerCheck,peerLookUntil,peerFirstSeen=-1,peerAbsentSince=-1,peerAskedAt=-10000;
-  string stablePeer,candidatePeer,departedPeer,returningPeer;
-  float candidateSince;
-  int visitRevision;
+  bool actorTopic;
+  float nextPeerCheck,peerLookUntil,peerAbsentSince=-1,candidateSince;
+  string stablePeer,candidatePeer,departedPeer,peerObserver;
   Vector2 peerLookTarget;
-  string peerObserver,lastPeerLine;
   Vector2[] qaPeerTargets;
-  bool CanSocialLook=>Settings.windows&&Settings.autonomous&&memory.CurrentPersona.NoticesOtherPets()&&
+  bool CanSocialLook=>AttentionNow?.focus is not ("quiet" or "held" or "settle" or "user")&&Settings.windows&&Settings.autonomous&&memory.CurrentPersona.NoticesOtherPets()&&
    !Settings.focus&&!QuietCompany&&!holdDialoguePose&&!mind.Quiet&&!DesktopObservationQuiet&&!avatarLoading&&
    !dragging&&!carrying&&!TaskBusy&&!motions.Busy&&!expressionPlayback.Manual&&!controlsVisible&&
    !desktopEditing&&!desktopExpanded&&!DesktopWaiting&&!WatchReportOffered&&pendingQuestion==null&&
-   capabilityJobs.Count==0&&(mind.State=="Idle"||mind.State=="Look"||perched&&mind.State=="Perch");
+   capabilityJobs.Count==0&&maidPerformanceOwner==null&&(mind.State=="Idle"||mind.State=="Look"||perched&&mind.State=="Perch");
   bool SocialGaze=>Time.unscaledTime<peerLookUntil&&CanSocialLook;
-  bool FreeToAskPeer=>CanSocialLook&&Settings.connection.desktopBubble&&!memory.Preference("自主行为只做表情")&&
-   Time.unscaledTime>=desktopReplyUntil&&Time.time>=speechUntil;
   Vector2[] SocialWindows()=>qaPeerTargets??desktop.ReadCompanionWindows();
 
   void TickSocialPeer(){
    float now=Time.unscaledTime;
-   if(peerObserver!=memory.CurrentPersonaId){
-    stablePeer=candidatePeer=departedPeer=returningPeer=null;visitRevision++;peerAbsentSince=-1;
-    peerObserver=memory.CurrentPersonaId;peerAnnounced=false;peerFirstSeen=-1;peerLookUntil=0;lastPeerLine=null;
+   if(peerObserver!=memory.CurrentPersonaId||!Settings.windows||!Settings.autonomous){
+    stablePeer=candidatePeer=departedPeer=null;peerAbsentSince=-1;peerLookUntil=0;
+    peerObserver=memory.CurrentPersonaId;
    }
-   if(!Settings.windows||!Settings.autonomous){stablePeer=candidatePeer=departedPeer=returningPeer=null;peerAbsentSince=-1;peerLookUntil=0;return;}
+   if(!Settings.windows||!Settings.autonomous)return;
    if(!CanSocialLook)peerLookUntil=0;
-   if(now<nextPeerCheck||emotionCore?.Ready!=true)return;
+   if(now<nextPeerCheck)return;
    nextPeerCheck=now+(now<peerLookUntil?.45f:1.5f);
    var windows=SocialWindows();
    if(windows==null){candidatePeer=null;peerAbsentSince=-1;peerLookUntil=0;return;}
-   var visible=windows.Where(v=>desktopMonitors.Any(m=>v.x>=m.left&&v.x<m.right&&v.y>=m.top&&v.y<m.bottom))
-    .Select(v=>desktop.ToOverlay(Mathf.RoundToInt(v.x),Mathf.RoundToInt(v.y))/Scale)
-    .OrderBy(v=>(v-feet).sqrMagnitude).ToArray();
+   var visible=windows.Where(v=>desktopMonitors.Any(m=>v.x>=m.left&&v.x<m.right&&v.y>=m.top&&v.y<m.bottom)).ToArray();
    if(visible.Length==0){
     if(peerAbsentSince<0)peerAbsentSince=now;
-    candidatePeer=null;
-    if(now-peerAbsentSince>=8){
-     peerAnnounced=false;
-     if(stablePeer!=null){departedPeer=stablePeer;stablePeer=null;returningPeer=null;visitRevision++;Debug.Log("Peer visit: confirmed departure "+departedPeer);}
+    candidatePeer=null;peerLookUntil=0;
+    if(stablePeer!=null&&now-peerAbsentSince>=8){
+     departedPeer=stablePeer;stablePeer=null;
+     Debug.Log("Peer visit: confirmed departure "+departedPeer);
     }
-    peerFirstSeen=-1;peerLookUntil=0;return;
+    return;
    }
-   peerAbsentSince=-1;peerLookTarget=visible[0];
-   if(qaPeerTargets==null){
-    var peer=visible.Length==1?ReadSingleDshPeer():null;
-    if(peer==null){candidatePeer=null;return;}
-    if(candidatePeer!=peer.id){candidatePeer=peer.id;candidateSince=now;return;}
-    if(now-candidateSince<2)return;
-    if(stablePeer!=peer.id){
-     stablePeer=peer.id;visitRevision++;returningPeer=departedPeer==peer.id?peer.id:null;departedPeer=null;
-     peerAnnounced=conversation.Any(l=>l.role=="assistant"&&l.personaId==peerObserver&&l.response?.actorRef=="dsh:"+peer.id);
-     Debug.Log("Peer visit: "+(returningPeer==null?"present ":"returned ")+peer.id);
-    }
-    if(returningPeer!=null){
-     if(FreeToAskPeer&&!peerDecisionPending&&!modelStatusLive.pending){peerDecisionPending=true;StartCoroutine(GreetReturningPeer(peer,visitRevision));}
-     return;
-    }
-   }
-   if(peerFirstSeen<0){peerFirstSeen=now;return;}
-   if(peerDecisionPending||peerAnnounced||now-peerAskedAt<1800||!FreeToAskPeer)return;
-   var e=Observe("peer_arrived");e.available=true;e.near=perched;
-   var previous=currentResponse;
-   peerDecisionPending=true;
-   emotionCore.Send(e,r=>{
-    peerDecisionPending=false;
-    if(r?.kind!="peer_question"){nextPeerCheck=Time.unscaledTime+60;return;}
-    bool apply=Current(e)&&previous==currentResponse&&FreeToAskPeer&&!string.IsNullOrWhiteSpace(r.text);
-    if(apply){
-     var live=SocialWindows();
-     var nearest=live?.Select(v=>desktop.ToOverlay(Mathf.RoundToInt(v.x),Mathf.RoundToInt(v.y))/Scale)
-      .Where(v=>v.x>=0&&v.x<=W&&v.y>=0&&v.y<=800).OrderBy(v=>(v-peerLookTarget).sqrMagnitude).ToArray();
-     apply=nearest!=null&&nearest.Length>0;
-     if(apply){
-      peerLookTarget=nearest[0];peerAnnounced=true;peerAskedAt=Time.unscaledTime;
-      peerLookUntil=peerAskedAt+2.2f;nextPeerCheck=peerAskedAt+.45f;lastPeerLine=r.text;actorTopic=true;
-      var turn=new ResponseRecord{id=Guid.NewGuid().ToString("N"),personaId=memory.CurrentPersonaId,goal="notice_peer",delivery="normal",actionResult="none",expressionResult="none"};
-      if(nearest.Length==1)BindPeer(turn,ReadSingleDshPeer(),"同桌");
-      RecordTurnEffect(turn,"lookup","dsh-pet.window","succeeded");
-      AddChat("assistant",r.text,"So1Mate Core · 发现同伴",turn);
-     }
-    }
-    Receipt(e,r,apply);
-   });
+   peerAbsentSince=-1;
+   if(visible.Length!=1){candidatePeer=null;return;}
+   var window=visible[0];
+   peerLookTarget=desktop.ToOverlay(Mathf.RoundToInt(window.x),Mathf.RoundToInt(window.y))/Scale;
+   string peerId=qaPeerTargets!=null?"qa-peer":ReadSingleDshPeer()?.id;
+   if(peerId==null){candidatePeer=null;return;}
+   if(candidatePeer!=peerId){candidatePeer=peerId;candidateSince=now;return;}
+   if(stablePeer==peerId||now-candidateSince<2)return;
+   stablePeer=peerId;DiaryPeer(peerId);
+   Debug.Log("Peer visit: "+(departedPeer==peerId?"returned ":"present ")+peerId+" (silent)");
+   departedPeer=null;
+   if(CanSocialLook)peerLookUntil=now+2.2f;
   }
-  [Serializable] sealed class ReunionContext {public string role,style,peerName,alias,previousStance;}
-  IEnumerator GreetReturningPeer(ActorDescription peer,int revision){
-   var observer=memory.CurrentPersonaId;var previous=currentResponse;
-   var reference="dsh:"+peer.id;
-   var related=conversation.Where(l=>l.role=="assistant"&&l.personaId==observer&&l.response?.actorRef==reference);
-   var alias=related.LastOrDefault(l=>!string.IsNullOrWhiteSpace(l.response.actorAlias))?.response.actorAlias;
-   var stance=related.LastOrDefault(l=>(l.response.actorStanceKind is "affect" or "preference")&&
-    !string.IsNullOrEmpty(l.response.actorStanceQuote)&&l.text.Contains(l.response.actorStanceQuote))?.response.actorStanceQuote;
-   string greeting=(alias??peer.name)+"，回来啦。";
-   if(ChatBackendAvailable&&!SelfManagedChat){
-    var context=new ReunionContext{role=memory.CurrentPersona.name,style=memory.CurrentPersona.SelfDescription(),peerName=peer.name,alias=alias,previousStance=stance};
-    var job=new ModelJob{reunion=true,context=JsonUtility.ToJson(context),profile=Settings.connection,persona=observer,directory=profileDirectory};
-    string exe=WorkerCall.CorePath,payload=JsonUtility.ToJson(job);
-    var task=System.Threading.Tasks.Task.Run(()=>WorkerCall.Run(exe,"--model",payload,18000));
-    while(!task.IsCompleted)yield return null;
-    if(task.IsFaulted)_=task.Exception;
-    else if(task.Status==System.Threading.Tasks.TaskStatus.RanToCompletion){
-     try{var line=JsonUtility.FromJson<ModelWireResult>(task.Result)?.reply?.text;
-      if(!string.IsNullOrWhiteSpace(line)&&line.Length<=120)greeting=line.Trim();
-     }catch(ArgumentException){}
-    }
-   }
-   peerDecisionPending=false;
-   if(visitRevision!=revision||returningPeer!=peer.id||observer!=memory.CurrentPersonaId||candidatePeer!=peer.id||
-      Time.unscaledTime-candidateSince<2||!FreeToAskPeer||modelStatusLive.pending||currentResponse!=previous)yield break;
-   var live=SocialWindows();
-   if(live?.Length!=1||ReadSingleDshPeer()?.id!=peer.id)yield break;
-   returningPeer=null;peerAnnounced=true;peerAskedAt=Time.unscaledTime;peerLookUntil=peerAskedAt+2.2f;
-   peerLookTarget=desktop.ToOverlay(Mathf.RoundToInt(live[0].x),Mathf.RoundToInt(live[0].y))/Scale;
-   var turn=new ResponseRecord{id=Guid.NewGuid().ToString("N"),personaId=observer,goal="greet_returning_peer",delivery="normal",actionResult="none",expressionResult="none"};
-   BindPeer(turn,peer,alias);RecordTurnEffect(turn,"lookup","dsh-pet.window","succeeded","same_peer_returned");
-   AddChat("assistant",greeting,"So1Mate Core · 同伴重逢",turn);actorTopic=true;
-  }
+
   readonly Dictionary<string,(long size,long stamp,string description)> visualCatalog=new();
+  const string ReviewedMaidAppearance="蓝色长发，戴白色女仆头饰，穿深色裙子和白围裙，是小小的 Q 版造型";
 
   // Descriptions reviewed against the actual reference image or VRM. Match by content, never by display name.
   string ReviewedAppearance(string path){
@@ -150,7 +83,7 @@ namespace Mori {
     var description=key switch{
      "a2492c1301d98286dca1c7b7c365d19aefa217810985294d41b75e80c743426d"=>"蓝色长发、蓝眼睛，头上有橙色花饰，穿着浅色工装上衣和橙色格裙",
      "aea824cc43a95dd022a57d460ed901534a45fc2ac195f26ffc4d0d5beb0d7911"=>"棕色短发、齐刘海，眼睛是青绿色，穿着带绿色装饰的浅色衣裙",
-     "90e6d4b2fe01e1ead9a02827ac9a9cc249161b4474dc61c37cee9034f72e8ebf"=>"蓝色长发，戴白色女仆头饰，穿深色裙子和白围裙，是小小的 Q 版造型",
+     "90e6d4b2fe01e1ead9a02827ac9a9cc249161b4474dc61c37cee9034f72e8ebf"=>ReviewedMaidAppearance,
      _=>null};
     visualCatalog[path]=(f.Length,f.LastWriteTimeUtc.Ticks,description);return description;
    }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException){return null;}
@@ -223,7 +156,7 @@ namespace Mori {
    return sample;
   }
 
-  bool TryActorQuestion(string prompt){
+  bool TryActorQuestion(string prompt,bool grounded=false){
    bool pair=Regex.IsMatch(prompt,@"你们(?:俩|两|分别|都)|你和(?:它|她|那只)|(?:它|她|那只).{0,8}和你");
    bool other=Regex.IsMatch(prompt,@"那只|另一只|另外一只|旁边.{0,3}(?:那|的)|2[dD].{0,3}(?:鱼|宠)|二维.{0,3}(?:鱼|宠)")||
     (actorTopic||observedCompanions!=null)&&Regex.IsMatch(prompt,@"(?:她|它|同伴|小伙伴|对方)");
@@ -231,7 +164,7 @@ namespace Mori {
    bool look=Regex.IsMatch(prompt,@"什么样|样子|穿(?:着|的|什么)|长相|外观|造型|头发|发色|眼睛|是谁|叫什么|什么名字|什么角色|什么模型|一样吗|区别|还在|在吗|不见了|在不在|在干什么|在做什么");
    bool self=Regex.IsMatch(prompt,@"你(?:自己|现在|到底|当前|身上|看起来|穿|长|是|叫|的)");
    if(!(change||(look&&(pair||other||self))))return false;
-   if(!pair&&!other&&!change&&Regex.IsMatch(prompt,@"你在做什么|你现在在做什么"))return false;
+   if(!pair&&!other&&!change&&(grounded||Regex.IsMatch(prompt,@"你在做什么|你现在在做什么")))return false;
    bool inspect=pair||other||change;
    var owner=currentResponse;owner.goal="inspect_actor";
    desktopLayoutOwner=owner;

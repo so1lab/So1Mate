@@ -76,7 +76,8 @@ namespace Mori {
    var action=memory.Action(scene.actionId);
    if(!still&&action!=null&&(preview||MotionApproved(memory.Avatar(Settings.avatarId),action.id)&&!placedHigh&&Time.time>=nextChatMotion&&GestureMemory.Permitted(action.chatMode,false))&&
       TryPlay(action.id,preview?"试播场景表现":"场景回应",ActionPlayback.Once)){
-    if(!preview){lastChatMotion=action.id;nextChatMotion=Time.time+5;lastChatMotionUntil=Time.time+15;}
+    if(preview)previewMotionId=action.id;
+    else{lastChatMotion=action.id;nextChatMotion=Time.time+5;lastChatMotionUntil=Time.time+15;}
    }
    var face=pet.Expressions.Find(scene.expressionId);
    if(face!=null&&(preview||GestureMemory.Permitted(face.chatMode,false)))

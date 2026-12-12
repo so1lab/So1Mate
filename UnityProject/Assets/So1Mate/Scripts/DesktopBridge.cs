@@ -140,6 +140,10 @@ namespace Mori {
    },IntPtr.Zero);
    return chosen;
   }
+  internal static uint SeatOwner(IntPtr target){
+   if(target==IntPtr.Zero)return 0;
+   GetWindowThreadProcessId(target,out var pid);return pid;
+  }
   public bool QueryWindow(IntPtr target,out Rect bounds){
    bounds=new Rect();if(!Available||target==IntPtr.Zero||!IsWindowVisible(target)||IsIconic(target))return false;
    if(target!=TestLedgeWindow&&DwmGetWindowFlag(target,14,out int cloaked,sizeof(int))==0&&cloaked!=0)return false;

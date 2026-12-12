@@ -9,6 +9,10 @@ namespace Mori {
   [DllImport("user32.dll")] static extern bool DestroyWindow(IntPtr window);
   internal IntPtr TestLedgeWindow {get;private set;}
 
+  internal bool CloseIsolatedLedge(){
+   if(!isolatedDesktopInput||TestLedgeWindow==IntPtr.Zero||!DestroyWindow(TestLedgeWindow))return false;
+   TestLedgeWindow=IntPtr.Zero;return true;
+  }
   internal IntPtr OpenIsolatedLedge(){
    if(!isolatedDesktopInput||!Guid.TryParse(Environment.GetEnvironmentVariable("SO1PET_TEST_DESKTOP"),out var target))return IntPtr.Zero;
    if(TestLedgeWindow!=IntPtr.Zero)return TestLedgeWindow;

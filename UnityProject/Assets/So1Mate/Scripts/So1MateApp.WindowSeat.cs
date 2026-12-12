@@ -18,8 +18,9 @@ namespace Mori {
    dragSway=0;
    if(!moved){
     if(interrupted)return;
-    mind.Pet(!perched&&mind.State!="Fall"&&!motions.Busy);
-    if(!mind.Quiet)Say(memory.CurrentPersona.tone=="俏皮"?"嗯？我在呢。":"我在。",3);
+    SignalGoal("touch");
+    mind.Pet(persist:!desktop.IsolatedContact);
+    SendContact(Observe("pat"));
     return;
    }
    SenseRelease(interrupted);

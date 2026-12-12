@@ -58,6 +58,11 @@ namespace Mori {
      string renamed=ApplicationLabel(request.text);
      if(list.Any(item=>item.id!=current.id&&SameAppName(item.name,renamed)))throw new ArgumentException("这个名字已被使用。");
      changed=CopyApp(current,renamed,current.enabled);list[index]=changed;detail="应用名称已更新。";break;
+    case "desktop_app_game":
+     if(current.gameContext==request.flag)return "游戏标记没有变化。";
+     changed=CopyApp(current,current.name,current.enabled);changed.grant=current.grant;
+     changed.gameContext=request.flag;list[index]=changed;
+     detail=request.flag?"开启窗口感知后，将在本机识别这个游戏。":"已移除游戏标记。";break;
     case "desktop_app_toggle":
      if(current.enabled==request.flag)return "应用权限已是所选状态。";
      if(request.flag)DesktopFileOperations.Executable(current.path);
@@ -69,12 +74,12 @@ namespace Mori {
    }
    config.apps=list;
    try{memory.Save();}catch{config.apps=previous;throw;}
-   if(current!=null)CancelCapabilityJobs(job=>job.run.toolId==AppToolId(current),"该应用的授权已更改。");
+   if(current!=null&&request.action!="desktop_app_game")CancelCapabilityJobs(job=>job.run.toolId==AppToolId(current),"该应用的授权已更改。");
    return detail;
   }
 
   static DesktopAppAuthorization CopyApp(DesktopAppAuthorization item,string name,bool enabled)=>new DesktopAppAuthorization{
-   id=item.id,name=name,path=item.path,enabled=enabled,grant=NewGrant(enabled)
+   id=item.id,name=name,path=item.path,gameContext=item.gameContext,enabled=enabled,grant=NewGrant(enabled)
   };
 
   static IEnumerable<string> AppLabels(DesktopAppAuthorization item){

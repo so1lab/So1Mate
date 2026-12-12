@@ -10,10 +10,12 @@ namespace Mori {
   const string DesktopLayoutLookup="mori.windows.desktop.inspect";
   const string DesktopLayoutSource="本机 · 桌面观察";
   ResponseRecord desktopLayoutOwner;
+  bool desktopInventoryGaze;
 
   static readonly Regex DesktopLayoutSubject=new Regex(@"(?:电脑|Windows|系统)?桌面",RegexOptions.IgnoreCase);
   static readonly Regex DesktopLayoutRequest=new Regex(@"看[看下]|看一下|瞧[瞧下]|检查|观察|整洁|乱不乱|凌乱|杂乱|清爽|摆得|布局|怎么样|什么样|图标.*(?:多|少|几|怎么排)|(?:几|多少).*图标");
   static readonly Regex DesktopLayoutOtherTask=new Regex(@"(?:打开|移动|删除|清理|整理|排列|重排|归类|改名)\s*(?:(?:我的?|电脑)\s*)?桌面|桌面(?:的)?(?:截图|壁纸|背景)|桌面(?:上|里).*?(?:文件内容|文档内容|截图|壁纸|背景)|(?:怎么|如何)\s*(?:让|把|整理|清理)|(?:不要|不用|别)\s*(?:查看|看看|读取|检查|观察)");
+  static readonly Regex DesktopInventoryQuestion=new Regex(@"桌面.{0,12}(?:有什么|有啥|有哪些|有谁)|(?:看看|观察|扫描)(?:一下)?(?:我的?|当前的?)?桌面[。！？?! ]*$");
 
   static bool WantsDesktopLayout(string prompt)=>DesktopLayoutSubject.IsMatch(prompt)&&
     DesktopLayoutRequest.IsMatch(prompt)&&!DesktopLayoutOtherTask.IsMatch(prompt);
@@ -30,15 +32,25 @@ namespace Mori {
    Mathf.RoundToInt(feet.x*Scale),Mathf.RoundToInt(feet.y*Scale)),monitors);
   float desktopScanStart=-10,desktopScanEnd=-10;
   void StartDesktopScan(){desktopScanStart=Time.unscaledTime;desktopScanEnd=float.PositiveInfinity;}
-  void EndDesktopScan(){desktopScanEnd=Time.unscaledTime;}
+  void EndDesktopScan(){desktopScanEnd=Time.unscaledTime;desktopInventoryGaze=false;}
+  bool TryDesktopScanGaze(out Vector2 gaze,out float weight){
+   gaze=Vector2.zero;weight=0;
+   if(!desktopInventoryGaze||desktopLayoutOwner==null||holdDialoguePose||Settings.focus||QuietCompany||
+      dragging||carrying||motions.ManualBusy||controlsVisible)return false;
+   float age=Time.unscaledTime-desktopScanStart;
+   float t=Mathf.Clamp01(age/.86f);
+   gaze=new Vector2(-Mathf.Sin(t*2*Mathf.PI)*.31f,Mathf.Sin(t*Mathf.PI)*.12f);
+   weight=Mathf.SmoothStep(0,1,age/.22f);
+   return true;
+  }
   void DrawDesktopScan(){
    float now=Time.unscaledTime;
-   if(!overlay||now>=desktopScanEnd+.32f)return;
-   float strength=Mathf.Clamp01((now-desktopScanStart)/.16f)*Mathf.Clamp01(1-(now-desktopScanEnd)/.32f);
+   if(!overlay||now>=desktopScanEnd+.46f)return;
+   float strength=Mathf.SmoothStep(0,1,(now-desktopScanStart)/.25f)*Mathf.SmoothStep(0,1,1-(now-desktopScanEnd)/.46f);
    for(int i=0;i<9;i++){
-    float inset=i*1.25f;
+    float inset=i*2.1f;
     GUI.DrawTexture(new Rect(inset,inset,W-inset*2,800-inset*2),white,ScaleMode.StretchToFill,true,0,
-     new Color(.18f,.66f,1f,.70f*strength*Mathf.Pow(1-i/9f,2)),1.35f,0);
+     new Color(.24f,.67f,1f,.66f*strength*Mathf.Pow(1-i/9f,2)),2.4f,0);
    }
   }
 
@@ -51,8 +63,8 @@ namespace Mori {
      y>.67f?(x<.33f?"左下方":x>.67f?"右下方":"下方中央"):(x<.33f?"左侧":x>.67f?"右侧":"中央"));
   }
 
-  bool TryDesktopLayoutChat(string prompt){
-   bool self=SelfPosition.IsMatch(prompt),scene=SceneQuestion(prompt)&&!DesktopLayoutOtherTask.IsMatch(prompt);
+  bool TryDesktopLayoutChat(string prompt,bool grounded=false){
+   bool self=!grounded&&SelfPosition.IsMatch(prompt),scene=SceneQuestion(prompt)&&!DesktopLayoutOtherTask.IsMatch(prompt);
    if(!scene&&!self&&!WantsDesktopLayout(prompt))return false;
    var owner=currentResponse;
    owner.goal="inspect_desktop";
@@ -62,8 +74,13 @@ namespace Mori {
     return true;
    }
    desktopLayoutOwner=owner;StartDesktopScan();
+   desktopInventoryGaze=scene&&DesktopInventoryQuestion.IsMatch(prompt);
+   if(desktopInventoryGaze&&mind.State=="Walk"&&dialogueWalk==null){
+    motions.StopAutomatic();
+    mind.Set("Look","停下脚步看看桌面。",1.5f);
+   }
    RecordTurnEffect(owner,"lookup",DesktopLayoutLookup,"running");
-   StartCoroutine(ReadDesktopLayout(owner,scene,self));
+   StartCoroutine(ReadDesktopLayout(owner,scene,self,desktopInventoryGaze));
    return true;
   }
 
@@ -78,29 +95,35 @@ namespace Mori {
    return true;
   }
 
-  IEnumerator ReadDesktopLayout(ResponseRecord owner,bool scene,bool self){
+  IEnumerator ReadDesktopLayout(ResponseRecord owner,bool scene,bool self,bool reactToMaid){
    bool needIcons=!self||scene;
    var read=needIcons&&Settings.icons?ReadDesktopIconInventory():null;
    // Keep the desktop border readable for short native queries and sample positions at the end.
-   while(desktopLayoutOwner==owner&&(Time.unscaledTime-desktopScanStart<.44f||read!=null&&!read.IsCompleted))yield return null;
+   float minimumScan=reactToMaid?.85f:.44f;
+   while(desktopLayoutOwner==owner&&(Time.unscaledTime-desktopScanStart<minimumScan||read!=null&&!read.IsCompleted))yield return null;
    if(read?.IsFaulted==true)_=read.Exception;
    if(desktopLayoutOwner!=owner)yield break;
    if(currentResponse!=owner||owner.personaId!=memory.CurrentPersonaId||!scene&&!self&&!Settings.icons){CancelDesktopLayout();yield break;}
    var inventory=read?.Status==TaskStatus.RanToCompletion&&Settings.icons?read.Result:null;
    var monitors=desktop.ReadMonitors();
    bool iconsOK=inventory?.status=="available"&&inventory.items!=null;
+   ActorDescription maid=null;
    string text;
    if(scene||self){
     text=(dragging?"我正被你提在":perched?"我坐在":"我在")+OwnScreenRegion(monitors)+"。";
     if(scene){
      actorTopic=true;lastActorScene=null;
      if(Settings.windows){
-      var others=desktop.ReadCompanionWindows();
+      var others=SocialWindows();
       var seen=others?.Where(v=>monitors.Any(m=>v.x>=m.left&&v.x<m.right&&v.y>=m.top&&v.y<m.bottom)).ToArray();
       observedCompanions=seen==null?"这次没读到同伴的窗口信息。":seen.Length==0?"当前桌面没发现 2D 大肥鱼的窗口。":
        seen.Length==1?"还有一只 2D 大肥鱼，它的窗口在"+ScreenRegion(seen[0],monitors)+"。":
        $"还有 {seen.Length} 个 2D 大肥鱼桌宠窗口，分别在"+string.Join("、",seen.Select(v=>ScreenRegion(v,monitors)))+"。";
-      if(seen?.Length==1){var peer=ReadSingleDshPeer();BindPeer(owner,peer,peer!=null&&PeerReferent?.actorRef=="dsh:"+peer.id?PeerReferent.actorAlias:null);}
+      if(seen?.Length==1){
+       var peer=ReadSingleDshPeer();
+       BindPeer(owner,peer,peer!=null&&PeerReferent?.actorRef=="dsh:"+peer.id?PeerReferent.actorAlias:null);
+       if(reactToMaid&&peer?.appearance==ReviewedMaidAppearance)maid=peer;
+      }
       companionsObservedAt=Time.unscaledTime;
       text+=observedCompanions;
      }else text+="窗口感知未开启，我还看不到其他桌宠。";
@@ -110,6 +133,11 @@ namespace Mori {
    }else text=iconsOK?DescribeDesktopLayout(inventory,monitors):"我这次没读到 Windows 的桌面图标，暂时没法判断。过一会儿可以再问我。";
    desktopLayoutOwner=null;EndDesktopScan();
    RecordTurnEffect(owner,"lookup",DesktopLayoutLookup,scene||self||iconsOK?"succeeded":"failed",text);
+   if(maid!=null){
+    yield return PlayMaidReaction(owner,maid.id,text);
+    yield break;
+   }
+   if(reactToMaid)RecordMaidReaction(owner,"skipped",Settings.windows?"本次扫描没有确认到女仆大肥鱼的窗口和造型":"窗口感知已关闭");
    ShowChatLine(text,DesktopLayoutSource);
   }
 

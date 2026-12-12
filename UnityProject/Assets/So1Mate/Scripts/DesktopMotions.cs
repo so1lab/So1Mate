@@ -30,10 +30,17 @@ namespace Mori {
   TailFloorClearance tailFloor;
 
   float endsAt,nextPreviewLoop,previewCycleSeconds,previewBlendSeconds;
+  System.Func<bool> finishPreviewWhenCurrent;
+  float finishPreviewAt=float.PositiveInfinity;
   int generation;
   Action<string> finished;
   bool automatic,loopingPreview;
   internal AnimationState Playback {get;private set;}
+  internal void ResumeRest(float progress){
+   if(progress<=0||Playback==null)return;
+   Playback.normalizedTime=progress;
+   endsAt-=Playback.length*progress/Mathf.Max(.01f,Playback.speed);
+  }
   public bool Busy {get;private set;}
   public bool ManualBusy=>Busy&&!automatic;
   public bool Walking=>automatic&&Playback!=null;
@@ -59,6 +66,7 @@ namespace Mori {
    var previous=finished;finished=onFinish;previous?.Invoke("interrupted");
    int request=++generation;
    Playback=null;
+   finishPreviewWhenCurrent=null;
    Busy=true;
    automatic=automaticWalk;
    loopingPreview=loopPreview;
@@ -159,7 +167,18 @@ namespace Mori {
   }
 
   public void StopAutomatic(){if(automatic)Stop();}
+  internal void FinishPreviewAfterCycle(System.Func<bool> stillRequested){
+   if(!LoopingPreview||Playback==null||finishPreviewWhenCurrent!=null)return;
+   finishPreviewWhenCurrent=stillRequested;
+   finishPreviewAt=float.IsPositiveInfinity(nextPreviewLoop)?
+    Time.time+(Playback.length-Mathf.Repeat(Playback.time,Playback.length))/Mathf.Max(.01f,Playback.speed):
+    nextPreviewLoop;
+  }
   public void Tick(){
+   if(finishPreviewWhenCurrent!=null){
+    if(!finishPreviewWhenCurrent())finishPreviewWhenCurrent=null;
+    else if(Time.time>=finishPreviewAt){Stop("completed");return;}
+   }
    if(Busy&&Time.time>=endsAt)Stop("completed");
    if(!LoopingPreview||Playback==null||Time.time<nextPreviewLoop)return;
    var lastVisible=new MotionTransition.Pose(motionRig);
@@ -172,6 +191,7 @@ namespace Mori {
    if(LoopingPreview&&!string.IsNullOrEmpty(reason))Debug.Log("Loop preview stopped: "+reason);
    var callback=finished;finished=null;
    generation++;
+   finishPreviewWhenCurrent=null;
    Busy=false;
    automatic=false;
    loopingPreview=false;

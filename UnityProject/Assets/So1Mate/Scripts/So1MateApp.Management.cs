@@ -26,15 +26,15 @@ namespace Mori {
   bool wasNear;
   Vector2 iconPoint;
   readonly List<DesktopIcon> desktopIcons=new List<DesktopIcon>();
-  string startupScope,profileDirectory;
+  string startupScope,profileDirectory,bundledViviPath;
   string ManagerPath=>Path.GetFullPath(Path.Combine(Application.dataPath,"../So1MateManager.exe"));
   bool CanPerform=>!TaskBusy&&!dragging&&!perched&&mind.State!="Fall"&&Time.time>=landingUntil&&!avatarLoading;
 
   void InitializeManagement(string[] args) {
-   startupScope=Application.persistentDataPath;
+   startupScope=bundledViviPath==null?Application.persistentDataPath:Path.Combine(Application.persistentDataPath,"Distribution");
    // Existing installations keep using their original profile, including absolute model and plugin paths.
    string oldScope=Path.Combine(Path.GetDirectoryName(startupScope),"MORI Companion Public");
-   if(!File.Exists(Path.Combine(startupScope,"CompanionProfile-v3","pet-profile.json"))&&
+   if(bundledViviPath==null&&!File.Exists(Path.Combine(startupScope,"CompanionProfile-v3","pet-profile.json"))&&
       (File.Exists(Path.Combine(oldScope,"CompanionProfile-v3","pet-profile.json"))||File.Exists(Path.Combine(oldScope,"CompanionProfile","pet-profile.json"))))
    {
     startupScope=oldScope;
@@ -49,6 +49,13 @@ namespace Mori {
    catch(IOException){managerNotice="旧版档案暂时不可读取，当前使用默认设置。";}
    catch(UnauthorizedAccessException){managerNotice="当前无法读取旧版档案，当前使用默认设置。";}
    memory=new PetMemory(profileDirectory);
+   if(bundledViviPath!=null){
+    try{memory.InstallBundledVivi(bundledViviPath);}
+    catch(Exception error)when(error is IOException or UnauthorizedAccessException){
+     Debug.LogWarning("Bundled Vivi: "+error.GetType().Name);
+     managerNotice="随包角色 Vivi 暂时无法安装。";
+    }
+   }
    memory.RestoreCheck();
    memory.LoadSkills("builtin",pet.Expressions.Profiles);
    managerNotice=memory.LoadNotice??managerNotice;
@@ -168,7 +175,7 @@ namespace Mori {
    }
   }
 
-  ControlSnapshot Snapshot(bool ok,string notice,bool omitConversation=false)=>new ControlSnapshot {appVersion=Application.version,knowledge=KnowledgeIndex(),personaTrial=personaTrial,desktopObservation=desktopObservation,desktopMonitors=desktopMonitors,folderWatchStatus=folderWatchStatus,folderWatchChanges=folderWatchChanges,folderWatchChangedAt=folderWatchChangedAt,importTicket=memory.ImportTicket,actionLibraryRequest=actionLibraryRequest,organizeReviewRequest=organizeReviewRequest,desktopX=feet.x,desktopY=feet.y,dialogueAttention=DialogueAttentionPhase,question=pendingQuestion,persona=memory.CurrentPersona,relationship=Relation(),desktopTask=LatestMailTask(),ok=ok,notice=notice,status=BehaviorMind.Label(mind.State),reason=mind.Reason,
+  ControlSnapshot Snapshot(bool ok,string notice,bool omitConversation=false)=>new ControlSnapshot {diary=Diary,ideaStatus=IdeaStatus(),lifeShareStatus=ShareStatus(),lifeView=CurrentLifeView,appVersion=Application.version,knowledge=KnowledgeIndex(),personaTrial=personaTrial,desktopObservation=desktopObservation,desktopMonitors=desktopMonitors,folderWatchStatus=folderWatchStatus,folderWatchChanges=folderWatchChanges,folderWatchChangedAt=folderWatchChangedAt,importTicket=memory.ImportTicket,actionLibraryRequest=actionLibraryRequest,organizeReviewRequest=organizeReviewRequest,desktopX=feet.x,desktopY=feet.y,dialogueAttention=DialogueAttentionPhase,question=pendingQuestion,persona=memory.CurrentPersona,relationship=Relation(),desktopTask=LatestMailTask(),ok=ok,notice=notice,status=BehaviorMind.Label(mind.State),reason=mind.Reason,
    lastResult=lastAction,settings=Settings,avatars=memory.Value.avatars,actions=memory.Value.actions,memories=memory.Value.memories,
    expressions=pet.Expressions.Profiles,previewExpression=expressionPlayback.Manual?expressionPlayback.ActiveId:null,
    previewMotionId=motions.ManualBusy&&motions.Playback!=null?previewMotionId:null,
@@ -191,7 +198,7 @@ namespace Mori {
      else throw new ArgumentException("未知的桌面设备来源。");
      memory.Save();StopMediaProbe();nextDesktopObservation=0;return null;
     case "desktop_operation_settings":return ConfigureDesktopTool(request);
-    case "desktop_app_add":case "desktop_app_toggle":case "desktop_app_name":case "desktop_app_remove":return ConfigureDesktopApp(request);
+    case "desktop_app_game":case "desktop_app_add":case "desktop_app_toggle":case "desktop_app_name":case "desktop_app_remove":return ConfigureDesktopApp(request);
     case "desktop_folder_watch":
      ConfigureFolderWatch(request.flag);return null;
     case "desktop_session_event":
@@ -320,6 +327,23 @@ namespace Mori {
      else {current.mode=current.source=current.quietDay=current.lastReason=current.lastId=current.lastResult=current.lastTime=null;}
      SaveRelation(current);return "已更新相处约定。";
     case "scene_preview": PreviewScene(request);return "已发起桌面试播。";
+    case "diary":return ManageDiary(request);
+    case "life_reflection":return ManageReflection(request);
+    case "life_inquiry":return ManageInquiry(request);
+    case "life_attention":return ManageAttention(request);
+    case "life_wish":return ManageWish(request);
+    case "life_idea":return ManageIdea(request);
+    case "life_bond":return EditBond(request);
+    case "life_habit":return SendHabitChange(request);
+    case "life_questions":
+     if(request.id!=memory.CurrentPersonaId||CurrentLifeView?.supportsTopics!=true)throw new InvalidOperationException("请刷新当前角色的生活页。");
+     CancelShare();ClearShareObservation();Settings.disableTopicQuestions=!request.flag;memory.Save();
+     return request.flag?"允许从跨天兴趣中找话题。":"已关闭主动提问，日常分享不变。";
+    case "life_sharing":
+     if(request.id!=memory.CurrentPersonaId||!emotionCore.LifeSharing)throw new InvalidOperationException("请刷新当前角色的生活页。");
+     CancelShare();Settings.shareLife=request.flag;memory.Save();
+     return request.flag?"已允许偶尔主动分享。":"已关闭主动分享。";
+    case "life_signal":return SendLifeSignal(request.id,request.text,request.extra);
     case "persona_profile":
      SaveSelfDescription(request);return "性格设定已保存，下一轮对话生效。";
     case "persona_trial":
@@ -502,7 +526,11 @@ namespace Mori {
 
   bool PlayLibraryMotion(string id){
    var action=memory.Action(id);
-   if(action?.restSequence==true&&(action.desktopRestRole??PetMemory.DesktopRestRole(action.label))!=null)return PlayDesktopRest(action);
+   if(action?.restSequence==true&&(action.desktopRestRole??PetMemory.DesktopRestRole(action.label))!=null){
+    if(!PlayDesktopRest(action))return false;
+    previewMotionId=id;
+    return true;
+   }
    bool once=action?.restSequence==true;
    if(!TryPlay(id,once?"正在播放一次完整动作。":"正在循环试播动作。",once?ActionPlayback.Once:ActionPlayback.Loop))return false;
    previewMotionId=id;
@@ -616,10 +644,11 @@ namespace Mori {
     if(!mind.Quiet&&memory.Value.task?.phase=="waiting")ReportWatch();
    }
    var glancePoint=new Vector2(feet.x,feet.y-125);
-   bool near=(mouse-glancePoint).sqrMagnitude<140*140;
+   bool near=contactCheckNear??((mouse-glancePoint).sqrMagnitude<140*140);
    bool entered=near&&!wasNear;
    wasNear=near;
    TickReactions(entered);
+   TrackApproach(near);
   }
 
   void ScanDesktopIcons(bool look=true,string target=null) {

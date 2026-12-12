@@ -31,7 +31,16 @@ namespace Mori {
    if(!Check(motions.LoopingPreview&&motions.Playback==walking,"opening management from the ring keeps the loop running"))yield break;
    controlsVisible=true;motionMenu=false;ActivateRingButton(1);
    if(!Check(motions.LoopingPreview&&motions.Playback==walking,"opening desktop chat from the ring keeps the loop running"))yield break;
+   var submit=DesktopEditorRequest(new ControlRequest{action="desktop_editor_send",id=desktopEditorSession,text="可以动了"});
+   if(!Check(submit.submitted&&!motions.Busy&&motions.Blending&&previewMotionId==null&&chatReply=="好，我在。",
+    "desktop send interrupts the action with an exit blend and continues the conversation"))yield break;
    SuspendDesktopEditor();
+
+   HandleControl(new ControlRequest{action="motion_play",id=DesktopMotions.BuiltInId(1)});
+   until=Time.realtimeSinceStartup+7;
+   while(motions.Playback==null&&Time.realtimeSinceStartup<until)yield return null;
+   walking=motions.Playback;
+   if(!Check(motions.LoopingPreview&&walking!=null,"preview can be restarted after chat"))yield break;
 
    string lie=DesktopMotions.BuiltInId(12);
    HandleControl(new ControlRequest{action="motion_play",id=lie});

@@ -51,18 +51,31 @@ namespace Mori {
     }
     Debug.Log("LIVE "+JsonUtility.ToJson(new LiveObservation{
      user=prompt,hasChoices=pendingQuestion!=null,text=conversation.Last().text,requestedFace=selected.expression,requestedMotion=selected.actionId,
+     requestedVisual=selected.visualEffect,activeVisual=currentResponse?.effects?.LastOrDefault(effect=>effect.channel=="visual"&&effect.state=="shown")?.target,
+     visualReceipt=currentResponse?.effects?.LastOrDefault(effect=>effect.channel=="visual")?.state,bodyRequest=selected.bodyRequest,
      activeFace=expressionPlayback.ActiveId,activeMotion=motions.ManualBusy&&motions.Playback!=null?lastChatMotion:null,
      company=selected.company,quiet=QuietCompany,history=session.History.Count,input=modelStatusLive.inputTokens,output=modelStatusLive.outputTokens,
      corrections=session.History.LastOrDefault(m=>m.role=="user")?.userCorrections?.Length??0,
      superseded=session.History.Count(m=>m.superseded),memorySuggested=memorySuggestion!=null,
      bubbleMatches=desktopReply==conversation.Last().text}));
-    yield return new WaitForSecondsRealtime(6);
+    if(Environment.GetEnvironmentVariable("SO1MATE_QA_POPUPS")=="1"&&
+       currentResponse?.effects?.Any(effect=>effect.channel=="visual"&&effect.state=="shown")==true){
+     yield return new WaitForSecondsRealtime(3.35f);
+     bool hips=pet.LooksLikeHandsOnHips();
+     if(!ProtestVisible||protestCards.Count!=36||
+        selected.visualEffect==ProtestEffect&&(!hips||complaintFace==null||expressionPlayback.ActiveId!=complaintFace)){
+      Debug.LogError($"FAIL: visual={selected.visualEffect} cards={protestCards.Count} hips={hips} face={expressionPlayback.ActiveId}");
+      Application.Quit(1);yield break;
+     }
+     Debug.Log($"PASS: {selected.visualEffect} with {protestCards.Count} windows, hips={hips}, face={expressionPlayback.ActiveId}");
+     yield return new WaitForSecondsRealtime(2.75f);
+    }else yield return new WaitForSecondsRealtime(6);
    }
    Application.Quit();
   }
 
   [Serializable] sealed class LiveObservation {
-   public string user,text,requestedFace,requestedMotion,activeFace,activeMotion,company;
+   public string user,text,requestedFace,requestedMotion,requestedVisual,activeVisual,visualReceipt,bodyRequest,activeFace,activeMotion,company;
    public int history,input,output,corrections,superseded;
    public bool quiet,bubbleMatches,memorySuggested,hasChoices;
   }

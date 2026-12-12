@@ -67,7 +67,7 @@ namespace Mori {
    if(!File.Exists(ManagerPath)){Say("找不到桌面输入组件。请保留新版目录里的 So1MateManager.exe。",6);return;}
    controlsVisible=false;motionMenu=false;desktopDown=DesktopChatButton.None;
    desktopEngagedUntil=Time.unscaledTime+32;
-   if(!string.IsNullOrEmpty(desktopReply))desktopReplyUntil=Time.unscaledTime+7;
+   if(!desktopReplyAutoDismiss&&!string.IsNullOrEmpty(desktopReply))desktopReplyUntil=Time.unscaledTime+7;
    desktopReturnWindow=desktop.LastExternal.Handle;
    editorQuestionId=pendingQuestion?.id;desktopEditorSession=Guid.NewGuid().ToString("N");desktopEditing=true;
    desktopEditorDeadline=Time.unscaledTime+4;
@@ -150,7 +150,7 @@ namespace Mori {
    entryOpacity=Mathf.MoveTowards(entryOpacity,EntryVisible?1:0,Time.unscaledDeltaTime*9);
    var hud=GetChatHud();
    if(hud.replyPage&&replyPages.Count>1) {
-    if(!hud.panel.Contains(mouse)&&desktopDown!=DesktopChatButton.PreviousPage&&desktopDown!=DesktopChatButton.NextPage)
+    if((desktopReplyAutoDismiss||!hud.panel.Contains(mouse))&&desktopDown!=DesktopChatButton.PreviousPage&&desktopDown!=DesktopChatButton.NextPage)
      AdvanceReplyPage(Time.unscaledDeltaTime);
     if(replyPageRemaining>0&&hud.question==null) {
      if(hud.mailId!=null)desktopMailUntil=Mathf.Max(desktopMailUntil,Time.unscaledTime+.4f);
@@ -159,18 +159,20 @@ namespace Mori {
     }
    }
    PlayTurnCue(hud);
-   if(!string.IsNullOrEmpty(desktopReply)&&hud.panel.Contains(mouse))desktopReplyUntil=Mathf.Max(desktopReplyUntil,Time.unscaledTime+1);
+   if(!desktopReplyAutoDismiss&&!string.IsNullOrEmpty(desktopReply)&&hud.panel.Contains(mouse))desktopReplyUntil=Mathf.Max(desktopReplyUntil,Time.unscaledTime+1);
   }
 
   void OnDesktopConversationLine(ChatLine line) {
    if(line.role=="user")return;
    if(!DesktopEngaged&&!Settings.connection.desktopBubble)return;
    bool capabilityResult=line.source?.StartsWith("能力结果 · ",StringComparison.Ordinal)==true;
-   SetDesktopReply(line.text,capabilityResult?line.source:line.role=="notice"?"对话状态":memory.CurrentPersona.name,8);
+   SetDesktopReply(line.text,capabilityResult?line.source:line.role=="notice"?"对话状态":memory.CurrentPersona.name,8,line.source==MaidReactionSource);
   }
 
-  void SetDesktopReply(string text,string label,float seconds) {
+  bool desktopReplyAutoDismiss;
+  void SetDesktopReply(string text,string label,float seconds,bool autoDismiss=false) {
    extensionBubbleOwner=null;
+   desktopReplyAutoDismiss=autoDismiss;
    if(pagedDesktopReply)pagedReply=null;
    desktopReply=text;desktopReplyTitle=label;desktopReplyUntil=Time.unscaledTime+seconds;
   }

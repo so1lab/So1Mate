@@ -12,6 +12,8 @@ namespace Mori {
   Vector3 backGrip;
   public Vector3 BackGripWorld => Root.TransformPoint(backGrip); Vrm10Instance vrm; Animator animator;
   public Vector3 HeadWorld => animator.GetBoneTransform(HumanBodyBones.Head)?.position??Root.TransformPoint(Vector3.up*2.4f);
+  internal Quaternion HeadLocalRotation=>animator.GetBoneTransform(HumanBodyBones.Head)?.localRotation??Quaternion.identity;
+  internal bool LooksLikeHandsOnHips()=>seatedArms.LooksLikeHandsOnHips(model);
   readonly Dictionary<HumanBodyBones,Quaternion> rest=new Dictionary<HumanBodyBones,Quaternion>();
   Vector3 hipOrigin;
   string previousState;
@@ -159,6 +161,11 @@ namespace Mori {
    return Vector3.Angle(knee-thigh,foot-knee);
   }
 
+  internal bool WavingHandRaised(){
+   var hand=animator.GetBoneTransform(HumanBodyBones.LeftHand);
+   var elbow=animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+   return hand&&elbow&&hand.position.y>elbow.position.y;
+  }
   internal bool LooksSeated(){
    var thigh=animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg).position;
    var knee=animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg).position;
@@ -167,12 +174,16 @@ namespace Mori {
     foot.y<knee.y&&Mathf.Abs(Root.InverseTransformPoint(hips.position).y)<.45f;
   }
 
-  internal void Animate(float t,string state,Vector2 gaze,float direction,bool carrying,float speed,float dragSway=0,bool watchCard=false,float nod=0,float perchProgress=0,float fallClearance=-1,float focusTuck=0,float focusSide=0,float focusRecover=0,(SeatedGesture kind,float progress) seatedGesture=default,float dialogueAttention=0){
+  internal void Animate(float t,string state,Vector2 gaze,float direction,bool carrying,float speed,float dragSway=0,bool watchCard=false,float nod=0,float perchProgress=0,float fallClearance=-1,float focusTuck=0,float focusSide=0,float focusRecover=0,(SeatedGesture kind,float progress) seatedGesture=default,float dialogueAttention=0,float gazeYaw=12,float headTilt=0,(float left,float right) handsOnHips=default,float upperBodyTurn=0,So1MateApp.ContactPose contact=default){
    bool running=state=="Run";
    bool walk=state=="Walk"||state=="Deliver"||running,sleep=state=="Sleep",drag=state=="Dragged",wave=state=="Wave"||state=="Celebrate",sit=state=="Perch";
    if(previousState!=state){previousState=state;stateStarted=t;}
    bool hover=state=="Hover";
    float elapsed=t-stateStarted;
+   nod+=contact.dip;
+   // A brief shift in the dangling limbs on a sustained hold. The grip and tail limits stay fixed.
+   float shift=drag?Mathf.Sin(Mathf.PI*Mathf.Clamp01((elapsed-2.1f)/1.05f))*
+    Mathf.Sin((elapsed-2.1f)*9):0;
    float dangle=drag?Mathf.Sin(elapsed*5):hover?Mathf.Sin(elapsed*2.5f)*.42f:0;
    float dt=Time.deltaTime;
    float seatTarget=sit?Ease((perchProgress-.31f)/.69f):0;
@@ -211,7 +222,7 @@ namespace Mori {
    var contactOffset=hips.parent.InverseTransformVector(Root.TransformVector(Vector3.down*(seatDrop*seat+.23f*land+.27f*focusTuck)));
    var hipTarget=hipOrigin+new Vector3(transfer*.015f,hipHeight,0)+contactOffset;
    hips.localPosition=Vector3.Lerp(hips.localPosition,hipTarget,1-Mathf.Exp(-dt*22));
-   Pose(HumanBodyBones.Spine,drag?0:sleep?8:land*23+brace*9+seatTransfer*13+breath*120+seat*5+focusTuck*13+(running?11:0),-stride*5+seat*3,drag?dangle:-transfer*3+seat*2.5f+focusRecover*5);
+   Pose(HumanBodyBones.Spine,drag?0:sleep?8:land*23+brace*9+seatTransfer*13+breath*120+seat*5+focusTuck*13+(running?11:0),-stride*5+seat*3+upperBodyTurn,drag?dangle:-transfer*3+seat*2.5f+focusRecover*5);
    float listening=Mathf.Max(0,-dialogueAttention),thinking=Mathf.Max(0,dialogueAttention);
    gaze.x=Mathf.Lerp(gaze.x,.15f,listening);
    var gesture=sit&&!carrying?seatedGesture.kind:SeatedGesture.None;
@@ -219,8 +230,8 @@ namespace Mori {
    float shake=gesture==SeatedGesture.Shake?Mathf.Sin(progress*4*Mathf.PI)*Ease(progress/.17f)*(1-Ease((progress-.64f)/.36f)):0;
    float thought=gesture==SeatedGesture.Think?Ease(progress/.27f)*(1-Ease((progress-.62f)/.38f)):0;
    Pose(HumanBodyBones.Head,sleep?15:drag?-4:watchCard?10+nod:brace*16+seatTransfer*13-gaze.y*7+nod+listening*3-thinking*6-thought*4,
-    drag||watchCard?0:gaze.x*-12+seat*4+thinking*12+shake*23+thought*5,
-    sleep?10:Mathf.Sin(t*.8f)*1.5f+seat*5-focusSide*focusTuck*6+listening*4-thinking*3+thought*11+shake*2);
+    drag||watchCard?0:-gaze.x*gazeYaw+seat*4+thinking*12+shake*23+thought*5,
+    sleep?10:Mathf.Sin(t*.8f)*1.5f+seat*5-focusSide*focusTuck*6+listening*4-thinking*3+thought*11+shake*2+headTilt);
    float rightSide=-leftSide;
    // Give the sleeves clearance and keep the hands in front of the outfit.
    var leftUpper=new Vector3(leftSide*(drag?.72f:.61f+focusRecover*.12f),-1,.12f-stride*.25f);
@@ -238,8 +249,8 @@ namespace Mori {
     float follow=Ease((elapsed-.075f)/.19f);
     leftUpper=Vector3.Lerp(leftUpper,gravity+new Vector3(leftSide*(.27f+catchBreath*.28f),0,.02f),follow);
     rightUpper=Vector3.Lerp(rightUpper,gravity+new Vector3(rightSide*(.25f+catchBreath*.15f),0,-.04f),follow);
-    leftForearm=Vector3.Lerp(leftForearm,gravity+new Vector3(leftSide*.19f,.06f,dangle*.09f),follow);
-    rightForearm=Vector3.Lerp(rightForearm,gravity+new Vector3(rightSide*.16f,.03f,-dangle*.1f),follow);
+    leftForearm=Vector3.Lerp(leftForearm,gravity+new Vector3(leftSide*.19f,.06f,dangle*.09f+shift*.19f),follow);
+    rightForearm=Vector3.Lerp(rightForearm,gravity+new Vector3(rightSide*.16f,.03f,-dangle*.1f-shift*.19f),follow);
    }
    leftUpper=Vector3.Lerp(leftUpper,new Vector3(leftSide*.91f,-.36f,.32f),balance);
    rightUpper=Vector3.Lerp(rightUpper,new Vector3(rightSide*.91f,-.40f,.27f),balance);
@@ -279,8 +290,8 @@ namespace Mori {
    if(drag){
     // Keep the legs angled away from the torso rather than folding them directly below the waist.
     var legHang=Vector3.Slerp(Vector3.down,gravity,.62f);
-    Aim(HumanBodyBones.LeftUpperLeg,HumanBodyBones.LeftLowerLeg,legHang+new Vector3(leftSide*.17f,0,dangle*.09f));
-    Aim(HumanBodyBones.RightUpperLeg,HumanBodyBones.RightLowerLeg,legHang+new Vector3(rightSide*.17f,0,-dangle*.09f));
+    Aim(HumanBodyBones.LeftUpperLeg,HumanBodyBones.LeftLowerLeg,legHang+new Vector3(leftSide*.17f,0,dangle*.09f+shift*.13f));
+    Aim(HumanBodyBones.RightUpperLeg,HumanBodyBones.RightLowerLeg,legHang+new Vector3(rightSide*.17f,0,-dangle*.09f-shift*.13f));
     Aim(HumanBodyBones.LeftLowerLeg,HumanBodyBones.LeftFoot,legHang+new Vector3(leftSide*.14f,.12f,0));
     Aim(HumanBodyBones.RightLowerLeg,HumanBodyBones.RightFoot,legHang+new Vector3(rightSide*.14f,.10f,0));
     Pose(HumanBodyBones.LeftFoot,10+dangle*4,0,0);
@@ -306,7 +317,9 @@ namespace Mori {
     Pose(HumanBodyBones.LeftFoot,-leftSwing*8,0,0);
     Pose(HumanBodyBones.RightFoot,-rightSwing*8,0,0);
    }
-   if(sit&&!carrying)seatedArms.RestOnLegs(model,seat*.93f,true,1-Mathf.Max(armWave,shrug),1-shrug);
+   if(sit&&!carrying)seatedArms.RestOnLegs(model,seat*.93f,true,
+    (1-Mathf.Max(armWave,shrug))*(1-handsOnHips.left),(1-shrug)*(1-handsOnHips.right));
+   if(!drag&&!carrying)seatedArms.HandsOnHips(model,handsOnHips.left,handsOnHips.right);
    AimSeatedPalm(HumanBodyBones.LeftHand,HumanBodyBones.LeftIndexProximal,HumanBodyBones.LeftLittleProximal,-1,shrug);
    AimSeatedPalm(HumanBodyBones.RightHand,HumanBodyBones.RightIndexProximal,HumanBodyBones.RightLittleProximal,1,shrug);
    if(Tail!=null){
@@ -326,7 +339,8 @@ namespace Mori {
    }
    float phase=t%4.3f;float blink=sleep?1:phase<.16f?Mathf.Sin(phase/.16f*Mathf.PI):0;
    expressionSmile=Mathf.Lerp(expressionSmile,Mathf.Lerp(carrying?.25f:.12f,.65f,waveWeight),1-Mathf.Exp(-dt*8));
-   Expressions.ApplyIdle(expressionPlayback,blink,expressionSmile,sleep?.6f:seat*.22f,Mathf.Max(catchBreath*.6f,air*.38f));
+   Expressions.ApplyIdle(expressionPlayback,Mathf.Max(blink,contact.blink),Mathf.Clamp01(expressionSmile+contact.smile),
+    sleep?.6f:seat*.22f,Mathf.Max(catchBreath*.6f,air*.38f),contact.face,contact.weight);
    parcel.localScale=watchCard?new Vector3(.46f,.31f,.055f):new Vector3(.64f,.44f,.10f);
    parcel.localRotation=watchCard?Quaternion.Euler(-10,0,3):Quaternion.identity;
    parcel.gameObject.SetActive(carrying);

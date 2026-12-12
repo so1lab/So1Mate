@@ -176,6 +176,7 @@ namespace Mori {
    var playback=motions.Playback;
    if(!Check(motions.LoopingPreview&&playback!=null,"manual loop started before the next folder check"))yield break;
    BeginChat("检查演示目录，等我忙完再说");
+   if(!Check(!motions.LoopingPreview&&motions.Playback!=playback,"sending a folder request interrupts the test animation"))yield break;
    limit=Time.realtimeSinceStartup+6;
    while(memory.Value.task?.phase=="checking"&&Time.realtimeSinceStartup<limit)yield return null;
    BeginChat("结束专注");
@@ -184,7 +185,6 @@ namespace Mori {
    HandleDesktopChatEvent(offer,new Event{type=EventType.MouseUp,button=0,mousePosition=offer.report.center});
    if(!Check(memory.Value.task.phase=="reported"&&desktopReplyTitle=="目录检查结果"&&memory.Value.history.Count(h=>h.label=="检查文件夹")==2&&
     !ReportWatch(true),"confirming shows the actual result and writes one receipt per task"))yield break;
-   if(!Check(motions.LoopingPreview&&motions.Playback==playback,"scanning and confirming do not interrupt a manual loop"))yield break;
    ScreenCapture.CaptureScreenshot(Path.Combine(proof,"desktop-watch-result.png"));yield return new WaitForSeconds(.25f);
    Debug.Log("Desktop chat end-to-end checks passed.");Application.Quit();
   }

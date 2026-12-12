@@ -3,7 +3,21 @@
 官方行为决策核心为 **So1Mate Core**，Windows 程序为 `So1MateCore.exe`。
 
 
-**0.8.17 · Windows x64 · 公开宿主工程。** 这是一个 Unity 3D 桌宠。Unity 宿主负责鼠标交互、角色表现、桌面对话、插件授权与执行回执。根目录的 `So1MateCore.exe` 是唯一随工程提供的预编译程序，负责情绪决策、长期记忆和模型对话。可以直接使用它，也可以接入自己的核心。
+**0.8.18 · Windows x64 · 公开宿主工程。** 这是一个 Unity 3D 桌宠。Unity 宿主负责鼠标交互、角色表现、桌面对话、插件授权与执行回执。根目录的 `So1MateCore.exe` 是唯一随工程提供的预编译程序，负责情绪决策、长期记忆和模型对话。可以直接使用它，也可以接入自己的核心。
+
+## 下载 Windows 版
+
+[下载 So1Mate 0.8.18（Windows x64）](https://github.com/so1lab/So1Mate/releases/download/v0.8.18/So1Mate-Windows-x64.zip) · [全部版本](https://github.com/so1lab/So1Mate/releases)
+
+完整解压后运行 `So1Mate.exe`。发行包内含工装大肥鱼和 Vivi。公开源码工程默认使用 Vivi，不包含工装模型文件。两个版本均附官方核心的预编译 EXE，核心源码不公开。
+
+## 自主生活与聊天
+
+角色可以根据经历安排小活动，积累跨天兴趣，主动和你聊起她好奇的事情。她会根据话题、心情和当前角色能做的动作选表情与手势。
+
+- 在「管理 → 性格与记忆 → 她的生活」调整自主行为和分享方式。在「成长与手记」查看兴趣依据，也能让她重新学习。
+- 需要主动提问时，在「AI 与连接」配置自己的 DeepSeek，启用模型对话、相关记忆和桌面回复，并按页面提示打开手记与主动分享。允许保存对话后，含候选兴趣词的短消息可能另行发送给模型核对，产生额外用量。
+- [了解兴趣来源、权限与打扰频率](UnityProject/Docs/P1-A17-兴趣来源与主动表现.md)
 
 ## 使用与商业授权
 
@@ -97,7 +111,7 @@ $env:MORI_BUILD_OUTPUT = Join-Path $PWD 'Windows-offline'
 | `--model` | 接收一次模型任务，返回结构化正文、选项或表现建议；自管对话时 `provider` 为 `core` |
 | `--memory` | 加载、写入、删除记忆并返回快照；支持可选导入时声明 `memoryImport: true` |
 
-用户可以在「管理 → 我们的相处 → 换核心时带上记忆」导出 `.morimemory`，更换核心后预览并确认导入。文件包含人格关联和“仅本地”标记，属于用户的明文档案。[核心接入指南](UnityProject/CoreSdk/README.md) · [握手与行为协议](UnityProject/Docs/情绪核心接口.md) · [工作进程数据定义](UnityProject/Assets/So1Mate/Scripts/ServiceProtocol.cs)
+用户可以在「管理 → 性格与记忆 → 换核心时带上记忆」导出 `.morimemory`，更换核心后预览并确认导入。文件包含人格关联和“仅本地”标记，属于用户的明文档案。[核心接入指南](UnityProject/CoreSdk/README.md) · [握手与行为协议](UnityProject/Docs/情绪核心接口.md) · [工作进程数据定义](UnityProject/Assets/So1Mate/Scripts/ServiceProtocol.cs)
 
 ## 公开版素材
 

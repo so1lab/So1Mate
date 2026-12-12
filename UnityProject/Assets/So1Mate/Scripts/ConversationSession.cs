@@ -63,6 +63,12 @@ namespace Mori {
   public void ClearContext() {Cancel();history.Clear();ForgetRetry();}
   public void ForgetRetry() {RetryPrompt=null;RetryAfterChoice=false;}
 
+  public void AppendShare(string text) {
+   if(active!=null||string.IsNullOrWhiteSpace(text))return;
+   history.Add(new ConversationMessage{role="assistant",content=text});
+   if(history.Count>24)history.RemoveRange(0,history.Count-24);
+  }
+
   public void UseDisplayedReply(string text) {
    if(history.Count>0&&history[history.Count-1].role=="assistant")
     history[history.Count-1].content=text;

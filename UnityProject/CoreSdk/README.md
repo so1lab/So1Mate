@@ -1,4 +1,4 @@
-# 替代核心（Windows 0.8.17）
+# 替代核心（Windows 0.8.18）
 
 OfflineExample.cs 是独立的离线协议示例，使用 .NET Framework 标准库。它用固定回复验证路由，记忆保存在自己的文件中。可在公开工程根目录用 PowerShell 编译示例到一个新目录，再构建桌宠。
 

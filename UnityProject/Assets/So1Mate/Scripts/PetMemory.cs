@@ -17,6 +17,7 @@ namespace Mori {
    public List<PersonaProfile> personas=new List<PersonaProfile>();
    public List<ActionProfile> actions=new List<ActionProfile>();
    public bool dailyActionDefaultsChecked,catalogActionDefaultsChecked;
+   public bool bundledViviAdded;
    public List<FaceSkill> expressionSkills=new List<FaceSkill>();
    public List<MemoryItem> memories=new List<MemoryItem>();
    public List<MemoryItem> history=new List<MemoryItem>();
@@ -56,6 +57,9 @@ namespace Mori {
    try {settings.connection=ModelEndpoint.Normalize(settings.connection);}
    catch(ArgumentException){settings.connection=new ModelProfile();}
    foreach(var rule in settings.reactions)if(string.IsNullOrEmpty(rule.id))rule.id=Guid.NewGuid().ToString("N");
+   foreach(var rule in settings.reactions)
+    if(rule.name=="探头打招呼"&&rule.trigger=="靠近"&&string.IsNullOrEmpty(rule.motionId)&&
+       rule.line=="嘿，你来啦。"&&rule.expression=="开心"&&rule.cooldown==42)rule.line="";
    if(settings.reactions.Count>0)settings.reaction=settings.reactions[0];
    Value.avatars??=new List<AvatarProfile>();
    Value.relationships??=new List<RelationshipView>();
@@ -96,6 +100,27 @@ namespace Mori {
   }
 
   public AvatarProfile Avatar(string id)=>Value.avatars.Find(a=>a.id==id);
+  internal const string BundledViviId="8d75a412f6de49d3a84c45b996cbca53";
+  internal void InstallBundledVivi(string source){
+   if(Value.bundledViviAdded||LoadNotice!=null)return;
+   var existing=Avatar(BundledViviId);
+   var avatar=existing??new AvatarProfile{id=BundledViviId,name="Vivi",notesInitialized=true,notes=AvatarAttribution.Vivi()};
+   var target=AssetPath(avatar.id,".vrm");
+   if(!File.Exists(target)){
+    string staging=target+".installing";
+    File.Copy(source,staging,true);
+    File.Move(staging,target);
+   }
+   if(existing==null)Value.avatars.Add(avatar);
+   Value.bundledViviAdded=true;
+   try{Save();}
+   catch{
+    Value.bundledViviAdded=false;
+    if(existing==null)Value.avatars.Remove(avatar);
+    throw;
+   }
+  }
+
   public ActionProfile Action(string id)=>Value.actions.Find(a=>a.id==id);
   internal static string DesktopRestRole(string label)=>label switch {
    "地坐·坐下再起身"=>"sit",

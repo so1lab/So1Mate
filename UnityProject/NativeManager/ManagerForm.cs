@@ -355,8 +355,8 @@ internal sealed partial class ManagerForm : Form {
  }
 
  void Memory() {
-  PageTabs(new[]{"性格设定","记忆与知识"},memoryTab,index=>{memoryTab=index;Render();});
-  if(memoryTab==0)SelfDescriptionPage();else KnowledgeMemoryPage();
+  PageTabs(new[]{"性格设定","记忆与知识","她的生活","成长与手记"},memoryTab,index=>{memoryTab=index;Render();});
+  if(memoryTab==0)SelfDescriptionPage();else if(memoryTab==2)LifePage();else if(memoryTab==3)DiaryPage();else KnowledgeMemoryPage();
  }
 
  void MemoryTransferCard(){
@@ -579,7 +579,7 @@ internal sealed partial class ManagerForm : Form {
   if(activity!=null){activity.Text=state.status;reason.Text=state.reason;overviewSkills.Text=state.actions.Count+" 个动作  ·  "+CurrentExpressions.Count()+" 个表情";}
   if(modelState!=null)modelState.Text="桌面 · "+state.modelStatus;
   UpdateChatUI();
-  UpdatePersonaTrial();
+  UpdatePersonaTrial();RefreshNeeds();
   UpdateExpressionUI();
   UpdateMotionUI();
   UpdateExtensionUI();
@@ -663,7 +663,7 @@ internal sealed partial class ManagerForm : Form {
    if(newlyStaged!=null&&page==RolePage){selectedAvatarId=newlyStaged.id;roleTab=4;}
    bool expressionsChanged=before!=null&&(page==RolePage||page=="动作与行为")&&
     !(before.expressions??new List<ExpressionProfile>()).Select(e=>e.id).SequenceEqual(CurrentExpressions.Select(e=>e.id));
-   if(redraw&&state.ok||before==null||before.avatars.Count!=next.avatars.Count||before.actions.Count!=next.actions.Count||
+   if(redraw&&state.ok||before==null||page==MemoryPage&&memoryTab==3&&(before.diary==null?null:before.diary.stamp)!=(next.diary==null?null:next.diary.stamp)||page==MemoryPage&&memoryTab==2&&LifeChanged(before.lifeView,next.lifeView)||before.avatars.Count!=next.avatars.Count||before.actions.Count!=next.actions.Count||
       before.settings.avatarId!=next.settings.avatarId||expressionsChanged||(page==MemoryPage&&memoryTab==1&&knowledgeFilter==1&&before!=null&&RelationStamp(before)!=RelationStamp(next))||(page==MemoryPage&&memoryTab==1&&knowledgeFilter==0&&before!=null&&(before.suggestion==null)!=(next.suggestion==null)))Render();
    else UpdateLive();
    if(request!=null||before==null||before.notice!=next.notice)SetFeedback(state.notice,!state.ok);

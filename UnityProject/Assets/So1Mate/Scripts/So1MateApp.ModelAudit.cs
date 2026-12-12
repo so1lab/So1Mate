@@ -1,6 +1,8 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using UnityEngine;
 
 namespace Mori {
  public sealed partial class So1MateApp {
@@ -20,6 +22,32 @@ namespace Mori {
   }
 
   static string ApplicationAsset(string file)=>Path.Combine(UnityEngine.Application.streamingAssetsPath,file);
+
+  IEnumerator CheckBundledModels(){
+   bool Check(bool passed,string label){
+    if(passed){Debug.Log("PASS: "+label);return true;}
+    Debug.LogError("FAIL: "+label+" · "+modelStatus);Application.Quit(1);return false;
+   }
+   if(!Check(!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MORI_TEST_PROFILE")),"isolated distribution profile"))yield break;
+   yield return new WaitForSecondsRealtime(2);
+   mind.Autonomous=false;
+   var vivi=memory.Avatar(PetMemory.BundledViviId);
+   if(!Check(overlay&&Settings.avatarId=="builtin"&&memory.Value.avatars.Count==2&&vivi?.name=="Vivi"&&
+     memory.Value.actions.Count==DesktopMotions.Labels.Length,"clean launch with Workwear, Vivi and only bundled motions"))yield break;
+   foreach(var id in new[]{vivi.id,"builtin"}){
+    HandleControl(new ControlRequest{action="models_use",id=id});
+    float deadline=Time.unscaledTime+20;
+    while(avatarLoading&&Time.unscaledTime<deadline)yield return null;
+    mind.Autonomous=false;
+    if(!Check(!avatarLoading&&Settings.avatarId==id&&pet.Expressions.Profiles.Count>0,"switched to "+memory.Avatar(id).name+" with expressions"))yield break;
+    HandleControl(new ControlRequest{action="motion_play",id=DesktopMotions.BuiltInId(4)});
+    deadline=Time.unscaledTime+15;
+    while(motions.Playback==null&&Time.unscaledTime<deadline)yield return null;
+    if(!Check(motions.Playback!=null&&motions.LoopingPreview,"played bundled wave on "+memory.Avatar(id).name))yield break;
+    HandleControl(new ControlRequest{action="stop_motion"});
+   }
+   Application.Quit();
+  }
 
   bool MotionApproved(AvatarProfile avatar,string action){
    return avatar!=null&&memory.Action(action)!=null&&(DesktopMotions.BuiltInIndex(action)>=0||

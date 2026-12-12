@@ -7,9 +7,9 @@ namespace Mori {
    RingCoral=new Color32(255,125,97,255), RingMint=new Color32(171,229,204,255),
    RingTint=new Color32(252,237,214,255), RingBlue=new Color32(222,235,254,255),
    RingRose=new Color32(255,222,211,255), RingRust=new Color32(127,56,37,255);
-  const int RingExitIndex=5,RingFeedIndex=6,RingFeedbackIndex=7;
-  static readonly string[] MainNames={"动作库","聊天","坐窗边","专注","管理","退出","投喂","体验反馈"};
-  static readonly string[] MainIcons={"\uE768","\uE8BD","\uE718","\uE708","\uE713","\uE8BB","\uEB51","\uE939"};
+  const int RingExitIndex=5,RingFeedIndex=6,RingFeedbackIndex=7,RingProtestIndex=8;
+  static readonly string[] MainNames={"动作库","聊天","坐窗边","专注","管理","退出","投喂","体验反馈","弹窗试演"};
+  static readonly string[] MainIcons={"\uE768","\uE8BD","\uE718","\uE708","\uE713","\uE8BB","\uEB51","\uE939","\uE7BA"};
   static readonly string[] ActionIcons={"\uE823","\uE76C","\uE74B","\uE8BD","\uE8BD","\uE74A",
    "\uE895","\uE896","\uE76C","\uE76B","\uE823","\uE7BA",
    "\uE708","\uE722","\uE8BD","\uE713","\uE70B","\uE8B0","\uE8D6"};
@@ -28,6 +28,7 @@ namespace Mori {
    if(index>=MainNames.Length)return index==MainNames.Length&&CanStopRingMotion?"停止动作":"扩展";
    if(index==2)return placedHigh?"回底部":perched?"下来":MainNames[index];
    if(index==3&&Settings.focus)return "结束专注";
+   if(index==RingProtestIndex&&ProtestVisible)return "收起弹窗";
    return MainNames[index];
   }
 

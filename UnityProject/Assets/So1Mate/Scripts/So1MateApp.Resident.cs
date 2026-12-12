@@ -13,8 +13,9 @@ namespace Mori {
   Process trayProcess;
 
   bool ClaimDesktopInstance(){
-   residentActivate=new EventWaitHandle(false,EventResetMode.AutoReset,ResidentName+".Activate");
-   appInstance=new Mutex(true,ResidentName,out bool first);
+   var name=bundledViviPath==null?ResidentName:@"Local\So1Lab.So1Mate.Distribution";
+   residentActivate=new EventWaitHandle(false,EventResetMode.AutoReset,name+".Activate");
+   appInstance=new Mutex(true,name,out bool first);
    if(first)return true;
    residentActivate.Set();
    residentActivate.Dispose();residentActivate=null;

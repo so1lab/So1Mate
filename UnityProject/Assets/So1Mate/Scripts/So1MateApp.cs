@@ -28,6 +28,8 @@ namespace Mori {
   void Start(){
    if(IsMotionTrial){enabled=false;MotionTrial.Run();return;}
    string[] args=Environment.GetCommandLineArgs();
+   var vivi=ApplicationAsset("Vivi.vrm");
+   bundledViviPath=File.Exists(vivi)?vivi:null;
    if(!args.Any(a=>a.StartsWith("--qa-",StringComparison.Ordinal))&&Application.platform==RuntimePlatform.WindowsPlayer&&!ClaimDesktopInstance())return;
    Application.runInBackground=true;
    camera3d=new GameObject("Portrait camera").AddComponent<Camera>();camera3d.transform.position=new Vector3(0,0,-12);camera3d.orthographic=true;camera3d.clearFlags=CameraClearFlags.SolidColor;camera3d.backgroundColor=Color.clear;camera3d.allowHDR=false;camera3d.allowMSAA=true;
@@ -49,9 +51,10 @@ namespace Mori {
      enabled=false;Application.Quit(2);return;
     }
    }
-   mind=new BehaviorMind();mind.Changed=OnState;mind.Set("Idle","刚刚醒来，先熟悉这里。",9);
+   mind=new BehaviorMind();mind.Changed=OnState;mind.Set("Idle","刚刚醒来，先熟悉这里。",2);
    InitializeManagement(args);
-   emotionCore=new CoreClient(WorkerCall.CorePath);
+   emotionCore=new CoreClient(WorkerCall.CorePath,Path.Combine(profileDirectory,"Life-v2"));
+   emotionCore.OnAffect=ReceiveFeeling;
    ApplyDisplaySettings();
    InitializeExtensions();
    StartDesktopTray();
@@ -63,9 +66,30 @@ namespace Mori {
    if(Array.IndexOf(args,"--qa-company")>=0)StartCoroutine(CheckCompany());
    if(Array.IndexOf(args,"--qa-motions")>=0)StartCoroutine(CheckMotions());if(Array.IndexOf(args,"--qa-lift")>=0)StartCoroutine(CheckLift());if(Array.IndexOf(args,"--qa-ring")>=0)StartCoroutine(CaptureRing());if(Array.IndexOf(args,"--capture-demo")>=0)StartCoroutine(CaptureDemo());if(Array.IndexOf(args,"--qa-demo")>=0)StartCoroutine(QaDemo());
    if(Array.IndexOf(args,"--qa-window-seat")>=0)StartCoroutine(CheckWindowSeat());
+   if(args.Contains("--qa-activity")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckActivityLoop());
+   if(args.Contains("--qa-topics")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckTopics());
+   if(args.Contains("--qa-reflection")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckReflection());
+   if(args.Contains("--qa-inquiry")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckInquiry());
+   if(args.Contains("--qa-attention")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckAttention());
+   if(args.Contains("--qa-wish")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckWish());
+   if(args.Contains("--qa-diary")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckDiary(args.Contains("--diary-restart")));
+   if(args.Contains("--qa-ideas")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckIdeas());
+   if(args.Contains("--qa-bond")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckBond(args.Contains("--restart-bond")));
+   if(args.Contains("--qa-mood")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckAffect());
+   if(args.Contains("--qa-contact")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckContact());
+   if(args.Contains("--qa-sharing")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckSharing());
+   if(args.Contains("--qa-goals")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckGoals());
+   if(args.Contains("--qa-growth")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckGrowth());
+   if(args.Contains("--qa-life-live")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckLiveLife());
+   if(args.Contains("--qa-activity-live")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckLiveActivity());
    if(Array.IndexOf(args,"--qa-upgrade")>=0)StartCoroutine(CheckUpgrade());
    if(Array.IndexOf(args,"--qa-model")>=0)StartCoroutine(CheckModel());
+   if(Array.IndexOf(args,"--qa-bundled-models")>=0)StartCoroutine(CheckBundledModels());
    if(Array.IndexOf(args,"--qa-choice")>=0)StartCoroutine(CheckChoice());
+   if(Array.IndexOf(args,"--qa-protest")>=0)StartCoroutine(CheckProtest());
+   if(Array.IndexOf(args,"--qa-maid-protest")>=0)StartCoroutine(CheckMaidProtest());
+   if(Array.IndexOf(args,"--qa-maid-deferred")>=0)StartCoroutine(CheckDeferredMaidProtest());
+   if(Array.IndexOf(args,"--qa-silent-peer")>=0)StartCoroutine(CheckSilentPeer());
    if(Array.IndexOf(args,"--qa-desktop-chat")>=0)StartCoroutine(CheckDesktopChat());
    if(Array.IndexOf(args,"--qa-tails")>=0)StartCoroutine(CheckTails());
    if(Array.IndexOf(args,"--qa-dance")>=0)StartCoroutine(CheckDance());
@@ -345,7 +369,7 @@ namespace Mori {
    if(down&&!outsideClickWasDown&&controlsVisible&&!ui&&!overPet)controlsVisible=false;
    if(down&&!outsideClickWasDown&&desktopExpanded&&!ui&&!overPet)desktopExpanded=false;
    outsideClickWasDown=down;
-   if(Input.GetKeyDown(KeyCode.Escape)){if(desktopExpanded)desktopExpanded=false;else if(TaskBusy)Cancel();else if(controlsVisible)controlsVisible=false;else{motions.Stop("Esc");if(mind.State=="Walk")mind.Set("Idle","停下脚步。",4);}}
+   if(Input.GetKeyDown(KeyCode.Escape)){if(ProtestVisible)ToggleProtest();else if(desktopExpanded)desktopExpanded=false;else if(TaskBusy)Cancel();else if(controlsVisible)controlsVisible=false;else{motions.Stop("Esc");if(mind.State=="Walk")mind.Set("Idle","停下脚步。",4);}}
    if(Settings.windows&&Time.time>scanAt){desktop.RefreshTarget();scanAt=Time.time+.25f;}
    if(!focusPress&&Input.GetMouseButtonDown(0)&&overPet&&!ui)BeginDrag(mouse);
    if(dragging&&!liftCheckRunning){
@@ -368,11 +392,24 @@ namespace Mori {
    TickDesktopChat(mouse);
    UpdateDialoguePerformance();
    TickDesktopRest();
-   SenseSettled();Think(Vector2.Distance(mouse,new Vector2(feet.x,feet.y-180))<190);
+   var lifeMouse=qaAttentionOffset.HasValue?feet+qaAttentionOffset.Value:goalCheckNear?feet+new Vector2(-145,-180):mouse;
+   PointerClose=Vector2.Distance(lifeMouse,new Vector2(feet.x,feet.y-180))<190;
+   SenseSettled();Think(PointerClose);
+   TickActivity();TickLife();
    TickSocialPeer();
+   TickComplaintPose();
    var lookingAt=SocialGaze?peerLookTarget:desktopEditing?new Vector2(feet.x,feet.y-185):expressionPlayback.Manual?new Vector2(feet.x,feet.y-170):
-    Time.time<pointAtUntil&&CanPerform?iconPoint:mouse;
+    Time.time<pointAtUntil&&CanPerform?iconPoint:lifeMouse;
    pet.Root.position=World(feet);Vector2 gaze=new Vector2(Mathf.Clamp((lookingAt.x-feet.x)/260,-1,1),Mathf.Clamp((feet.y-170-lookingAt.y)/220,-1,1));
+   AttentionGaze(ref gaze);
+   LifeGaze(ref gaze);
+   var contact=ContactFrame(ref gaze);
+   ApplyFeeling(ref contact);
+   bool maidBeat=MaidPerformanceActive;
+   bool complaint=ComplaintPoseActive;
+   if(maidBeat)gaze=MaidStageGaze;
+   else if(complaint)gaze=Vector2.zero;
+   else if(TryDesktopScanGaze(out var scanGaze,out float scanWeight))gaze=Vector2.Lerp(gaze,scanGaze,scanWeight);
    bool peerJog=dialogueWalk?.option.id==PeerMove;
    bool focusJog=FocusEdgeWalking||peerJog;
    bool walking=!focusJog&&mind.State=="Walk"&&(dialogueWalk!=null||PresentationNow.AmbientMovement);
@@ -396,8 +433,14 @@ namespace Mori {
     if(!watchCard&&Time.time<dialogueNodUntil&&CanNod){
      nod=7*Mathf.Sin(Mathf.PI*(dialogueNodUntil-Time.time)/.62f);
      if(nod>.1f&&dialogueNodOwner?.actionResult=="loading")SetGestureReceipt(dialogueNodOwner,"started");
-    }else if(!watchCard&&MusicSwayAllowed)nod=2f*Mathf.Sin(Time.time*2.2f);
-    pet.Animate(Time.time,pose,gaze,dir,carrying||watchCard,speed,dragSway,watchCard,nod,perchProgress,fallClearance,FocusTuckWeight,focusEdgeSide,FocusRecoverMotion,SeatedGestureFrame(),dialogueAttention);
+    }else if(!watchCard&&MusicSwayAllowed){nod=2f*Mathf.Sin(Time.time*2.2f);if(living?.choice.kind=="listen")living.rendered=true;}
+    (float left,float right) hands=maidBeat?
+     (maidTiltDirection<0?(MaidHandsOnHips,MaidSecondHandOnHip):(MaidSecondHandOnHip,MaidHandsOnHips)):
+     complaint?(PopupWaistWeight,PopupWaistWeight):(contact.arms,contact.arms);
+    pet.Animate(Time.time,pose,gaze,dir,carrying||watchCard,speed,dragSway,watchCard,nod,perchProgress,fallClearance,
+     FocusTuckWeight,focusEdgeSide,FocusRecoverMotion,SeatedGestureFrame(),maidBeat||complaint?0:dialogueAttention,
+     maidBeat?30:12,maidBeat?MaidHeadTilt:complaint?9:contact.lean,hands,maidBeat?-gaze.x*6:0,contact);
+    if(!maidBeat&&!complaint&&!watchCard&&!carrying)StampAttention(gaze);
    }
    if(dialogueNodOwner!=null&&Time.time>=dialogueNodUntil){
     SetGestureReceipt(dialogueNodOwner,dialogueNodOwner.actionResult=="started"?"completed":"skipped");
@@ -408,7 +451,9 @@ namespace Mori {
    TickDisplay(mouse,overPet||ui);
   }
   void BeginDrag(Vector2 mouse){
-   InterruptDesktopRest("用户碰了碰桌宠");
+   StopContact();contactNear=false;
+   TrackActivity();
+   pressPeer=SocialGaze?stablePeer:null;
    layoutQuestionId=null;pinUntil=0;
    SuspendDesktopEditor();
    dragging=true;moved=false;dragSway=0;dragFollowVelocity=Vector2.zero;
@@ -419,6 +464,12 @@ namespace Mori {
   void UpdateDrag(Vector2 mouse){
    if(!moved){
     if((mouse-grabMouse).sqrMagnitude<16)return;
+    gripId=Guid.NewGuid().ToString("N");
+    contactOrigin=feet;
+    liftedFrom=activity?.kind??(mind.State=="Sleep"?"nap":perched?"window":living?.choice.kind);
+    OpenEpisode(gripId);
+    PauseOnPickup(gripId);
+    InterruptDesktopRest("拖起角色");
     InterruptBodyChannels("lifted");
     FinishDialogueWalk(false,"lifted");
     motions.Stop("拖起角色");
@@ -617,6 +668,7 @@ namespace Mori {
    Say("这是本地指令 Demo，还没有接大模型。\n试试：挥手 / 睡觉 / 窗口 / 整理文件 / 撤销。",7);
   }
   void OnApplicationQuit(){
+   CancelShare();
    StopMediaProbe();StopFolderWatch();
    emotionCore?.Dispose();
    if(memory==null)return;
@@ -642,7 +694,7 @@ namespace Mori {
   void Meter(float x,float y,string name,float value){Label(new Rect(x,y,110,22),name,12,muted);Label(new Rect(x+174,y,42,22),Mathf.RoundToInt(value*100)+"%",12,ink);Box(new Rect(x,y+24,210,5),line);Box(new Rect(x,y+24,210*Mathf.Clamp01(value),5),green);}
   void OnGUI(){
    if(mind==null)return;InitStyles();GUI.matrix=Matrix4x4.Scale(new Vector3(Scale,Scale,1));
-   if(Event.current.type==EventType.Repaint){DrawDesktopScan();DrawFocusEdge();}
+   if(Event.current.type==EventType.Repaint){DrawDesktopScan();DrawFocusEdge();DrawProtest();}
    if(controlsVisible){
     Event e=Event.current;
     if(e.button==0&&e.type==EventType.MouseDown&&PressRing(e.mousePosition))e.Use();
@@ -689,6 +741,7 @@ namespace Mori {
      Application.OpenURL("https://so1lab.com/#feedback");
      break;
     case RingExitIndex:HandleControl(new ControlRequest{action="desktop_quit"});break;
+    case RingProtestIndex:ToggleProtest();break;
    }
   }
   void DrawSpeech(){

@@ -60,9 +60,11 @@ namespace Mori {
   internal static void RecordTurnEffect(ResponseRecord owner,string channel,string target,string state,string detail=null,string segmentId=null,string variant=null){
    if(owner==null||string.IsNullOrEmpty(target)||state=="none")return;
    if(owner.effects==null)owner.effects=new List<TurnEffect>();
-   var item=owner.effects.Find(r=>r.channel==channel&&r.target==target);
+   // Same gesture in two segments is two effects. Re-delivery of one segment is idempotent.
+   var item=owner.effects.Find(r=>r.channel==channel&&r.target==target&&r.segmentId==segmentId);
+   if(item==null&&segmentId!=null)item=owner.effects.Find(r=>r.channel==channel&&r.target==target&&r.segmentId==null);
    if(item==null){
-    item=new TurnEffect{id=owner.id+"/"+channel+"/"+target,channel=channel,target=target,segmentId=segmentId};
+    item=new TurnEffect{id=owner.id+"/"+channel+"/"+target+"/"+owner.effects.Count,channel=channel,target=target,segmentId=segmentId};
     owner.effects.Add(item);
    }
    if(item.state is "completed" or "interrupted" or "failed" or "skipped" or "succeeded" or "cancelled" or "timed_out" or "arrived")return;

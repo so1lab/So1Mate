@@ -25,6 +25,7 @@ namespace Mori {
    new("worried-pout","委屈鼓嘴","眉眼带点低落，嘴唇收圆，适合温和地表达委屈。","comfort",("preset:sad",.92f),("preset:ou",.68f),("preset:lookDown",.45f)),
    new("skeptical","怀疑地看","略带嫌弃地往侧面看，适合开玩笑质疑或婉拒奇怪的要求。","playful_decline",("custom:dislike",.65f),("preset:lookRight",.82f)),
    new("mock-offended","装作嫌弃","小皱眉的同时短眨眼，像故意板着脸把一句玩笑推回去。","playful_decline",("custom:dislike",.56f),("preset:blinkRight",.83f)),
+   new("jealous-pout","吃醋撇嘴","眉头皱起，嘴唇微收，适合知道自己有点吃醋时闹小脾气。","playful_decline",("custom:dislike",1f),("preset:angry",.47f),("preset:ou",.25f)),
    new("hesitant","迟疑欲言","嘴略张，眼神往一边挪一点，适合想回答又需要再斟酌。","thinking",("preset:sad",.24f),("preset:ee",.45f),("preset:lookRight",.65f)),
    new("ponder-up","抬眼琢磨","轻收圆唇，视线微微向上，像在回想一个细节。","thinking",("preset:ou",.33f),("preset:lookUp",.82f)),
    new("trying-not-to-laugh","抿笑忍住","嘴角微微抿着，眼睛半眯，像努力忍住笑。","contained_laughter",("preset:happy",.62f),("preset:ee",.45f),("preset:blink",.29f)),

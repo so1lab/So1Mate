@@ -60,19 +60,132 @@ internal sealed partial class ManagerForm {
  void KnowledgeMemoryPage(){
   var intro=Card("查找记忆和资料",164,true);
   var search=Input(intro,"搜索",knowledgeSearch,20,43,285);
-  At(intro,"查找",320,65,()=>{knowledgeSearch=search.Text.Trim();memoryId=null;Render();},false,85);
+  At(intro,"查找",320,65,()=>{knowledgeSearch=search.Text.Trim();memoryId=null;diaryPage=0;Render();},false,85);
   At(intro,"添加记忆",420,65,()=>{knowledgeSearch="";knowledgeFilter=0;memoryId=null;Render();},false,102);
   At(intro,"导入资料",20,108,ImportKnowledgeFile,true,107);
   var filter=Choice(intro,"显示",148,95,179,new[]{"关于我","相处约定","知识库"},null);
   filter.SelectedIndex=knowledgeFilter;
-  filter.SelectionChangeCommitted+=(_,__)=>{knowledgeFilter=filter.SelectedIndex;knowledgeSearch=search.Text.Trim();memoryId=null;Render();};
+  filter.SelectionChangeCommitted+=(_,__)=>{knowledgeFilter=filter.SelectedIndex;knowledgeSearch=search.Text.Trim();memoryId=null;diaryPage=0;Render();};
 
   if(knowledgeFilter==0)PreferenceEditor();
   else if(knowledgeFilter==1)AgreementMemory();
+
   else KnowledgeLibrary();
   MemoryTransferCard();
  }
 
+ int diaryPage,diaryFilter;
+ string diaryOwner,diarySearch="",diaryFocus;
+ string[] diaryEvidence;
+ static string DiaryKind(string category){
+  switch(category){
+   case "activity":return "自主活动";
+   case "idea":return "小计划";
+   case "dialogue":return "心情";
+   case "interest":return "聊天话题";
+   case "handling":return "提起与放下";
+   case "peer":return "同伴";
+   default:return "相处反馈";
+  }
+ }
+ void DiaryPage(){
+  var book=state.diary;
+  if(book==null||book.status!="ok"||book.persona!=state.persona.id){
+   Description(Card("成长与手记",100),book!=null&&book.status=="storage_error"?"本机手记暂时无法读写。":"正在读取，或当前核心未提供生活手记。",46);return;
+  }
+  var owner=book.persona;
+  if(diaryOwner!=owner){diaryOwner=owner;diaryPage=diaryFilter=0;diarySearch="";diaryEvidence=null;}
+  var all=book.entries??new DiaryEntry[0];
+  var traits=book.traits??new DiaryTrait[0];
+  var hints=book.insights??new DiaryInsight[0];
+  Action<string,bool,string> edit=(mode,flag,id)=>Send(new ControlRequest{action="diary",id=owner,extra=mode,flag=flag,text=id});
+  Action<string,string[]> inspect=(title,ids)=>{diaryFocus=title;diaryEvidence=ids;diaryPage=0;stack.AutoScrollPosition=System.Drawing.Point.Empty;Render();};
+  Action<string> retire=topic=>{
+   if(MessageBox.Show(this,"保留已有手记，撤回这项成长与反思，仅从新经历重新学习。原有自述和你明确设定的偏好不变。","重新认识这件事",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)==DialogResult.OK)
+    edit("dismiss",false,topic);
+  };
+  if(diaryEvidence==null){
+   var summary=Card(state.persona.name+" 的生活手记",145,true);
+   var allow=Toggle(summary,"记录和使用经历",!state.settings.disableDiary,20,45,158);
+   var cloud=Toggle(summary,"允许模型回忆和反思",!state.settings.disableDiaryAI,194,45,193);
+   cloud.Enabled=allow.Checked;
+   allow.CheckedChanged+=(_,__)=>edit("enabled",allow.Checked,null);
+   cloud.CheckedChanged+=(_,__)=>edit("cloud",cloud.Checked,null);
+   Description(summary,"本机保存 "+all.Length+" / 160 条    ·    珍藏 "+all.Count(x=>x.pinned)+" / 12 条    ·    "+(allow.Checked?"正在记录":"已暂停，旧手记保留")+
+    "\n开启「使用相关记忆」并允许模型回忆后，模型可收到候选摘要。",86,49);
+   At(summary,"清空手记",summary.Width-126,14,()=>{
+    if(MessageBox.Show(this,"永久清空当前角色的手记、珍藏及成长依据？聊天记录与任务不受影响。","清空手记",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes)edit("reset",false,null);
+   },false,103);
+   var topics=book.conversationTopics??new DiaryTrait[0];
+   foreach(var t in topics.Take(5)){
+    var card=Card("最近好奇    ·    "+t.title,139);
+    Description(card,t.description,45,40);
+    Description(card,"来自 "+t.days+" 天的经历",92,28);
+    At(card,"看依据",card.Width-240,86,()=>inspect(t.title,t.evidence),true,94);
+    At(card,"重新学习",card.Width-136,86,()=>retire(t.topic),false,112);
+   }
+   if(traits.Length==0&&hints.Length==0&&topics.Length==0)
+    Description(Card("正在慢慢了解自己",103),"不同日子里反复让她感到满足的活动，会在这里留下变化。你写的性格设定始终保留。",46,49);
+   foreach(var t in traits){
+    var card=Card("慢慢养成    ·    "+t.title,146);
+    Strong(card,t.description,48);
+    Description(card,"有收获的日子   "+t.days+" / "+t.observed+" 天",98,30);
+    At(card,"看依据",card.Width-240,91,()=>inspect(t.title,t.evidence),true,94);
+    At(card,"重新学习",card.Width-136,91,()=>retire(t.topic),false,112);
+   }
+   foreach(var h in hints.Where(x=>!traits.Any(t=>t.topic==x.topic))){
+    var card=Card(h.judgment=="support"?"最近的反思":h.judgment=="hold"?"暂时搁置":"最近的观察",128);
+    Description(card,h.description,44,33);
+    Description(card,h.evidence.Length+" 次独立经历",85);
+    At(card,"看依据",card.Width-240,78,()=>inspect("反思",h.evidence),false,94);
+    At(card,"重新学习",card.Width-136,78,()=>retire(h.topic),false,112);
+   }
+   var tools=Card("经历时间线",118);
+   var search=Input(tools,"日期、名字或内容",diarySearch,20,44,232);
+   var filter=Choice(tools,"分类",268,44,142,new[]{"全部","珍藏","自主活动","提起与放下","心情与同伴","相处反馈"},null);
+   filter.SelectedIndex=diaryFilter;
+   Action apply=()=>{diaryFilter=filter.SelectedIndex;diarySearch=search.Text.Trim();diaryPage=0;Render();};
+   filter.SelectionChangeCommitted+=(_,__)=>apply();
+   search.KeyDown+=(_,e)=>{if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;apply();}};
+   At(tools,"查找",428,65,apply,true,80);
+   At(tools,"重置",520,65,()=>{diarySearch="";diaryFilter=diaryPage=0;Render();},false,80);
+  }else{
+   var back=Card("查看依据    ·    "+diaryFocus,94,true);
+   Description(back,"这些经历曾参与判断。删除依据后会重新计算。",47,33);
+   At(back,"返回手记",back.Width-128,26,()=>inspect(null,null),true,104);
+  }
+  var rows=all.Where(x=>diaryEvidence!=null?diaryEvidence.Contains(x.id):
+    (x.date+x.actor+x.fact+x.emotion+x.appearance).IndexOf(diarySearch,StringComparison.OrdinalIgnoreCase)>=0&&
+    (diaryFilter==0||diaryFilter==1&&x.pinned||diaryFilter==2&&(x.category=="activity"||x.category=="idea")||
+     diaryFilter==3&&x.category=="handling"||diaryFilter==4&&(x.category=="peer"||x.category=="dialogue"||x.category=="interest")||
+     diaryFilter==5&&x.category=="feedback")).ToArray();
+  int last=Math.Max(0,(rows.Length-1)/8);
+  diaryPage=Math.Min(diaryPage,last);
+  if(rows.Length==0)Description(Card("暂无经历",88),"没有符合条件的手记。",43);
+  if(last>0){
+   var pages=Card("第 "+(diaryPage+1)+" / "+(last+1)+" 页   ·   "+rows.Length+" 条",60);
+   if(diaryPage>0)At(pages,"上一页",pages.Width-217,12,()=>{diaryPage--;Render();},false,91);
+   if(diaryPage<last)At(pages,"下一页",pages.Width-116,12,()=>{diaryPage++;Render();},false,91);
+  }
+  foreach(var group in rows.Skip(diaryPage*8).Take(8).GroupBy(x=>x.date.Substring(0,10))){
+   string day=group.Key==DateTime.Today.ToString("yyyy-MM-dd")?"今天":group.Key==DateTime.Today.AddDays(-1).ToString("yyyy-MM-dd")?"昨天":group.Key;
+   var card=Card(day,60);
+   int y=49;
+   foreach(var x in group){
+    if(y>49){Place(card,new Panel{BackColor=Line},20,y-7,card.Width-40,1);y+=4;}
+    string heading=x.date.Substring(11)+"    "+DiaryKind(x.category)+(x.count>1?"   × "+x.count:"")+(x.retired?"    已停止学习":"");
+    var label=Strong(card,heading,y);label.Width=card.Width-274;label.Anchor=AnchorStyles.Top|AnchorStyles.Left;
+    At(card,x.pinned?"取消珍藏":"珍藏",card.Width-207,y-3,()=>edit(x.pinned?"unpin":"pin",false,x.id),x.pinned,97);
+    At(card,"忘记",card.Width-100,y-3,()=>{
+     if(MessageBox.Show(this,"忘记这条手记并重新计算相关倾向？","忘记经历",MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes)edit("delete",false,x.id);
+    },false,78);
+    string body=string.Join("  ",new[]{x.actor,x.appearance,x.fact,x.category=="activity"?null:x.emotion}.Where(s=>!string.IsNullOrWhiteSpace(s)));
+    int height=32+body.Length/38*21;
+    Description(card,body,y+36,height);y+=height+51;
+   }
+   card.Height=y+2;
+  }
+ }
  bool MemoryMatches(string value){
   return string.IsNullOrWhiteSpace(knowledgeSearch)||(value??"").IndexOf(knowledgeSearch,StringComparison.OrdinalIgnoreCase)>=0;
  }

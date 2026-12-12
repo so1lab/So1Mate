@@ -30,7 +30,7 @@ internal sealed partial class ManagerForm {
  string selectedDesktopApp;
 
  void DesktopApplicationsCard(List<DesktopAppAuthorization> apps){
-  var card=Card("授权应用",252);
+  var card=Card("授权应用",289);
   Description(card,"在聊天中用列表里的名称打开应用。每个应用可单独授权。",43);
   At(card,"添加应用",card.Width-124,28,PickDesktopApplication,true,102).Anchor=AnchorStyles.Top|AnchorStyles.Right;
   var list=LibraryList(card,"已添加的应用",20,77,card.Width-42,95,29);
@@ -39,8 +39,13 @@ internal sealed partial class ManagerForm {
   var scope=Description(card,"还没有添加应用。",177,24);
   scope.AutoEllipsis=true;
   var access=Toggle(card,"允许打开",false,20,209,130);
+  var game=Toggle(card,"识别为游戏",false,365,209,157);
+  Description(card,"游戏标记需开启窗口感知，仅在本机匹配前台应用。与允许打开相互独立。",246,28);
   DesktopAppAuthorization selected=null;
   bool changing=false;
+  game.CheckedChanged+=(sender,args)=>{
+   if(!changing&&selected!=null)Send("desktop_app_game",id:selected.id,flag:game.Checked);
+  };
   access.CheckedChanged+=(sender,args)=>{
    if(!changing&&selected!=null)Send("desktop_app_toggle",id:selected.id,flag:access.Checked);
   };
@@ -58,6 +63,8 @@ internal sealed partial class ManagerForm {
    selectedDesktopApp=selected==null?null:selected.id;
    scope.Text=selected==null?"还没有添加应用。":selected.path;
    access.Enabled=rename.Enabled=remove.Enabled=selected!=null;
+   game.Enabled=selected!=null;
+   game.Checked=selected!=null&&selected.gameContext;
    access.Checked=selected!=null&&selected.enabled;
    changing=false;
   };
