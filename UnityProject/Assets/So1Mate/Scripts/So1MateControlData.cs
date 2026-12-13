@@ -331,7 +331,7 @@ namespace Mori {
 
  [Serializable] public sealed class DesktopInputState {
   public string personaName;
-  public bool open,waiting,submitted;
+  public bool open,waiting,submitted,startDictation;
   public int x,y,width,height,dpi;
   public long returnWindow;
   public string draft;

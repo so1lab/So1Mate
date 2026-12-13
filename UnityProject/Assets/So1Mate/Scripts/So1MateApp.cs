@@ -8,8 +8,7 @@ using UnityEngine;
 namespace Mori {
  public sealed partial class So1MateApp : MonoBehaviour {
   int pressedRingButton=-1;
-  bool pressedInMotionMenu;
-  DesktopMotions motions;bool motionMenu,requestedWalk,requestedFocusJog;
+  DesktopMotions motions;bool requestedWalk,requestedFocusJog;
   readonly ExpressionPlayback expressionPlayback=new ExpressionPlayback();
   Camera camera3d;PetBody pet;BehaviorMind mind;DesktopBridge desktop;DemoFiles files;
   Transform windowSurface;
@@ -61,6 +60,10 @@ namespace Mori {
    files=new DemoFiles(Path.Combine(startupScope,"DemoFiles"));files.Seed();goal=feet;speechUntil=0;
    AddEvent("启动 · 本地行为引擎就绪");AddEvent("文件工具 · 仅限自建演示目录");
    StartCoroutine(EnterDesktop());
+   if(args.Contains("--qa-room")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckRoom(isolatedTest));
+   if(args.Contains("--qa-monday")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckMonday(isolatedTest));
+   if(args.Contains("--qa-encore")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckEncore(isolatedTest));
+   if(args.Contains("--qa-close-up")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckCloseUp(isolatedTest));
    if(Array.IndexOf(args,"--qa-live-dialogue")>=0)StartCoroutine(CheckLiveDialogue());
    if(Array.IndexOf(args,"--qa-mail-lift")>=0)StartCoroutine(CheckMailLift());
    if(Array.IndexOf(args,"--qa-company")>=0)StartCoroutine(CheckCompany());
@@ -103,7 +106,7 @@ namespace Mori {
   IEnumerator CheckMotions(){
    yield return new WaitForSeconds(2);
    mind.Autonomous=false;
-   controlsVisible=true;motionMenu=true;
+   controlsVisible=true;ringPage=RingPage.Actions;
    string path=Environment.GetEnvironmentVariable("MORI_CAPTURE");
    if(!string.IsNullOrEmpty(path))ScreenCapture.CaptureScreenshot(path);
    yield return new WaitForSeconds(1);
@@ -240,7 +243,7 @@ namespace Mori {
    if(actionLibraryRequest==0||managementProcess==null){
     Debug.LogError("View all did not open the management action library.");Application.Quit(1);yield break;
    }
-   controlsVisible=true;motionMenu=false;ringAnchored=false;
+   controlsVisible=true;ringPage=RingPage.Main;ringAnchored=false;
    if(RingCount!=MainNames.Length+(HasRingExtensions?1:0)||RingLabel(3)!="专注"||RingLabel(RingExitIndex)!="退出"){
     Debug.LogError("The idle ring has the wrong main options.");Application.Quit(1);yield break;
    }
@@ -259,7 +262,7 @@ namespace Mori {
    ScreenCapture.CaptureScreenshot(Path.Combine(Path.GetDirectoryName(path),"menu-edge.png"));
    yield return new WaitForEndOfFrame();
    if(extensionShortcuts.Length>0){
-    motionMenu=false;ringAnchored=false;
+    ringPage=RingPage.Main;ringAnchored=false;
     var extensionButton=RingButton(RingCount-1).center;
     if(!PressRing(extensionButton)||extensionMenu){Debug.LogError("Extension button opened before release.");Application.Quit(1);yield break;}
     ReleaseRing(extensionButton);
@@ -274,7 +277,7 @@ namespace Mori {
     }
     Debug.Log("Extension shortcut click-release and receipt check passed.");
    }
-   controlsVisible=true;motionMenu=false;extensionMenu=false;ringAnchored=false;
+   controlsVisible=true;ringPage=RingPage.Main;ringAnchored=false;
    var exitButton=RingButton(RingExitIndex).center;
    if(!PressRing(exitButton)||RingLabel(RingExitIndex)!="退出"){
     Debug.LogError("Exit could not be clicked.");Application.Quit(1);yield break;
@@ -285,6 +288,14 @@ namespace Mori {
    yield return new WaitForSecondsRealtime(2);
    Debug.LogError("The exit button did not quit.");Application.Quit(1);
   }
+  bool CheckRingClick(int index){
+   var point=RingButton(index).center;
+   var page=ringPage;
+   if(!PressRing(point)||pressedRingButton!=index||ringPage!=page)return false;
+   ReleaseRing(point);
+   return pressedRingButton<0;
+  }
+
   bool CheckRingLayout(){
    var previous=feet;
    var points=new[]{new Vector2(20,55),new Vector2(W-20,55),new Vector2(W*.5f,400),
@@ -354,9 +365,11 @@ namespace Mori {
   Vector3 World(Vector2 p){return camera3d.ScreenToWorldPoint(new Vector3(p.x*Scale,Screen.height-p.y*Scale,12));}
   Rect PetRect(){return new Rect(feet.x-88,feet.y-290,176,294);}
   void Update(){
-   if(pet==null)return;CheckDesktopActivation();ReadManagementRequests();ConnectorTick();TickResidentHistory();TickDesktopObservation();motions.Tick();TickReturn();motions.PrepareFrame();if(!controlsVisible){motionMenu=false;extensionMenu=false;pressedRingButton=-1;}float walkStartX=feet.x;camera3d.orthographicSize=Screen.height/(2*95f*Scale);
+   if(pet==null)return;CheckDesktopActivation();ReadManagementRequests();ConnectorTick();TickResidentHistory();TickDesktopObservation();motions.Tick();TickReturn();motions.PrepareFrame();if(!controlsVisible){ringPage=RingPage.Main;pressedRingButton=-1;}float walkStartX=feet.x;camera3d.orthographicSize=Screen.height/(2*95f*Scale);
    windowSurface.gameObject.SetActive(perched&&!overlay);windowSurface.position=World(new Vector2(625,556))+new Vector3(0,0,1);windowSurface.localScale=new Vector3(430/95f,112/95f,.02f);
    Vector2 mouse=Mouse;
+   if(TickRoom(mouse))return;
+   if(TickEncore(mouse)||TickCloseUp(mouse))return;
    TickFocusEdge(mouse);
    UpdateRingAnchor(mouse);
    RaycastHit petHit;bool overPet=activeDesktopRest!=null&&motions.Playback!=null?HitDesktopRestBody(mouse):Physics.Raycast(camera3d.ScreenPointToRay(new Vector3(mouse.x*Scale,Screen.height-mouse.y*Scale,0)),out petHit,100)&&petHit.transform.IsChildOf(pet.Root);bool ui=UIHit(mouse);
@@ -505,7 +518,7 @@ namespace Mori {
   bool CanStopRingMotion=>motions.ManualBusy;
   bool HasRingExtensions=>extensionShortcuts.Length>0;
   int VisibleActions=>quickActions.Length;
-  int RingCount=>extensionMenu?VisibleExtensions+(ExtensionPages>1?2:1):
+  int RingCount=>funMenu?FunNames.Length:extensionMenu?VisibleExtensions+(ExtensionPages>1?2:1):
    motionMenu?VisibleActions+3+(CanStopRingMotion?1:0):MainNames.Length+(CanStopRingMotion?1:0)+(HasRingExtensions?1:0);
   bool ringAnchored;
   Vector2 ringAnchor;
@@ -516,7 +529,7 @@ namespace Mori {
    quickActions=recentRingActions.Take(2).Concat(restActions).Concat(recentRingActions).Concat(DefaultRingActions)
     .Where(id=>!string.IsNullOrEmpty(id)).Distinct()
     .Select(memory.Action).Where(action=>action!=null).Take(5).ToArray();
-   motionMenu=true;ringAnchored=false;
+   ringPage=RingPage.Actions;ringAnchored=false;
   }
 
   void RememberQuickAction(string id){
@@ -524,15 +537,14 @@ namespace Mori {
    if(recentRingActions.Count>5)recentRingActions.RemoveAt(5);
   }
   Rect RingButton(int index){
-   int rows=(RingCount+1)/2;
-   // Keep Feed and Feedback at the top of their respective columns.
-   if(!motionMenu&&!extensionMenu){
-    if(index==RingFeedIndex)index=0;
-    else if(index==RingFeedbackIndex)index=rows;
-    else {
-     int slot=index<RingFeedIndex?index+1:index-1;
-     index=slot>=rows?slot+1:slot;
-    }
+   int rows=funMenu?RingCount:(RingCount+1)/2;
+   // Fixed rows on either side. Stop and pinned extensions use the optional fifth row.
+   if(ringPage==RingPage.Main){
+    index=index switch {
+     RingFeedIndex=>0, 0=>1, 1=>2, 3=>3,
+     RingFeedbackIndex=>rows, RingFunIndex=>rows+1, 4=>rows+2, RingExitIndex=>rows+3,
+     _=>index==MainNames.Length?4:rows+4
+    };
    }
    int column=index/rows;
    int row=index%rows;
@@ -540,13 +552,18 @@ namespace Mori {
    var center=ringAnchored?ringAnchor:feet;
    float scale=ringAnchored?ringAnchorScale:pet.Root.localScale.x;
    float top=Mathf.Clamp(center.y-Mathf.Max(47,142*scale)-stack/2,ScreenInset,800-ScreenInset-stack);
-   float width=Mathf.Min(motionMenu||extensionMenu?91:78,(W-2*ScreenInset-RingGap)/2);
+   float width=Mathf.Min(ringPage==RingPage.Main?80:91,(W-2*ScreenInset-RingGap)/2);
    float outerRow=Mathf.Abs(row-(rows-1)*.5f);
    float clearance=Mathf.Max(42,23+57*scale)-outerRow*3;
    float left=center.x-clearance-width;
    float right=center.x+clearance;
    // Use the same edge decision for every row so columns never cross one another.
    float widestClearance=Mathf.Max(42,23+57*scale);
+   if(funMenu){
+    // One short vertical group. All rows choose the same side, including at screen edges.
+    float x=center.x+widestClearance+width<=W-ScreenInset?right:left;
+    return new Rect(Mathf.Clamp(x,ScreenInset,W-ScreenInset-width),top+row*(RingHeight+RingGap),width,RingHeight);
+   }
    if(center.x-widestClearance-width<ScreenInset||center.x+widestClearance+width>W-ScreenInset){
     float start=center.x<W*.5f?center.x+clearance:left-width-RingGap;
     left=Mathf.Clamp(start,ScreenInset,W-ScreenInset-2*width-RingGap);
@@ -592,8 +609,7 @@ namespace Mori {
     if(!RingContains(RingButton(i),point))continue;
     HoldRingAnchor();
     pressedRingButton=i;pressedRingLabel=RingLabel(i);
-    pressedInMotionMenu=motionMenu;
-    pressedInExtensionMenu=extensionMenu;
+    pressedRingPage=ringPage;
     return true;
    }
    return false;
@@ -602,7 +618,7 @@ namespace Mori {
   void ReleaseRing(Vector2 point){
    int selected=pressedRingButton;
    pressedRingButton=-1;
-   if(selected>=0&&selected<RingCount&&controlsVisible&&!planOpen&&pressedInMotionMenu==motionMenu&&pressedInExtensionMenu==extensionMenu
+   if(selected>=0&&selected<RingCount&&controlsVisible&&!planOpen&&pressedRingPage==ringPage
       &&pressedRingLabel==RingLabel(selected)&&RingContains(RingButton(selected),point))ActivateRingButton(selected);
    UpdateRingAnchor(point);
   }
@@ -668,6 +684,8 @@ namespace Mori {
    Say("这是本地指令 Demo，还没有接大模型。\n试试：挥手 / 睡觉 / 窗口 / 整理文件 / 撤销。",7);
   }
   void OnApplicationQuit(){
+   room?.house.Dispose();
+   RemoveCloseCamera();
    CancelShare();
    StopMediaProbe();StopFolderWatch();
    emotionCore?.Dispose();
@@ -694,6 +712,14 @@ namespace Mori {
   void Meter(float x,float y,string name,float value){Label(new Rect(x,y,110,22),name,12,muted);Label(new Rect(x+174,y,42,22),Mathf.RoundToInt(value*100)+"%",12,ink);Box(new Rect(x,y+24,210,5),line);Box(new Rect(x,y+24,210*Mathf.Clamp01(value),5),green);}
   void OnGUI(){
    if(mind==null)return;InitStyles();GUI.matrix=Matrix4x4.Scale(new Vector3(Scale,Scale,1));
+   if(room!=null){if(Event.current.type==EventType.Repaint)DrawRoom();GUI.matrix=Matrix4x4.identity;return;}
+   if(nearScene!=null||encore!=null){
+    if(Event.current.type==EventType.Repaint){
+     if(nearScene!=null)DrawCloseUp();
+     if(encore!=null)DrawEncore();
+    }
+    GUI.matrix=Matrix4x4.identity;return;
+   }
    if(Event.current.type==EventType.Repaint){DrawDesktopScan();DrawFocusEdge();DrawProtest();}
    if(controlsVisible){
     Event e=Event.current;
@@ -706,10 +732,11 @@ namespace Mori {
    GUI.matrix=Matrix4x4.identity;
   }
   void ActivateRingButton(int index){
+   if(funMenu){ActivateFun(index);return;}
    if(extensionMenu){ActivateExtensionShortcut(index);return;}
    if(motionMenu){
     int count=VisibleActions;
-    if(index==count+2){motionMenu=false;ringAnchored=false;return;}
+    if(index==count+2){ringPage=RingPage.Main;ringAnchored=false;return;}
     if(index==count+1){OpenManagement(showActions:true);return;}
     controlsVisible=false;
     if(index==count+3){if(CanStopRingMotion)motions.Stop("停止动作");return;}
@@ -724,15 +751,15 @@ namespace Mori {
     return;
    }
    if(index==0){OpenQuickActions();return;}
+   if(index==RingFunIndex){ringPage=RingPage.Fun;ringAnchored=false;return;}
    if(index>=MainNames.Length){
     if(index==MainNames.Length&&CanStopRingMotion){controlsVisible=false;motions.Stop("停止动作");}
-    else if(HasRingExtensions){extensionPage=0;extensionMenu=true;ringAnchored=false;}
+    else if(HasRingExtensions){extensionPage=0;ringPage=RingPage.Extensions;ringAnchored=false;}
     return;
    }
    controlsVisible=false;
    switch(index){
     case 1:OpenDesktopEditor();break;
-    case 2:if(perched||placedHigh)ReturnGround();else RequestPerch();break;
     case 3:SetFocus(!Settings.focus);break;
     case 4:OpenManagement();break;
     case RingFeedIndex:OpenFeed();break;
@@ -741,7 +768,6 @@ namespace Mori {
      Application.OpenURL("https://so1lab.com/#feedback");
      break;
     case RingExitIndex:HandleControl(new ControlRequest{action="desktop_quit"});break;
-    case RingProtestIndex:ToggleProtest();break;
    }
   }
   void DrawSpeech(){

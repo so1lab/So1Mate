@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using Mori;
 
-internal sealed class ResidentTray : ApplicationContext {
+internal sealed partial class ResidentTray : ApplicationContext {
  [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int processId);
  readonly NotifyIcon icon;
  readonly ContextMenuStrip menu=new ContextMenuStrip();
@@ -20,7 +20,8 @@ internal sealed class ResidentTray : ApplicationContext {
   this.pipe=pipe;this.owner=owner;
   var open=menu.Items.Add("打开桌宠管理");
   open.Click+=(_,__)=>Send("desktop_open_management");
-  menu.Items.Add("找回桌宠").Click+=(_,__)=>Send("desktop_recall");
+  SetupVoiceMenu();
+  menu.Items.Add("找回大肥鱼").Click+=(_,__)=>Send("desktop_recall");
   menu.Items.Add("切换专注").Click+=(_,__)=>Send("desktop_toggle_focus");
   menu.Items.Add(new ToolStripSeparator());
   menu.Items.Add("退出桌宠").Click+=(_,__)=>Send("desktop_quit");
@@ -64,6 +65,7 @@ internal sealed class ResidentTray : ApplicationContext {
  protected override void ExitThreadCore(){
   Microsoft.Win32.SystemEvents.SessionSwitch-=SessionSwitch;
   Microsoft.Win32.SystemEvents.PowerModeChanged-=PowerModeChanged;
+  DisposeVoiceMenu();
   checkOwner.Dispose();
   icon.Visible=false;icon.Dispose();menu.Dispose();
   base.ExitThreadCore();

@@ -3,13 +3,20 @@
 官方行为决策核心为 **So1Mate Core**，Windows 程序为 `So1MateCore.exe`。
 
 
-**0.8.18 · Windows x64 · 公开宿主工程。** 这是一个 Unity 3D 桌宠。Unity 宿主负责鼠标交互、角色表现、桌面对话、插件授权与执行回执。根目录的 `So1MateCore.exe` 是唯一随工程提供的预编译程序，负责情绪决策、长期记忆和模型对话。可以直接使用它，也可以接入自己的核心。
+**0.8.19 · Windows x64 · 公开宿主工程。** 这是一个 Unity 3D 桌宠。Unity 宿主负责鼠标交互、角色表现、桌面对话、插件授权与执行回执。根目录的 `So1MateCore.exe` 是唯一随工程提供的预编译程序，负责情绪决策、长期记忆和模型对话。可以直接使用它，也可以接入自己的核心。
 
 ## 下载 Windows 版
 
-[下载 So1Mate 0.8.18（Windows x64）](https://github.com/so1lab/So1Mate/releases/download/v0.8.18/So1Mate-Windows-x64.zip) · [全部版本](https://github.com/so1lab/So1Mate/releases)
+[下载 So1Mate 0.8.19（Windows x64）](https://github.com/so1lab/So1Mate/releases/download/v0.8.19/So1Mate-Windows-x64.zip) · [全部版本](https://github.com/so1lab/So1Mate/releases)
 
 完整解压后运行 `So1Mate.exe`。发行包内含工装大肥鱼和 Vivi。公开源码工程默认使用 Vivi，不包含工装模型文件。两个版本均附官方核心的预编译 EXE，核心源码不公开。
+
+## 0.8.19 · 语音接话与趣味交互
+
+- 右键角色打开「趣味交互」。可以让角色凑近屏幕说话、坐到窗边、试演弹窗，或走进自己的小房间。
+- 小剧场「我养你啊」由你说两句。点「语音接话」，聊聊上班挣钱的烦恼，核对识别文字后按 Enter。等她提议炒股，再说自己的追问。她会按剧情回应，停顿、表情和动作跟着台词走。无需背词，也不会进行交易。想换话题时先点 × 退出。
+- 小剧场「没听清」保留可点击的接话选项。两个小剧场都使用字幕和口型，无需配置大模型，不含配音。
+- 在「管理 → 能力与扩展 → 语音交互」设置听写。默认快捷键是 Ctrl + Alt + 空格。可用 Windows 中文听写，也可单独下载 X-ASR 或轻量 Zipformer 模型。识别文字可编辑，默认手动发送。
 
 ## 自主生活与聊天
 
@@ -33,6 +40,7 @@
 So1Mate/
 ├── README.md
 ├── .gitignore
+├── BuildStorage.ps1            本机输出位置与缓存管理
 ├── build.ps1                   Windows 构建入口
 ├── So1MateCore.exe                官方闭源核心
 ├── Notices/                    模型原始说明及第三方许可
@@ -41,6 +49,7 @@ So1Mate/
     ├── Packages/               Unity 包配置与内嵌 UniVRM 源码
     ├── ProjectSettings/        Unity 版本、渲染与平台设置
     ├── NativeManager/          原生管理页、桌面输入、托盘
+    ├── VoiceWorker/            可选本地语音识别工作进程与安装脚本
     ├── CapabilityWorker/       授权目录检查执行器
     ├── PluginSdk/              扩展清单、示例客户端、连接器源码
     ├── CoreSdk/                替代核心接入说明和离线 C# 示例
@@ -53,7 +62,7 @@ So1Mate/
 
 在 Windows x64 上安装并激活 Unity `6000.0.62f1`，通过 Unity Hub 安装 Windows Build Support（Mono）。准备 Python 3.12（`python`、`venv`、`pip`）和 Windows .NET Framework 4.x 编译器。首次构建需要能访问 Unity 与 Python 的包源，或具备相应缓存。
 
-在含有本 README 的目录打开 PowerShell，依次运行：
+未配置本机构建盘时，在含有本 README 的目录打开 PowerShell，依次运行以下两条命令。
 
 ~~~powershell
 .\build.ps1
@@ -61,6 +70,18 @@ So1Mate/
 ~~~
 
 默认构建读取同级 `So1MateCore.exe`，从源码编译 `So1MateManager.exe` 和 `So1MateCapability.exe`，并打包 QQ、邮箱连接器。请保留整个 `Windows\` 输出目录。首次启动后，把鼠标移到角色附近，点击脚下的聊天入口；右键角色或通过托盘可打开管理页。构建诊断见根目录生成的 `unity-build.log`。
+
+### 可选的本地语音识别
+
+默认编译支持 Windows 中文听写。需要与发行包相同的本地识别模块时，先按下节配置构建盘，再执行 `.\UnityProject\VoiceWorker\Setup-Voice.ps1`，然后重新运行 `.\build.ps1`。语音识别模型在运行时按需安装。详见[语音模块协议与构建](UnityProject/VoiceWorker/README.md)。
+
+### 本机指定构建盘
+
+在工程根目录新建不提交到 Git 的 `.so1mate-storage`，用 UTF-8 写一行已存在的本地绝对目录。每份工程使用独立目录。省略这个文件时沿用原来的输出位置。配置的目录不可访问时脚本会报错并退出。
+
+直接运行 `.\build.ps1`，Unity 的工作副本、导入缓存和连接器环境会放到 `Cache`，构建日志放到 `Logs`，自检报告放到 `Tests`。每次生成独立的 `History\<时间及编号>\Windows`，成功后 `Builds\Windows.lnk` 指向这个文件夹，`Builds\latest.txt` 记录完整路径。可用 `MORI_BUILD_OUTPUT` 显式指定其他输出位置，此时不会改写最新版入口。打包时只取成功构建的 `Windows` 目录。
+
+Unity 菜单的 Windows 构建也会读取本机配置。直接在编辑器打开源码工程时，Unity 仍会在源码旁维护自己的项目缓存。推荐用脚本构建。
 
 | 可选环境变量 | 用途 |
 |---|---|

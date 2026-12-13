@@ -148,9 +148,13 @@ namespace Mori {
    return name.Length>0&&(name==Compact(id)||name==Compact(label)||name==Compact(rawName)||meaning?.Aliases.Any(alias=>name==Compact(alias))==true);
   }
 
-  static readonly Regex NamedCommand=new Regex(@"^(?:请(?:你)?\s*)?(?:(?<action>(?:播放动作|试播动作|表演动作)\s*[：:]?|动作\s*[：:])\s*|(?<expression>(?:切换到表情|切换表情|显示表情|做个表情)\s*[：:]?|表情\s*[：:])\s*|(?:播放|试播|表演|跳一下|跳一段|做个|给我看看)\s*)(?<name>.+)$");
+  static readonly Regex NamedCommand=new Regex(@"^(?:(?:请你?|麻烦你?|给我|帮我|可以|能不能|能否)\s*)*(?:(?<action>(?:播放动作|试播动作|表演动作)\s*[：:]?|动作\s*[：:])\s*|(?<expression>(?:切换到表情|切换表情|显示表情|做个表情)\s*[：:]?|表情\s*[：:])\s*|(?:播放|试播|表演|跳一下|跳一段|做个|给我看看)\s*)(?<name>.+)$");
   internal static bool TryName(string prompt,out string name,out string kind){
    name=prompt.Trim().TrimEnd('。','！','!');kind=null;
+   if(!Exclusions.Any(name.Contains)&&name.IndexOfAny(new[]{'，',',','。','；',';'})<0){
+    var simple=Regex.Replace(name,@"^(?:(?:请你?|麻烦你?|给我|帮我|可以|能不能|能否)\s*)+","").TrimEnd('吧','呀','啦','嘛','呗','啊','呢','哟','吗','？','?');
+    if(simple.Length>0&&simple!=name&&Motions.Values.Any(m=>m.Aliases.Contains(simple)))name=simple;
+   }
    var match=NamedCommand.Match(name);
    if(match.Success){
     kind=match.Groups["action"].Success?"action":match.Groups["expression"].Success?"expression":null;
@@ -178,16 +182,24 @@ namespace Mori {
   static readonly string[] Requests={"请","能不能","能否","可以","来个","来一段","做个","表演","示范","给我看","想看","一下","一个","试试","跳舞","跳宅舞"};
   static readonly string[] Exclusions={"不要","不需要","不许","不用","别动","别做","别跳","别挥","别笑","别眨","别看","别坐","别躺",
    "禁止","为什么","什么意思","怎么做","怎么实现","是什么","怎么设置","是怎么","怎样","上次","刚才"};
-  static readonly string[] Stillness={"不要动","别动","别跳","不要跳","别做动作","不要做动作","不用动作","只说话","先别表演"};
+  static readonly string[] Stillness={"不要动","别动","别做动作","不要做动作","不用动作","只说话","先别表演"};
 
   internal readonly struct DialogueCue {
    internal readonly string Text;
-   internal readonly bool Still;
+   internal readonly bool Still,KeepPosition,NoJump;
+   static readonly Regex ProhibitJump=new Regex(@"(?:别|不要|不用|不许|禁止)(?:再|乱|往下)?(?:跳|蹦|跃)");
+   static readonly Regex PinPosition=new Regex(@"(?:留在原地|原地|(?:保持|继续|还是)?坐着|别下来|不要下来|别移动|不要移动|别走|不要走)");
+   internal bool Blocks(string id,string intent,string label){
+    if(!NoJump)return false;
+    return id=="KayKit_Jump_Full_Short"||intent=="jump"||Regex.IsMatch(label??"","[跳蹦跃]");
+   }
    readonly bool requested,excluded;
    internal DialogueCue(string prompt) {
     prompt??="";
     Text=Compact(prompt);
-    Still=Stillness.Any(prompt.Contains);
+    Still=Stillness.Any(prompt.Contains)||DialogueInterruption.IsStop(prompt);
+    NoJump=ProhibitJump.IsMatch(prompt);
+    KeepPosition=NoJump||PinPosition.IsMatch(prompt);
     requested=Requests.Any(prompt.Contains);
     excluded=Exclusions.Any(prompt.Contains);
    }

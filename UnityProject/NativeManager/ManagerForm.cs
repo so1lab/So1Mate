@@ -13,7 +13,7 @@ internal sealed partial class ManagerForm : Form {
  const string RolePage="角色与表情",AbilitiesPage="能力与扩展",MemoryPage="性格与记忆";
  static readonly string[] Pages={"概览","聊天",RolePage,"动作与行为","显示与性能",MemoryPage,AbilitiesPage,"AI 与连接",AboutPageTitle};
  static readonly string[] PageNotes={"查看桌宠状态、待办和最近活动","查看对话记录和待处理的建议","管理角色的外观、表情和档案",
-  "试播动作，设定桌宠在什么情况下主动行动","调整目标帧率、抗锯齿与全局光照","设置角色性格，查看相处约定和记忆","设置电脑感知和操作权限，管理已安装的扩展","设置大模型服务、地址与密钥","查看版本与正式更新"};
+  "试播动作，设定桌宠在什么情况下主动行动","调整目标帧率、抗锯齿与全局光照","设置角色性格，查看相处约定和记忆","设置电脑权限、语音交互和已安装的扩展","设置大模型服务、地址与密钥","查看版本与正式更新"};
  readonly string pipe;
  readonly int owner;
  readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer {Interval=550};
@@ -45,7 +45,7 @@ internal sealed partial class ManagerForm : Form {
   Location=new Point(work.Left+Math.Max(8,(work.Width-Width)/6),work.Top+Math.Max(8,(work.Height-Height)/2));
   BackColor=Page;ForeColor=Ink;Font=Face(10);DoubleBuffered=true;
   BuildShell();
-  Activated+=(_,__)=>UpdateWindowLayer();
+  Activated+=(_,__)=>{UpdateWindowLayer();CheckVoiceChanges();};
   Resize+=(_,__)=>{if(WindowState==FormWindowState.Minimized)UpdateWindowLayer();};
   focusTimer.Tick+=(_,__)=>UpdateWindowLayer();
   focusTimer.Start();
@@ -55,7 +55,7 @@ internal sealed partial class ManagerForm : Form {
    catch(ArgumentException){Close();return;}
    await Exchange(null,false);
   };
-  FormClosed+=(_,__)=>{timer.Dispose();focusTimer.Dispose();feedbackTip.Dispose();};
+  FormClosed+=(_,__)=>{CloseVoiceView();if(voiceTransfer!=null)voiceTransfer.Cancel();timer.Dispose();focusTimer.Dispose();feedbackTip.Dispose();};
  }
 
  static Font Face(float size,bool bold=false){return new Font("Microsoft YaHei UI",size,bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Point);}
@@ -148,6 +148,7 @@ internal sealed partial class ManagerForm : Form {
   focusButton=reportButton=cancelTaskButton=overviewConnection=mailTaskButton=null;eventList=null;iconChoice=null;iconListStamp=null;filesLive=null;motionLive=null;
   iconScanLive=folderWatchLive=mediaLive=audioLive=null;folderWatchButton=null;
   perceptionDisplay=perceptionWindow=perceptionPerson=perceptionEnvironment=perceptionUpdated=null;
+  CloseVoiceView();
   ClearChatControls();
   ClearExtensionControls();
   ClearDisplayControls();
@@ -448,10 +449,12 @@ internal sealed partial class ManagerForm : Form {
  int capabilityTab;
  bool showComputerDetails;
  void Capabilities() {
-  PageTabs(new[]{"电脑能力","扩展"},capabilityTab,index=>{capabilityTab=index;if(index==1)extensionTab=0;Render();});
+  PageTabs(new[]{"电脑能力","扩展","语音交互"},capabilityTab,index=>{capabilityTab=index;if(index==1)extensionTab=0;Render();});
   if(capabilityTab==1){ExtensionsPage();return;}
+  if(capabilityTab==2){VoicePage();return;}
   var intro=Card("这台电脑",104,true);
-  Description(intro,"选择大肥鱼可以感知的桌面状态及获准执行的操作。",47);
+  Description(intro,"设置桌伴能感知和操作的内容。",47).Width=300;
+  At(intro,"语音交互",intro.Width-242,42,()=>{capabilityTab=2;stack.AutoScrollPosition=Point.Empty;Render();},false,103).Anchor=AnchorStyles.Top|AnchorStyles.Right;
   var detailButton=At(intro,showComputerDetails?"收起状态":"查看状态",intro.Width-128,42,()=>{
    showComputerDetails=!showComputerDetails;Render();
   },false,107);

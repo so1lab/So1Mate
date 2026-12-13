@@ -43,7 +43,9 @@ namespace Mori {
   }
 
   void RecallDesktop(){
-   controlsVisible=false;motionMenu=false;extensionMenu=false;
+   CancelEncore();
+   LeaveRoom();
+   controlsVisible=false;ringPage=RingPage.Main;
    desktop.SetOverlay(true);overlay=desktop.Overlay;
    if(!overlay||dragging||TaskBusy)return;
    if(Settings.focus&&FocusEdgeHidesChat){SetFocus(false);return;}

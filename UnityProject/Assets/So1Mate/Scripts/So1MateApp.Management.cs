@@ -120,7 +120,7 @@ namespace Mori {
   int actionLibraryRequest;
   void OpenManagement(bool showActions=false) {
    if(!desktop.Available||!File.Exists(ManagerPath)){Say("管理程序不可用，请从完整 Windows 构建启动。",6);return;}
-   controlsVisible=false;motionMenu=false;speechUntil=0;
+   controlsVisible=false;ringPage=RingPage.Main;speechUntil=0;
    SuspendDesktopEditor();
    if(showActions)actionLibraryRequest++;
    if(managementProcess!=null&&!managementProcess.HasExited){desktop.FocusWindow(managementProcess.MainWindowHandle);return;}
@@ -189,6 +189,8 @@ namespace Mori {
    capabilityRuns=capabilityJournal?.Runs.Take(60).ToArray()};
 
   string HandleControl(ControlRequest request) {
+   if(encore!=null&&request.action is ("chat_retry" or "appearance" or "models_use" or "expression" or "bottom" or "watch" or "focus" or "desktop_toggle_focus" or "desktop_task_open" or "motion_play" or "models_import" or "perch" or "extension_test"))CancelEncore();
+   if(room!=null&&request.action is ("desktop_open_chat" or "chat" or "chat_retry" or "appearance" or "models_use" or "expression" or "bottom" or "watch" or "focus" or "desktop_toggle_focus" or "desktop_task_open" or "motion_play" or "models_import" or "perch" or "extension_test"))LeaveRoom();
    switch(request.action) {
     case "desktop_fullscreen_quiet":
      Settings.allowFullscreenActivity=!request.flag;memory.Save();return null;

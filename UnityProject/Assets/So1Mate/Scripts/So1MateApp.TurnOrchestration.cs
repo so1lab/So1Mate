@@ -51,7 +51,7 @@ namespace Mori {
       }
       boundary=end;
      }
-    }else cue=null;
+    }else cue=split==0?segments[0].id:null;
    }
    return new TurnPlan{version=1,segments=segments.ToArray(),actionId=action,expressionId=expression,
     actionSegmentId=action==null?null:cue??(sentence==0?segments[0].id:null),stayStill=stayStill};

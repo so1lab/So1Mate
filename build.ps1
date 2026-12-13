@@ -1,38 +1,76 @@
 $ErrorActionPreference = 'Stop'
-$editor = if ($env:MORI_UNITY_EDITOR) { $env:MORI_UNITY_EDITOR } else { Join-Path $env:ProgramFiles 'Unity/Hub/Editor/6000.0.62f1/Editor/Unity.exe' }
-$project = Join-Path $PSScriptRoot 'UnityProject'
-$log = Join-Path $PSScriptRoot 'unity-build.log'
-$output = if ($env:MORI_BUILD_OUTPUT) { $env:MORI_BUILD_OUTPUT } else { Join-Path $PSScriptRoot 'Windows' }
-if (-not (Test-Path -LiteralPath $editor)) { throw 'Unity 6000.0.62f1 is not installed at the expected location.' }
-$core = if ($env:SO1MATE_CORE_BINARY) { $env:SO1MATE_CORE_BINARY } elseif ($env:SO1PET_CORE_BINARY) { $env:SO1PET_CORE_BINARY } elseif ($env:MORI_CORE_BINARY) { $env:MORI_CORE_BINARY } else { Join-Path $PSScriptRoot 'So1MateCore.exe' }
-if (-not (Test-Path -LiteralPath $core -PathType Leaf)) { throw 'Place a compatible So1MateCore.exe next to build.ps1, or set SO1MATE_CORE_BINARY.' }
-$env:SO1MATE_CORE_BINARY = (Resolve-Path -LiteralPath $core).Path
-$env:MORI_BUILD_OUTPUT = [IO.Path]::GetFullPath($output)
-$connectorBuild = if ($env:MORI_CONNECTOR_BUILD) { $env:MORI_CONNECTOR_BUILD } else { Join-Path $env:LOCALAPPDATA 'MoriPetBuild' }
-$connectorPython = if ($env:MORI_CONNECTOR_PYTHON) { $env:MORI_CONNECTOR_PYTHON } else { Join-Path $connectorBuild 'python\Scripts\python.exe' }
-if (-not (Test-Path -LiteralPath $connectorPython)) {
-    python -m venv (Join-Path $connectorBuild 'python')
-    if ($LASTEXITCODE -ne 0) { throw 'Could not create the connector build environment.' }
-}
-& $connectorPython -m pip --disable-pip-version-check install -r (Join-Path $project 'PluginSdk\connector-build-requirements.txt')
-if ($LASTEXITCODE -ne 0) { throw 'Connector build dependencies could not be installed.' }
-$connectorDist = Join-Path $connectorBuild 'dist'
-$connectorRoot = Join-Path $project 'PluginSdk\samples'
-$savedBuildPath = $env:Path
+. "$PSScriptRoot/BuildStorage.ps1"
+$storage = Get-So1MateStorage
+$saved = Enter-So1MateStorage $storage
+$buildLock = $null
 try {
-    $basePython = & $connectorPython -c 'import sys; print(sys.base_prefix)'
-    $pythonNativeLibraries = Join-Path $basePython 'Library\bin'
-    if (Test-Path -LiteralPath $pythonNativeLibraries) { $env:Path = $pythonNativeLibraries + ';' + $env:Path }
-    & $connectorPython -m PyInstaller --noconfirm --clean --onedir --noupx --log-level WARN --name So1MateConnectors --distpath $connectorDist --workpath (Join-Path $connectorBuild 'packaging') --specpath $connectorBuild (Join-Path $connectorRoot 'binding_runtime.py')
-    if ($LASTEXITCODE -ne 0) { throw 'Could not package the connection runtime.' }
+    if ($storage) {
+        $buildLock = [IO.File]::Open((Join-Path $storage 'Cache\build.lock'),'OpenOrCreate','ReadWrite','None')
+    }
+    $editor = if ($env:MORI_UNITY_EDITOR) { $env:MORI_UNITY_EDITOR } else { Join-Path $env:ProgramFiles 'Unity/Hub/Editor/6000.0.62f1/Editor/Unity.exe' }
+    $project = Join-Path $PSScriptRoot 'UnityProject'
+    $runId = New-So1MateRunId
+    $useHistory = $storage -and !$env:MORI_BUILD_OUTPUT
+    $log = if ($storage) { Join-Path $storage "Logs\unity-$runId.log" } else { Join-Path $PSScriptRoot 'unity-build.log' }
+    $output = if ($env:MORI_BUILD_OUTPUT) { $env:MORI_BUILD_OUTPUT } elseif ($storage) {
+        Join-Path $storage "History\$runId\Windows"
+    } else { Join-Path $PSScriptRoot 'Windows' }
+    $env:MORI_BUILD_OUTPUT = [IO.Path]::GetFullPath($output)
+    if ($storage) { $env:SO1MATE_TEST_OUTPUT = Join-Path $storage "Tests\Unity-$runId" }
+    if (-not (Test-Path -LiteralPath $editor)) { throw 'Unity 6000.0.62f1 is not installed at the expected location.' }
+    $core = if ($env:SO1MATE_CORE_BINARY) { $env:SO1MATE_CORE_BINARY } elseif ($env:SO1PET_CORE_BINARY) { $env:SO1PET_CORE_BINARY } elseif ($env:MORI_CORE_BINARY) { $env:MORI_CORE_BINARY } else { Join-Path $PSScriptRoot 'So1MateCore.exe' }
+    if (-not (Test-Path -LiteralPath $core -PathType Leaf)) { throw 'Place a compatible So1MateCore.exe next to build.ps1, or set SO1MATE_CORE_BINARY.' }
+    $env:SO1MATE_CORE_BINARY = (Resolve-Path -LiteralPath $core).Path
+    $connectorBuild = if ($env:MORI_CONNECTOR_BUILD) { $env:MORI_CONNECTOR_BUILD } elseif ($storage) { Join-Path $storage 'Cache\Connector' } else { Join-Path $env:LOCALAPPDATA 'MoriPetBuild' }
+    $connectorPython = if ($env:MORI_CONNECTOR_PYTHON) { $env:MORI_CONNECTOR_PYTHON } else { Join-Path $connectorBuild 'python\Scripts\python.exe' }
+    if (-not (Test-Path -LiteralPath $connectorPython)) {
+        python -m venv (Join-Path $connectorBuild 'python')
+        if ($LASTEXITCODE -ne 0) { throw 'Could not create the connector build environment.' }
+    }
+    & $connectorPython -m pip --disable-pip-version-check install -r (Join-Path $project 'PluginSdk\connector-build-requirements.txt')
+    if ($LASTEXITCODE -ne 0) { throw 'Connector build dependencies could not be installed.' }
+    $connectorDist = Join-Path $connectorBuild 'dist'
+    $connectorRoot = Join-Path $project 'PluginSdk\samples'
+    $savedBuildPath = $env:Path
+    try {
+        $basePython = & $connectorPython -c 'import sys; print(sys.base_prefix)'
+        $pythonNativeLibraries = Join-Path $basePython 'Library\bin'
+        if (Test-Path -LiteralPath $pythonNativeLibraries) { $env:Path = $pythonNativeLibraries + ';' + $env:Path }
+        & $connectorPython -m PyInstaller --noconfirm --clean --onedir --noupx --log-level WARN --name So1MateConnectors --distpath $connectorDist --workpath (Join-Path $connectorBuild 'packaging') --specpath $connectorBuild (Join-Path $connectorRoot 'binding_runtime.py')
+        if ($LASTEXITCODE -ne 0) { throw 'Could not package the connection runtime.' }
+    } finally {
+        $env:Path = $savedBuildPath
+    }
+    $env:MORI_CONNECTOR_RUNTIME = Join-Path $connectorDist 'So1MateConnectors'
+    if ($storage) { $project = New-So1MateBuildProject $storage $runId }
+    $arguments = @('-batchmode','-nographics','-quit','-projectPath',('"' + $project + '"'),'-executeMethod','DemoBuild.Build','-logFile',('"' + $log + '"'))
+    $process = Start-Process -FilePath $editor -ArgumentList $arguments -WindowStyle Hidden -PassThru -Wait
+    if ($process.ExitCode -ne 0) { throw "Build failed. See $log" }
+    foreach ($name in 'LICENSE.md', 'CORE-LICENSE.md', 'LICENSES') {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $output -Recurse -Force
+    }
+    if ($storage -and (Test-Path -LiteralPath "$storage\Cache\Voice\Pack\sherpa-onnx.dll")) {
+        $voice=Join-Path $output 'Voice'
+        $null=New-Item -ItemType Directory -Path $voice -Force
+        foreach ($part in 'sherpa-onnx.dll','sherpa-onnx-c-api.dll','onnxruntime.dll','NAudio.dll','silero_vad.onnx','Licenses') {
+            Copy-Item -LiteralPath "$storage\Cache\Voice\Pack\$part" -Destination $voice -Recurse -Force
+        }
+        & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /optimize+ /codepage:65001 "/out:$voice\So1MateVoice.exe" "/r:$voice\sherpa-onnx.dll" "/r:$voice\NAudio.dll" "$PSScriptRoot\UnityProject\VoiceWorker\Program.cs"
+        if ($LASTEXITCODE) { throw 'Voice worker compilation failed.' }
+    }
+    if ($useHistory) {
+        foreach ($file in 'So1Mate.exe','So1MateCore.exe','build-result.txt') {
+            if (!(Test-Path -LiteralPath (Join-Path $output $file) -PathType Leaf)) { throw "Missing build result: $file" }
+        }
+        [IO.File]::WriteAllText((Join-Path $storage 'Builds\latest.txt'),$output)
+        try {
+            $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $storage 'Builds\Windows.lnk'))
+            $link.TargetPath = $output
+            $link.Save()
+        } catch { Write-Warning "Folder shortcut unavailable. See Builds\latest.txt" }
+    }
+    Write-Host ('Build finished: ' + (Join-Path $output 'So1Mate.exe'))
 } finally {
-    $env:Path = $savedBuildPath
+    if ($buildLock) { $buildLock.Dispose() }
+    Exit-So1MateStorage $saved
 }
-$env:MORI_CONNECTOR_RUNTIME = Join-Path $connectorDist 'So1MateConnectors'
-$arguments = @('-batchmode','-nographics','-quit','-projectPath',('"' + $project + '"'),'-executeMethod','DemoBuild.Build','-logFile',('"' + $log + '"'))
-$process = Start-Process -FilePath $editor -ArgumentList $arguments -WindowStyle Hidden -PassThru -Wait
-if ($process.ExitCode -ne 0) { throw "Build failed. See $log" }
-foreach ($name in 'LICENSE.md', 'CORE-LICENSE.md', 'LICENSES') {
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $output -Recurse -Force
-}
-Write-Host ('Build finished: ' + (Join-Path $output 'So1Mate.exe'))

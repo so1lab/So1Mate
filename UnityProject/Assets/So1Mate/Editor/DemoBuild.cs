@@ -9,9 +9,21 @@ using UnityEngine.Rendering;
 using Mori;
 
 public static class DemoBuild {
+ static string LocalStorage(){
+  string file=Path.GetFullPath(Path.Combine(Application.dataPath,"../../.so1mate-storage"));
+  if(!File.Exists(file))return null;
+  string root=File.ReadAllText(file).Trim();
+  if(!Path.IsPathFullyQualified(root)||!Directory.Exists(root))throw new DirectoryNotFoundException("So1Mate storage unavailable: "+root);
+  return root;
+ }
+ static string DefaultOutput(){
+  string root=LocalStorage();
+  if(root==null)return Path.GetFullPath(Path.Combine(Application.dataPath,"../../Windows"));
+  return Path.Combine(root,"History",DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N").Substring(0,8),"Windows");
+ }
  [MenuItem("So1Mate/Build Windows Demo")]
  public static void Build(){
-  PlayerSettings.companyName="MoriLab";PlayerSettings.productName="守一桌伴 So1Mate Public";PlayerSettings.bundleVersion="0.8.18";
+  PlayerSettings.companyName="MoriLab";PlayerSettings.productName="守一桌伴 So1Mate Public";PlayerSettings.bundleVersion="0.8.19";
   var appIcon=AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/So1Mate/Editor/So1MateLogo.png");
   if(appIcon==null)throw new InvalidDataException("Missing desktop app icon");
   var standalone=UnityEditor.Build.NamedBuildTarget.Standalone;
@@ -45,7 +57,7 @@ public static class DemoBuild {
   CompanionRig.Validate(companion.GetComponent<Animator>());
   SelfTest();
   string outDir=Environment.GetEnvironmentVariable("MORI_BUILD_OUTPUT");
-  if(string.IsNullOrWhiteSpace(outDir))outDir=Path.GetFullPath(Path.Combine(Application.dataPath,"../../Windows"));
+  if(string.IsNullOrWhiteSpace(outDir))outDir=DefaultOutput();
   Directory.CreateDirectory(outDir);
   var coreBinary=Array.Find(new[]{Environment.GetEnvironmentVariable("SO1MATE_CORE_BINARY"),Environment.GetEnvironmentVariable("SO1PET_CORE_BINARY"),Environment.GetEnvironmentVariable("MORI_CORE_BINARY")},value=>!string.IsNullOrWhiteSpace(value))
    ??Path.GetFullPath(Path.Combine(Application.dataPath,"../../So1MateCore.exe"));
@@ -79,6 +91,7 @@ public static class DemoBuild {
   File.Copy(Path.Combine("PluginSdk","samples","agent","pet_mcp.py"),Path.Combine(output,"pet_mcp.py"),true);
   File.Copy(Path.Combine("PluginSdk","QQ与邮箱.md"),Path.Combine(output,"QQ与邮箱.md"),true);
   string runtime=Environment.GetEnvironmentVariable("MORI_CONNECTOR_RUNTIME");
+  if(string.IsNullOrEmpty(runtime)&&LocalStorage()!=null)runtime=Path.Combine(LocalStorage(),"Cache","Connector","dist","So1MateConnectors");
   if(string.IsNullOrEmpty(runtime)||(!File.Exists(Path.Combine(runtime,"So1MateConnectors.exe"))&&!File.Exists(Path.Combine(runtime,"MoriConnectors.exe"))))
    throw new InvalidOperationException("Run build.ps1 to package the connector runtime before building Windows.");
   foreach(string source in Directory.GetFiles(runtime,"*",SearchOption.AllDirectories)){
@@ -92,7 +105,7 @@ public static class DemoBuild {
   string framework=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"Microsoft.NET","Framework64","v4.0.30319");
   string project=Path.GetFullPath(Path.Combine(Application.dataPath,".."));
   string Quote(string path)=>"\""+path.Replace('/','\\')+"\"";
-  string[] refs={"System.Xml.dll","System.IO.Compression.dll","System.Web.Extensions.dll","System.Windows.Forms.dll","System.Drawing.dll","WPF/UIAutomationClient.dll","WPF/UIAutomationTypes.dll","WPF/WindowsBase.dll"};
+  string[] refs={"System.Xml.dll","System.IO.Compression.dll","System.Web.Extensions.dll","System.Windows.Forms.dll","System.Drawing.dll","WPF/System.Speech.dll","WPF/UIAutomationClient.dll","WPF/UIAutomationTypes.dll","WPF/WindowsBase.dll"};
   var args=new System.Collections.Generic.List<string>{"/nologo","/codepage:65001","/target:winexe","/platform:anycpu","/out:"+Quote(Path.Combine(outDir,"So1MateManager.exe"))};
   var icon=Quote(Path.Combine(project,"NativeManager/Assets/so1mate-logo.ico"));
   args.Add("/win32icon:"+icon);
@@ -120,7 +133,10 @@ public static class DemoBuild {
  }
  [MenuItem("So1Mate/Run File Boundary Tests")]
  public static void SelfTest(){
-  string path=Path.Combine(Path.GetTempPath(),"MoriTest-"+Guid.NewGuid().ToString("N"));
+  string tests=Environment.GetEnvironmentVariable("SO1MATE_TEST_OUTPUT");
+  if(string.IsNullOrEmpty(tests)&&LocalStorage()!=null)tests=Path.Combine(LocalStorage(),"Tests","Unity-"+Guid.NewGuid().ToString("N"));
+  if(!string.IsNullOrEmpty(tests))Directory.CreateDirectory(tests);
+  string path=Path.Combine(tests??Path.GetTempPath(),"MoriTest-"+Guid.NewGuid().ToString("N"));
   try{
    var files=new DemoFiles(path);files.Seed();var plan=files.Plan();Check(plan.Count==3,"seed count");
    bool refused=false;try{files.Checked("../outside.txt");}catch(InvalidOperationException){refused=true;}Check(refused,"path traversal");
@@ -133,7 +149,7 @@ public static class DemoBuild {
    refused=false;try{files.Execute(changed);}catch(IOException){refused=true;}Check(refused,"stale plan");
    var m=files.Plan()[0];files.Execute(m);File.AppendAllText(files.Checked(m.destination),"user edited");Check(files.Undo()==0,"undo refuses edited file");
    string report="PASS: seed, path boundary, move verification, undo, collision preservation, stale plan, changed destination protection";
-   Debug.Log(report);File.WriteAllText(Path.GetFullPath(Path.Combine(Application.dataPath,"../../verification.txt")),report);
+   Debug.Log(report);File.WriteAllText(!string.IsNullOrEmpty(tests)?Path.Combine(tests,"verification.txt"):Path.GetFullPath(Path.Combine(Application.dataPath,"../../verification.txt")),report);
   }finally{if(Directory.Exists(path)&&Path.GetFileName(path).StartsWith("MoriTest-"))Directory.Delete(path,true);}
  }
  static void Check(bool value,string test){if(!value)throw new Exception("Test failed: "+test);}

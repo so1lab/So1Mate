@@ -13,3 +13,4 @@ __pycache__/
 *.pyc
 *.pairing.json
 *.morimemory
+/.so1mate-storage

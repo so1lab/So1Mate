@@ -30,7 +30,6 @@ namespace Mori {
   int extensionCursor;
   string extensionBubbleOwner;
   ExtensionCatalog.Entry[] extensionShortcuts=Array.Empty<ExtensionCatalog.Entry>();
-  bool extensionMenu,pressedInExtensionMenu;
   int extensionPage;
   int ExtensionPages=>(extensionShortcuts.Length+ActionsPerPage-1)/ActionsPerPage;
   int VisibleExtensions=>Mathf.Max(0,Mathf.Min(ActionsPerPage,extensionShortcuts.Length-extensionPage*ActionsPerPage));
@@ -50,7 +49,7 @@ namespace Mori {
    if(extensionShortcuts.SequenceEqual(next))return;
    extensionShortcuts=next;
    extensionPage=0;pressedRingButton=-1;ringAnchored=false;
-   if(next.Length==0)extensionMenu=false;
+   if(next.Length==0&&extensionMenu)ringPage=RingPage.Main;
   }
 
   string ExtensionShortcutLabel(int index){
@@ -60,7 +59,7 @@ namespace Mori {
   }
 
   void ActivateExtensionShortcut(int index){
-   if(index==VisibleExtensions){extensionMenu=false;return;}
+   if(index==VisibleExtensions){ringPage=RingPage.Main;return;}
    if(index>VisibleExtensions){extensionPage=(extensionPage+1)%ExtensionPages;return;}
    var entry=extensionShortcuts[extensionPage*ActionsPerPage+index];
    var rule=entry.manifest.rules.First(r=>r.on=="command.invoked");

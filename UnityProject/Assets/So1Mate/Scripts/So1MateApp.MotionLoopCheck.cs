@@ -16,7 +16,7 @@ namespace Mori {
     Debug.LogError("FAIL: "+title);Application.Quit(1);return false;
    }
 
-   controlsVisible=true;motionMenu=false;ActivateRingButton(0);ActivateRingButton(1);
+   controlsVisible=true;ringPage=RingPage.Main;ActivateRingButton(0);ActivateRingButton(1);
    float until=Time.realtimeSinceStartup+10;
    while(motions.Playback==null&&Time.realtimeSinceStartup<until)yield return null;
    var walking=motions.Playback;
@@ -27,9 +27,9 @@ namespace Mori {
    var grip=feet+new Vector2(0,-104);
    BeginDrag(grip);UpdateDrag(grip+Vector2.right*2);EndDrag();
    if(!Check(motions.LoopingPreview&&motions.Playback==walking,"a light click on the pet leaves its loop running"))yield break;
-   controlsVisible=true;motionMenu=false;ActivateRingButton(4);
+   controlsVisible=true;ringPage=RingPage.Main;ActivateRingButton(4);
    if(!Check(motions.LoopingPreview&&motions.Playback==walking,"opening management from the ring keeps the loop running"))yield break;
-   controlsVisible=true;motionMenu=false;ActivateRingButton(1);
+   controlsVisible=true;ringPage=RingPage.Main;ActivateRingButton(1);
    if(!Check(motions.LoopingPreview&&motions.Playback==walking,"opening desktop chat from the ring keeps the loop running"))yield break;
    var submit=DesktopEditorRequest(new ControlRequest{action="desktop_editor_send",id=desktopEditorSession,text="可以动了"});
    if(!Check(submit.submitted&&!motions.Busy&&motions.Blending&&previewMotionId==null&&chatReply=="好，我在。",
@@ -56,7 +56,7 @@ namespace Mori {
    yield return ObserveLoopRestart();
    if(!Check(observedLoopRestart&&motions.LoopingPreview&&motions.Playback==lying,
     "lying preview blends from the held tail and pose into another cycle"))yield break;
-   controlsVisible=true;motionMenu=true;ActivateRingButton(VisibleActions+3);
+   controlsVisible=true;ringPage=RingPage.Actions;ActivateRingButton(VisibleActions+3);
    if(!Check(!motions.Busy&&motions.Blending&&motions.VisibleTail==pet.Tail,"action library stop returns to the normal pose"))yield break;
 
    string clip=Environment.GetEnvironmentVariable("MORI_LOOP_CLIP");

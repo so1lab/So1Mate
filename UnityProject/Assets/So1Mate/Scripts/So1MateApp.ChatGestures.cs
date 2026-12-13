@@ -54,7 +54,8 @@ namespace Mori {
   const string DialogueNod="gesture.nod";
   float dialogueNodUntil;
   ResponseRecord dialogueNodOwner;
-  bool CanNod=>!holdDialoguePose&&CanStyleFace&&!QuietCompany&&!dragging&&!avatarLoading&&!TaskBusy&&!placedHigh&&!motions.ManualBusy&&!motions.Walking&&
+  ResponseRecord explicitGestureOwner;
+  bool CanNod=>!holdDialoguePose&&CanStyleFace&&(!QuietCompany||explicitGestureOwner!=null&&explicitGestureOwner==currentResponse)&&!dragging&&!avatarLoading&&!TaskBusy&&!placedHigh&&!motions.ManualBusy&&!motions.Walking&&
    (perched||CanStyleBody)&&string.IsNullOrEmpty(activeDesktopRest)&&mind.State!="Fall"&&Time.time>=landingUntil;
   bool StartDialogueNod(ResponseRecord owner=null){
    if(!CanNod)return false;
@@ -92,7 +93,7 @@ namespace Mori {
 
   GesturePlan PlanGestures(string prompt) {
    var cue=new GestureMemory.DialogueCue(prompt);
-   var plan=new GesturePlan{epoch=bodyEpoch,avatarRevision=gestureAvatarRevision,still=cue.Still||holdDialoguePose,cue=cue,moves=PlanDialogueWalks(prompt,cue.Still||holdDialoguePose)};
+   var plan=new GesturePlan{epoch=bodyEpoch,avatarRevision=gestureAvatarRevision,still=cue.Still||holdDialoguePose,cue=cue,moves=PlanDialogueWalks(prompt,cue.Still||cue.KeepPosition||holdDialoguePose)};
    plan.visualEffects=OfferConversationVisuals(prompt,plan.still);
    var avatar=memory.Avatar(Settings.avatarId);
    string explicitIntent=RequestedSpokenAction(prompt);
@@ -102,7 +103,7 @@ namespace Mori {
      .OrderByDescending(x=>CatalogPreferred(avatar,x.entry)).ThenByDescending(x=>x.score)){
     var entry=candidate.entry;
     bool requested=cue.RequestsSkill(candidate.score)||explicitIntent!=null&&entry.intent==explicitIntent;
-    string state=plan.still?"asked_to_keep_still":CatalogState(entry,requested,avatar);
+    string state=plan.still?"asked_to_keep_still":cue.Blocks(entry.id,entry.intent,entry.label)?"excluded_by_user":CatalogState(entry,requested,avatar);
     var hint=new GestureHint{id=entry.id,label=entry.label,description=state=="ready"?entry.description:null,mode=memory.Action(entry.id)?.chatMode??GestureChatMode.Context,
      state=state,requested=requested,role=entry.role,variant=entry};
     if(state=="ready")entry.preferred=CatalogPreferred(avatar,entry);
@@ -152,6 +153,10 @@ namespace Mori {
    currentResponse.pendingBody=BodyGoal(action!=null?"play_asset":"show_expression",hint.id,"none","named_asset");
    bool accepted=ApplyChatGesture(plan,face?.id,action?.id);
    if(state=="ready"&&!accepted)state="posture_or_busy";
+   if(accepted&&state=="ready"&&action!=null){
+    StartCoroutine(PublishAfterGesture(currentResponse,hint,label=>PresentChat(label==null?"这个动作没能播出来。":"（"+label+"）","本机 · 动作与表情")));
+    return true;
+   }
    string text=state switch {
     "manual_only"=>"「"+hint.label+"」设成了仅手动，去管理页可以试播。",
     "missing"=>"「"+hint.label+"」的动作文件找不到了。",
@@ -162,6 +167,30 @@ namespace Mori {
    };
    PresentChat(text,"本机 · 动作与表情");
    return true;
+  }
+
+  // A semantic beat is optional. It cannot override a concrete choice, user limit, task or cooldown.
+  float nextDialogueBeat;
+  void ConsiderDialogueBeat(GesturePlan plan,ConversationReply reply){
+   if(plan==null||plan.still||QuietCompany||holdDialoguePose||TaskBusy||Time.unscaledTime<nextDialogueBeat||
+      reply.company=="quiet"||reply.delivery=="quiet"||reply.participation=="words"||
+      !string.IsNullOrEmpty(reply.intent)&&reply.intent!="none"||!string.IsNullOrEmpty(reply.bodyRequest)||
+      !string.IsNullOrEmpty(reply.actionId)&&reply.actionId!="none"||
+      !string.IsNullOrEmpty(reply.actionIntent)&&reply.actionIntent!="none")return;
+   string[] pool=reply.gestureBeat switch {
+    "tease"=>new[]{"KayKit_Interact","Idle_Talking_Loop",DialogueNod},
+    "emphasis"=>new[]{"KayKit_Interact",DialogueNod},
+    "explain"=>new[]{"Idle_Talking_Loop","KayKit_Interact"},
+    "celebrate"=>new[]{"KayKit_Jump_Full_Short",DialogueNod},
+    "ponder"=>new[]{"KayKit_Idle_B",DialogueNod},
+    "welcome"=>new[]{"KayKit_Waving",DialogueNod},
+    "acknowledge"=>new[]{DialogueNod},
+    _=>Array.Empty<string>()
+   };
+   foreach(var id in pool){
+    if(!plan.actions.Any(h=>h.id==id&&!h.requested&&h.state=="ready"))continue;
+    reply.actionId=id;reply.actionIntent=null;reply.participation="act";nextDialogueBeat=Time.unscaledTime+9;return;
+   }
   }
 
   string SelectDialogueAction(GesturePlan plan,ConversationReply reply) {

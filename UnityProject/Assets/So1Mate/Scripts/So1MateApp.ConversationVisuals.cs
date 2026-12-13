@@ -11,6 +11,10 @@ namespace Mori {
    new(){id=ProtestEffect,name="满屏小抗议",description="角色自己对当轮玩闹明显不服、吃醋、闹小脾气或憋不住想吐槽时，短暂弹出一簇抗议小窗。"},
    new(){id=ExcitedEffect,name="兴奋弹窗",description="角色和用户一起特别兴奋、准备大声庆祝或接住一个夸张的共同笑点时，短暂弹出一簇兴奋小窗。"}
   };
+  const string CloseEffect="visual.close_up";
+  static readonly ToolHint[] WithCloseUp=ConversationVisuals.Concat(new[]{
+   new ToolHint{id=CloseEffect,name="凑近耳语",description="当下很想私下贴近说的一句，或带点小情绪的亲密互动。仅用本轮原创短回复做字幕，普通聊天、办事、安静时不选。"}
+  }).ToArray();
   static readonly string[] ConversationProtestLines={
    "抗议。","我有意见。","我刚才听见了。","你再说一遍？","这一局我不服。","认真不高兴中。",
    "我的表情已经说明一切。","哼。","容我发个小脾气。","给我一点缓冲时间。","我先抱怨一下。",
@@ -48,9 +52,50 @@ namespace Mori {
    complaintPoseOwner=null;complaintFace=null;
   }
 
-  ToolHint[] OfferConversationVisuals(string prompt,bool still)=>
-   !still&&!SuppressConversationPopups.IsMatch(prompt??"")&&CanShowConversationPopups()
-    ?ConversationVisuals:Array.Empty<ToolHint>();
+  static readonly Regex AvoidCloseUp=new(@"(?:别|不要|不用|不许|不准|禁止|无需|不想|不喜欢).{0,10}(?:靠近|贴脸|凑近|凑过来|特写|挡|遮|放大|靠过来|靠我|贴过来)");
+  bool CloseSpaceFree=>nearScene==null&&!placedHigh&&mind.State is not ("Fall" or "Sleep")&&
+   Time.time>=landingUntil&&(!perched||Time.time>=seatStarted+seatDuration)&&
+   !motions.Busy&&activeDesktopRest==null&&Settings.connection.desktopBubble&&
+   desktopObservation?.fullscreen!=true&&(!desktopEditing||string.IsNullOrWhiteSpace(desktopDraft))&&
+   memory.Value.closeUpAfterUtcTicks<=DateTime.UtcNow.Ticks;
+
+  ToolHint[] OfferConversationVisuals(string prompt,bool still){
+   if(still||SuppressConversationPopups.IsMatch(prompt??"")||!CanShowConversationPopups())return Array.Empty<ToolHint>();
+   return CloseSpaceFree&&!AvoidCloseUp.IsMatch(prompt??"")&&RequestedSpokenAction(prompt)==null
+    ?WithCloseUp:ConversationVisuals;
+  }
+
+  // Only a matching model-selected offer can own the response. No preview text or extra model call.
+  bool TryModelCloseUp(ConversationReply reply,GesturePlan plan,string prompt,string text,string source,bool blocked){
+   if(reply.visualEffect!=CloseEffect)return false;
+   var owner=currentResponse;
+   bool allowed=!blocked&&owner!=null&&owner.delivery!="quiet"&&plan!=null&&!plan.cue.KeepPosition&&
+    SelectConversationVisual(reply,plan,prompt,false)==CloseEffect&&CloseSpaceFree&&!AvoidCloseUp.IsMatch(prompt)&&
+    reply.expressionTone is not ("comfort" or "firm_decline" or "gentle_decline")&&
+    // A settled social tone can also be an affectionate exchange. A repair is a separate event.
+    reply.exchangeMode!="task"&&reply.feelingEvent!="repair"&&
+    reply.bodyRequest is not ("recall_activity" or "perform")&&
+    (string.IsNullOrEmpty(reply.moveId)||reply.moveId=="none")&&(string.IsNullOrEmpty(reply.intent)||reply.intent=="none")&&
+    reply.options?.Any(x=>!string.IsNullOrWhiteSpace(x))!=true&&!reply.isCorrection&&
+    text.Length<=32&&!string.IsNullOrWhiteSpace(text)&&!text.Any(char.IsControl);
+   if(allowed){
+    var face=SelectDialogueExpression(plan,reply);
+    if(!plan.expressions.Any(x=>x.id==face))face=null;
+    if(StartCloseUp(text,owner,true,face)){
+     AttachTurnPlan(owner,BuildTurnPlan(text,reply.performance,expression:face));
+     owner.plan.visualEffectId=CloseEffect;
+     AddChat("assistant",text,source,owner,silent:true);
+     RecordTurnEffect(owner,"visual",CloseEffect,"started","正在靠近。");
+     return true;
+    }
+   }
+   RecordTurnEffect(owner,"visual",CloseEffect,"skipped","近景不适合当下的对话或桌面状态，保留常规回复。");
+   if(liveDialogueCheck)Debug.Log("QA close skipped: blocked="+blocked+" grant="+allowed+" tone="+reply.expressionTone+
+    " feeling="+reply.feelingEvent+" intent="+reply.intent+" move="+reply.moveId+" delivery="+reply.delivery+" owner="+owner?.delivery+
+    " still="+plan?.still+" waiting="+DesktopWaiting+" epoch="+(plan?.epoch==bodyEpoch));
+   reply.visualEffect=null;
+   return false;
+  }
 
   bool CanShowConversationPopups(bool ownMotion=false)=>overlay&&Time.unscaledTime>=nextConversationPopupAt&&
    !ProtestVisible&&!MaidPerformanceActive&&!Settings.focus&&!QuietCompany&&!holdDialoguePose&&
@@ -72,7 +117,7 @@ namespace Mori {
   void PlayConversationVisual(ResponseRecord owner,string id){
    bool ownMotion=owner?.action!=null&&owner.action==lastChatMotion&&
     owner.actionResult is "loading" or "started" or "completed";
-   if(owner==null||owner!=currentResponse||owner.delivery=="quiet"||!CanShowConversationPopups(ownMotion)){
+   if(id is not (ProtestEffect or ExcitedEffect)||owner==null||owner!=currentResponse||owner.delivery=="quiet"||!CanShowConversationPopups(ownMotion)){
     RecordTurnEffect(owner,"visual",id,"skipped","桌面状态已变化，这次收起弹窗表现。");
     return;
    }

@@ -45,7 +45,22 @@ namespace Mori {
      Debug.LogError("Live model turn failed: "+modelStatusLive.phase+" "+modelStatusLive.detail);Application.Quit(1);yield break;
     }
     yield return new WaitForEndOfFrame();
+    // A gesture with a label may publish its line on the following animation frame.
+    float spokenDeadline=Time.realtimeSinceStartup+2.5f;
+    while(conversation.Last().role=="user"&&Time.realtimeSinceStartup<spokenDeadline)yield return null;
     var selected=liveModelReply;
+    if(nearScene?.automatic==true){
+     var scene=nearScene;
+     while(nearScene==scene&&!scene.spoke&&Time.realtimeSinceStartup<end)yield return null;
+     if(!scene.spoke||conversation.Last().text!=scene.line||scene.turn!=currentResponse||
+        conversation.Count(row=>row.role=="assistant"&&row.response==scene.turn)!=1){
+      Debug.LogError("FAIL: automatic close-up delivery");Application.Quit(1);yield break;
+     }
+     yield return new WaitForSecondsRealtime(.56f);
+     yield return new WaitForEndOfFrame();
+     SaveOverlayPreview(Path.Combine(Environment.GetEnvironmentVariable("MORI_TEST_PROFILE"),"spoken.png"),0,0,W,800);
+     Debug.Log("PASS: single generated close-up; face="+scene.face);
+    }
     if(prompt=="@choose-first"&&pendingQuestion!=null){
      Debug.LogError("A model option immediately opened another choice.");Application.Quit(1);yield break;
     }
@@ -57,8 +72,14 @@ namespace Mori {
      company=selected.company,quiet=QuietCompany,history=session.History.Count,input=modelStatusLive.inputTokens,output=modelStatusLive.outputTokens,
      corrections=session.History.LastOrDefault(m=>m.role=="user")?.userCorrections?.Length??0,
      superseded=session.History.Count(m=>m.superseded),memorySuggested=memorySuggestion!=null,
-     bubbleMatches=desktopReply==conversation.Last().text}));
-    if(Environment.GetEnvironmentVariable("SO1MATE_QA_POPUPS")=="1"&&
+     bubbleMatches=(nearScene?.line??desktopReply)==conversation.Last().text}));
+    if(nearScene?.automatic==true){
+     while(nearScene!=null)yield return null;
+     if(currentResponse.effects?.Any(effect=>effect.target==CloseEffect&&effect.state=="completed")!=true||
+        OfferConversationVisuals("聊聊天",false).Any(x=>x.id==CloseEffect)){
+      Debug.LogError("FAIL: close-up receipt or cooldown");Application.Quit(1);yield break;
+     }
+    }else if(Environment.GetEnvironmentVariable("SO1MATE_QA_POPUPS")=="1"&&
        currentResponse?.effects?.Any(effect=>effect.channel=="visual"&&effect.state=="shown")==true){
      yield return new WaitForSecondsRealtime(3.35f);
      bool hips=pet.LooksLikeHandsOnHips();

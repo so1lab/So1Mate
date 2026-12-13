@@ -10,7 +10,7 @@ namespace Mori {
   // No handles, window titles, prompts, or account data leave the host.
   [Serializable] sealed class HandlingEpisode {
    public int order;
-   public string before,interruption,release,landing,recovery,reason,attention,reaction;
+   public string turnId,before,interruption,release,landing,recovery,reason,attention,reaction;
    [NonSerialized] internal string grip,greeting;
    [NonSerialized] internal float at;
    [NonSerialized] internal bool sealedResult,filed;
@@ -22,6 +22,22 @@ namespace Mori {
    public IdeaView itinerary;
    public AutonomousExperience[] autonomous;
    public string lastCommandedWalk;
+  }
+  [Serializable] sealed class TurnTrace {
+   public string id,channel,target,status,reason,posture;
+   public float from,to,destination;
+  }
+  TurnTrace[] TurnReceipts(){
+   var prior=conversation.Where(line=>line.role=="assistant"&&line.personaId==memory.CurrentPersonaId&&line.response?.id!=null)
+    .Select(line=>line.response).Reverse().GroupBy(r=>r.id).Select(group=>group.First()).ToList();
+   var moves=prior.Where(r=>!string.IsNullOrEmpty(r.movement)).Take(4)
+    .Select(r=>new TurnTrace{id=r.id,channel="movement",target=r.movement,status=r.movementResult,reason=r.movementReason,
+     posture=r.requestPosture,from=r.moveFromX,to=r.moveToX,destination=r.moveTargetX});
+   var gestures=prior.Where(r=>!string.IsNullOrEmpty(r.action)).Take(4)
+    .Select(r=>new TurnTrace{id=r.id,channel="gesture",target=memory.Action(r.action)?.label??r.action,status=r.actionResult,
+     reason=r.bodyReason,posture=r.completionPosture??r.requestPosture});
+   var result=moves.Concat(gestures).OrderByDescending(trace=>prior.FindIndex(r=>r.id==trace.id)).ToArray();
+   return result.Length==0?null:result;
   }
   sealed class EpisodeBuffer {
    internal int count;
@@ -86,7 +102,7 @@ namespace Mori {
    }
    if(list.Count>=8)list.RemoveAt(0);
    if(living?.entry!=null&&Current(living.source))living.entry.interruptedBy=buffer.count+1;
-   list.Add(new HandlingEpisode{order=++buffer.count,grip=grip,at=Time.realtimeSinceStartup,
+   list.Add(new HandlingEpisode{turnId=dialogueWalk?.response?.id,order=++buffer.count,grip=grip,at=Time.realtimeSinceStartup,
     greeting=living?.choice.motive=="greet"?living.choice.goalId:null,
     before=living?.choice.motive=="greet"&&living.entry!=null?living.entry.action:PhysicalNow(),interruption="被用户提起，离开原处",recovery="尚未恢复",
     attention=pressPeer!=null&&pressPeer==stablePeer?"看向同伴":null});

@@ -21,7 +21,7 @@ namespace Mori {
  }
 
  public sealed partial class So1MateApp {
-  PresentationPolicy PresentationNow=>new PresentationPolicy(CanPerform,!placedHigh,mind.Quiet||DesktopObservationQuiet,controlsVisible,
+  PresentationPolicy PresentationNow=>new PresentationPolicy(CanPerform,!placedHigh,mind.Quiet||DesktopObservationQuiet,controlsVisible||room!=null||encore!=null,
    dragging||planOpen||mind.State=="Fall",motions.ManualBusy,motions.Busy,expressionPlayback.Manual,
    desktopEditing,WatchReportOffered,DesktopWaiting,DesktopChatVisible&&!desktopExpanded&&
    UnityEngine.Time.unscaledTime>=desktopReplyUntil&&UnityEngine.Time.time>=speechUntil);

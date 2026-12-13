@@ -133,8 +133,15 @@ namespace Mori {
    return string.IsNullOrWhiteSpace(line)?"好呀。":line;
   }
 
-  static int RequestedActionSentence(string prompt)=>prompt.Contains("第二句")?2:prompt.Contains("最后一句")?-1:0;
+  static int RequestedActionSentence(string prompt){
+   var m=System.Text.RegularExpressions.Regex.Match(prompt??"",@"最后一句|第\s*([一二两三四五六七八九1-9])\s*句");
+   if(!m.Success)return 0;
+   if(!m.Groups[1].Success)return -1;
+   char n=m.Groups[1].Value[0];
+   return n=='两'?2:n>='1'&&n<='9'?n-'0':"一二三四五六七八九".IndexOf(n)+1;
+  }
   static int SentenceActionStart(string text,int sentence){
+   if(sentence==1)return 0;
    int start=-1,number=1;
    for(int i=0;i+1<text.Length;i++){
     if("。！？!?\n".IndexOf(text[i])<0)continue;

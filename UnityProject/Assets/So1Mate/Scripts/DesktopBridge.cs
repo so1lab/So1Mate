@@ -89,6 +89,7 @@ namespace Mori {
   }
   public void FocusWindow(IntPtr window) {if(window!=IntPtr.Zero){if(IsIconic(window))ShowWindow(window,9);SetForegroundWindow(window);}}
   public bool LeftButtonDown(){return !isolatedDesktopInput&&(Available?(GetAsyncKeyState(1)&0x8000)!=0:Input.GetMouseButton(0));}
+  internal bool EscapeDown()=>!isolatedDesktopInput&&Available&&(GetAsyncKeyState(27)&0x8000)!=0;
   public bool EmergencyReturn() {return !isolatedDesktopInput&&Available&&(GetAsyncKeyState(0x11)&0x8000)!=0&&(GetAsyncKeyState(0x12)&0x8000)!=0&&(GetAsyncKeyState(0x4D)&0x8000)!=0;}
   public void SetOverlay(bool value) {
    if(!Available||!LocatePlayerWindow())return;

@@ -38,13 +38,16 @@ namespace Mori {
   bool AllowTalkTopics=>TopicsEnabled&&Settings.saveLocalConversation;
   void LearnConversationInterest(ConversationTurn turn,ConversationReply reply){
    if(!AllowTalkTopics||turn.Test||turn.AfterChoice||turn.Prompt.StartsWith(AttachmentMarker,StringComparison.Ordinal)||
-     string.IsNullOrEmpty(reply.interestWord)||reply.interestWord.Length>6||!SupportedQuote(turn.Prompt,reply.interestQuote,4)||
-     !reply.interestQuote.Contains(reply.interestWord))return;
+     !SupportedQuote(turn.Prompt,reply.interestQuote,3))return;
    var c=JsonUtility.FromJson<ChatContext>(turn.Context);
    if(c==null||!c.learnTopics||c.personaTrial||c.selfPersonaId!=memory.CurrentPersonaId)return;
-   var key="talk."+reply.interestWord;
-   if(reply.interestStatus=="drop")DiaryCommand("dismiss",id:key);
-   else if(reply.interestStatus=="mention"&&!reply.isCorrection)RememberEvent("interest",key,"聊天话题");
+   bool Supported(string word)=>!string.IsNullOrEmpty(word)&&word.Length<=6&&word.All(char.IsLetterOrDigit)&&reply.interestQuote.Contains(word);
+   var retired=(reply.interestDrops??(reply.interestStatus=="drop"?new[]{reply.interestWord}:Array.Empty<string>()))
+    .Where(Supported).Distinct().Take(6).ToArray();
+   var admitted=(reply.interestAdds??(reply.interestStatus=="mention"&&!reply.isCorrection?new[]{reply.interestWord}:Array.Empty<string>()))
+    .Where(Supported).Distinct().Except(retired).Take(6);
+   foreach(var word in retired)DiaryCommand("dismiss",id:"talk."+word);
+   foreach(var word in admitted)RememberEvent("interest","talk."+word,"聊天话题");
   }
   void DiaryPeer(string peerId){
    if(!DiaryOn||qaPeerTargets!=null||!Settings.windows)return;

@@ -84,11 +84,19 @@ namespace Mori {
    if(!Check(desktopDraft=="桌边还有一条中文草稿"&&!desktopEditing,"loss of focus keeps the unsent draft"))yield break;
    if(!Check(managementProcess==null,"foot input does not start the manager window"))yield break;
    controlsVisible=true;ActivateRingButton(1);
-   limit=Time.realtimeSinceStartup+15;
+   limit=Time.realtimeSinceStartup+26;
    string nativeProof=Path.Combine(proof,"native-submit.txt");
    while((desktopEditing||!File.Exists(nativeProof))&&Time.realtimeSinceStartup<limit)yield return null;
    if(!Check(File.Exists(nativeProof)&&File.ReadAllText(nativeProof).StartsWith("PASS:",StringComparison.Ordinal),"native editor completed keyboard and composition checks"))yield break;
-   if(!Check(conversation.Count(c=>c.role=="user")==2&&memory.Value.memories.Exists(m=>m.content=="桌面验收"),"two Chinese turns share the existing conversation and local memory"))yield break;
+   bool voiceCheck=File.Exists(Path.Combine(proof,"voice.wav"));
+   if(!Check(conversation.Count(c=>c.role=="user")== (voiceCheck?3:2)&&memory.Value.memories.Exists(m=>m.content=="桌面验收"),"Chinese turns share the existing conversation and local memory"))yield break;
+   if(voiceCheck){
+    string spoken=File.ReadAllText(Path.Combine(proof,"voice-preview.txt"))+(File.Exists(Path.Combine(proof,"voice-auto.txt"))?"":"？");
+    if(!Check(conversation.Last(c=>c.role=="user").text==spoken,"only confirmed voice draft sent"))yield break;
+    for(float end=Time.realtimeSinceStartup+5;conversation.Last().role=="user"&&Time.realtimeSinceStartup<end;)yield return null;
+    if(!Check(conversation.Last().role!="user"&&!string.IsNullOrWhiteSpace(conversation.Last().text),"voice received text reply"))yield break;
+    File.WriteAllText(Path.Combine(proof,"voice-reply.txt"),conversation.Last().text);
+   }
    if(!Check(conversation[0].text=="桌面长消息"+new string('鱼',6500)+"桌面消息结尾","native chat preserves the full message beyond the old input and pipe limits"))yield break;
    var replyHud=GetChatHud();
    if(!Check(replyHud.panel.width>0&&!replyHud.panel.Overlaps(replyHud.input),"reply sits beside the pet without covering input"))yield break;

@@ -304,7 +304,16 @@ namespace Mori {
    Directory.CreateDirectory(Path.GetDirectoryName(path));
    mind.Autonomous=false;
    controlsVisible=true;
-   var button=RingButton(RingProtestIndex).center;
+   if(!CheckRingClick(RingFunIndex)||!funMenu||!CheckRingClick(FunProtest)||!ProtestVisible){
+    Debug.LogError("FAIL: fun menu protest shortcut");Application.Quit(1);yield break;
+   }
+   controlsVisible=true;
+   if(!CheckRingClick(RingFunIndex)||RingLabel(FunProtest)!="收起弹窗"||!CheckRingClick(FunProtest)||ProtestVisible){
+    Debug.LogError("FAIL: fun menu hide protest");Application.Quit(1);yield break;
+   }
+   controlsVisible=true;
+   if(!CheckRingClick(RingFunIndex)||!funMenu){Application.Quit(1);yield break;}
+   var button=RingButton(FunProtest).center;
    if(!PressRing(button)){Debug.LogError("FAIL: protest button was not clickable");Application.Quit(1);yield break;}
    ReleaseRing(button);
    int expected=W>=1100?ProtestLines.Length:Mathf.Min(24,Mathf.FloorToInt(W/40));

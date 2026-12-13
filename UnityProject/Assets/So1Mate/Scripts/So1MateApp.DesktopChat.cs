@@ -54,6 +54,10 @@ namespace Mori {
   float entryUntil,entryOpacity;
   bool EntryVisible=>Time.unscaledTime<entryUntil||desktopExpanded||!string.IsNullOrEmpty(desktopDraft);
   Rect DesktopInputRect(bool editing){
+   if(editing&&encore!=null&&nearScene!=null){
+    float w=Mathf.Min(W-20,330*ChatUnit),h=Mathf.Min(390,desktopEditorHeight*ChatUnit);
+    return new Rect((W-w)/2,792-h,w,h);
+   }
    var anchor=feet;
    if(editing&&dialogueWalk!=null)anchor.x=dialogueWalk.from;
    if(perched)anchor.y+=pet.SeatedFootOffset*pet.Root.localScale.y*95f;
@@ -61,15 +65,18 @@ namespace Mori {
    return DesktopChatLayout.Input(anchor,W,800,ChatUnit,editing,desktopEditorHeight,bodyHeight*.44f,bodyHeight);
   }
 
-  void OpenDesktopEditor() {
+  bool editorDictationRequested;
+  void OpenDesktopEditor(bool startDictation=false) {
+   if(encore?.monday==true&&!MondayInputOpen)return;
    if(!DesktopChatAvailable||FocusEdgeHidesChat||dragging||planOpen||mind.State=="Fall")return;
    if(desktopEditing)return;
    if(!File.Exists(ManagerPath)){Say("找不到桌面输入组件。请保留新版目录里的 So1MateManager.exe。",6);return;}
-   controlsVisible=false;motionMenu=false;desktopDown=DesktopChatButton.None;
+   controlsVisible=false;ringPage=RingPage.Main;desktopDown=DesktopChatButton.None;
    desktopEngagedUntil=Time.unscaledTime+32;
    if(!desktopReplyAutoDismiss&&!string.IsNullOrEmpty(desktopReply))desktopReplyUntil=Time.unscaledTime+7;
    desktopReturnWindow=desktop.LastExternal.Handle;
-   editorQuestionId=pendingQuestion?.id;desktopEditorSession=Guid.NewGuid().ToString("N");desktopEditing=true;
+   editorDictationRequested=startDictation&&MondayInputOpen;
+   editorQuestionId=MondayInputOpen?null:pendingQuestion?.id;desktopEditorSession=Guid.NewGuid().ToString("N");desktopEditing=true;
    desktopEditorDeadline=Time.unscaledTime+4;
    try {
     management??=new ManagementPipe();
@@ -78,6 +85,13 @@ namespace Mori {
     var proof=Environment.GetEnvironmentVariable("MORI_DESKTOP_CHAT_PROOF");
     if(!string.IsNullOrEmpty(proof)&&Array.IndexOf(Environment.GetCommandLineArgs(),"--qa-desktop-chat")>=0)
      args+=" \""+Path.GetFullPath(proof)+"\"";
+    if(desktop.IsolatedContact&&editorDictationRequested){
+     if(!string.IsNullOrEmpty(proof))proof=Path.Combine(proof,encore.part==EncorePart.Work?"opening":"followup");
+     // Isolated verification can only process a supplied wave. Never start a live capture.
+     if(!desktop.VisibleOnUserDesktop()||Array.IndexOf(Environment.GetCommandLineArgs(),"--qa-monday")<0||
+        string.IsNullOrEmpty(proof)||!File.Exists(Path.Combine(proof,"voice.wav")))throw new InvalidOperationException();
+     args+=" \""+Path.GetFullPath(proof)+"\"";
+    }
     desktopInputProcess=Process.Start(new ProcessStartInfo(ManagerPath,args){UseShellExecute=false});
     if(desktopInputProcess==null)throw new InvalidOperationException("Input process did not start");
     desktop.InputProcess=desktopInputProcess.Id;
@@ -98,6 +112,8 @@ namespace Mori {
   DesktopInputState DesktopEditorRequest(ControlRequest request) {
    if(desktopEditorSession==null||request.id!=desktopEditorSession)return new DesktopInputState();
    string action=request.action;
+   bool dictate=editorDictationRequested&&action=="desktop_editor_open"&&MondayInputOpen;
+   editorDictationRequested=false;
    if(request.editorHeightDip>0)desktopEditorHeight=Mathf.Clamp(request.editorHeightDip,88,420);
    if(action!="desktop_editor_open")desktopDraft=request.text??"";
    if(action=="desktop_editor_close") {
@@ -114,15 +130,15 @@ namespace Mori {
      desktopEngagedUntil=Time.unscaledTime+45;
      desktopExpanded=false;
      if(editorQuestionId!=null&&!DialogueInterruption.IsStop(submittedDraft)){var id=editorQuestionId;editorQuestionId=null;AnswerQuestion(id,"write",submittedDraft);}
-     else BeginChat(submittedDraft);
+     else BeginChat(submittedDraft,sceneLine:encore?.monday==true);
      editorQuestionId=pendingQuestion?.id;submitted=true;
     } catch(InvalidOperationException error) {desktopDraft=submittedDraft;SetDesktopReply(error.Message,"本机",6);}
    }
-   if(!desktopEditing||!DesktopChatVisible)return new DesktopInputState();
+   if(!desktopEditing||!DesktopChatVisible)return new DesktopInputState{submitted=submitted};
    desktopEditorDeadline=Time.unscaledTime+4;
    var rect=DesktopInputRect(true);
    var point=desktop.ToScreen(Mathf.RoundToInt(rect.x*Scale),Mathf.RoundToInt(rect.y*Scale));
-   return new DesktopInputState {open=true,personaName=memory.CurrentPersona.name,waiting=modelStatusLive.pending,draft=desktopDraft,submitted=submitted,
+   return new DesktopInputState {open=true,startDictation=dictate,personaName=memory.CurrentPersona.name,waiting=modelStatusLive.pending,draft=desktopDraft,submitted=submitted,
     x=(int)point.x,y=(int)point.y,width=Mathf.RoundToInt(rect.width*Scale),height=Mathf.RoundToInt(rect.height*Scale),dpi=desktopDpi,
     returnWindow=desktopReturnWindow.ToInt64()};
   }

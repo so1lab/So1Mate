@@ -41,7 +41,7 @@ namespace Mori {
      var named=plan.moves.Find(m=>m.id==id);
      if(named==null&&id is (MoveLeft or MoveRight or MoveAway or MoveCloser)&&TryWalkTarget(id,Mouse.x,null,false,out float x))
       named=new DialogueWalkOption{id=id,target=x};
-     bool walking=!plan.still&&!StayPut.IsMatch(prompt)&&named!=null&&StartDialogueWalk(named,owner);
+     bool walking=!plan.still&&!plan.cue.KeepPosition&&!StayPut.IsMatch(prompt)&&named!=null&&StartDialogueWalk(named,owner);
      if(!walking)SetDialogueWalkReceipt(owner,string.IsNullOrWhiteSpace(id)?"move":id,"skipped",feet.x,feet.x);
      PublishBodyResult(walking?"好，我这就动身。":"我现在没法从这个位置走过去。","本机 · 对话移动");return true;
     case "perform":
@@ -53,7 +53,7 @@ namespace Mori {
      if(hint==null)hint=ResolveCatalogMotion(plan,required??reply.actionIntent,null,true);
      if(hint==null&&reply.actionId!=null){
       var requested=plan.unavailableActions.Find(h=>h.id==reply.actionId&&h.variant?.posture==CatalogPosture);
-      if(requested!=null&&(string.IsNullOrEmpty(required)||requested.variant.intent==required||requested.role==required)&&!plan.still&&CatalogState(requested.variant,true,memory.Avatar(Settings.avatarId))=="ready"){
+      if(requested!=null&&requested.state!="excluded_by_user"&&(string.IsNullOrEmpty(required)||requested.variant.intent==required||requested.role==required)&&!plan.still&&CatalogState(requested.variant,true,memory.Avatar(Settings.avatarId))=="ready"){
        requested.requested=true;plan.actions.Add(requested);hint=requested;
       }
      }

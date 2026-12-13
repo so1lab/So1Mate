@@ -66,7 +66,7 @@ namespace Mori {
   public void AppendShare(string text) {
    if(active!=null||string.IsNullOrWhiteSpace(text))return;
    history.Add(new ConversationMessage{role="assistant",content=text});
-   if(history.Count>24)history.RemoveRange(0,history.Count-24);
+   if(history.Count>64)history.RemoveRange(0,history.Count-64);
   }
 
   public void UseDisplayedReply(string text) {

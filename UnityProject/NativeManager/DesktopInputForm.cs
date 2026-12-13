@@ -33,14 +33,14 @@ internal sealed partial class DesktopInputForm : Form {
 
  DesktopInputForm(string pipe,string session,DesktopInputState initial,string proof) {
   this.pipe=pipe;this.session=session;
-  Text="桌宠 · 桌面输入";AccessibleName="桌宠桌面对话";AutoScaleMode=AutoScaleMode.None;
+  Text="大肥鱼 · 桌面输入";AccessibleName="大肥鱼桌面对话";AutoScaleMode=AutoScaleMode.None;
   StartPosition=FormStartPosition.Manual;FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;
   TopMost=true;BackColor=Paper;DoubleBuffered=true;
   editor.BorderStyle=BorderStyle.None;editor.BackColor=Paper;editor.ForeColor=Ink;
   editor.Multiline=true;editor.AcceptsReturn=true;editor.WordWrap=true;editor.MaxLength=int.MaxValue;
-  editor.ImeMode=ImeMode.NoControl;editor.AccessibleName="跟桌宠说话";editor.Text=initial.draft??"";
-  editor.Submit=()=>Submit();editor.Dismiss=()=>RequestClose(true);
-  editor.TextChanged+=(s,e)=>UpdateControls();
+  editor.ImeMode=ImeMode.NoControl;editor.AccessibleName="跟大肥鱼说话";editor.Text=initial.draft??"";
+  editor.Submit=()=>{if(voiceActive)StopVoice();else Submit();};editor.Dismiss=()=>{if(voiceActive)CancelVoice();else if(voiceCountdown)CancelCountdown();else RequestClose(true);};
+  editor.TextChanged+=(s,e)=>{if(voiceCountdown)CancelCountdown();UpdateControls();};
   editor.GotFocus+=(s,e)=>UpdateControls();
   send.Text="发送";send.AccessibleName="发送";send.UseVisualStyleBackColor=false;
   send.FlatStyle=FlatStyle.Flat;send.FlatAppearance.BorderSize=0;send.Cursor=Cursors.Hand;send.TabStop=true;
@@ -52,16 +52,29 @@ internal sealed partial class DesktopInputForm : Form {
   hint.Text="想说点什么？";hint.AutoSize=false;hint.ForeColor=Muted;hint.BackColor=Paper;
   hint.Click+=(s,e)=>editor.Focus();
   Controls.Add(editor);Controls.Add(hint);Controls.Add(keys);Controls.Add(send);Controls.Add(close);
+  SetupVoice();
   ApplyState(initial);ActiveControl=editor;editor.Select(editor.TextLength,0);
-  Shown+=async (s,e)=>{Activate();editor.Focus();sync.Start();if(proof!=null)await VerifyInput(proof);};
+  Shown+=async (s,e)=>{
+   Activate();editor.Focus();sync.Start();StartVoiceSignals();
+   if(proof!=null){
+    if(initial.startDictation)await VerifySceneVoice(proof);else await VerifyInput(proof);
+    return;
+   }
+   if(!initial.startDictation)return;
+   if(!voiceSettings.enabled){ShowVoiceNotice("听写已关闭，可直接打字");return;}
+   if(ContainsFocus)ToggleVoice();else ShowVoiceNotice("按 F8 开始听写");
+  };
   Activated+=(s,e)=>hasActivated=true;
   Deactivate+=async (s,e)=>{
+   voiceF8=false;
+   if(voiceCountdown)CancelCountdown();
    if(!hasActivated||closing||proof!=null)return;
+   if(voiceActive)CancelVoice();
    await Task.Delay(85);
    if(!IsDisposed&&!ContainsFocus&&!closing)RequestClose(false);
   };
   sync.Tick+=async (s,e)=>await Pulse();
-  FormClosed+=(s,e)=>sync.Dispose();
+  FormClosed+=(s,e)=>{sync.Dispose();DisposeVoice();};
  }
 
  protected override CreateParams CreateParams {
@@ -79,6 +92,7 @@ internal sealed partial class DesktopInputForm : Form {
    ReplaceFont(editor,new Font("Microsoft YaHei UI",D(15),FontStyle.Regular,GraphicsUnit.Pixel));
    ReplaceFont(hint,new Font("Microsoft YaHei UI",D(15),FontStyle.Regular,GraphicsUnit.Pixel));
    ReplaceFont(send,new Font("Microsoft YaHei UI",D(12),FontStyle.Bold,GraphicsUnit.Pixel));
+   ReplaceFont(voiceButton,new Font("Microsoft YaHei UI",D(12),FontStyle.Bold,GraphicsUnit.Pixel));
    ReplaceFont(keys,new Font("Microsoft YaHei UI",D(11),FontStyle.Regular,GraphicsUnit.Pixel));
    ReplaceFont(close,new Font("Segoe UI",D(15),FontStyle.Regular,GraphicsUnit.Pixel));
    }
@@ -86,7 +100,8 @@ internal sealed partial class DesktopInputForm : Form {
    editor.SetBounds(D(15),D(12),Width-D(52),Math.Max(D(27),Height-D(58)));
    hint.SetBounds(editor.Left+D(2),editor.Top,editor.Width-D(4),D(23));
    send.SetBounds(Width-D(69),Height-D(37),D(56),D(26));
-   keys.SetBounds(D(15),Height-D(38),Width-D(100),D(27));
+   voiceButton.SetBounds(D(12),Height-D(37),D(72),D(26));
+   keys.SetBounds(D(91),Height-D(38),Math.Max(1,Width-D(164)),D(27));
    var previous=Region;
    using(var path=RoundedPath(new Rectangle(0,0,Width,Height),D(Radius)))Region=new Region(path);
    if(previous!=null)previous.Dispose();
@@ -105,8 +120,9 @@ internal sealed partial class DesktopInputForm : Form {
 
  void UpdateControls() {
   if(state==null)return;
+  UpdateVoiceControls();
   hint.Visible=editor.TextLength==0&&!editor.Composing;
-  send.Enabled=!exchanging&&!submitting&&!closing&&(!state.waiting||DialogueInterruption.IsStop(editor.Text))&&!string.IsNullOrWhiteSpace(editor.Text);
+  send.Enabled=!voiceActive&&!exchanging&&!submitting&&!closing&&(!state.waiting||DialogueInterruption.IsStop(editor.Text))&&!string.IsNullOrWhiteSpace(editor.Text);
   send.Text=state.waiting&&!DialogueInterruption.IsStop(editor.Text)?"等待":"发送";
   send.BackColor=send.Enabled?Mint:Color.FromArgb(229,226,211);
   send.ForeColor=Ink;
@@ -133,7 +149,7 @@ internal sealed partial class DesktopInputForm : Form {
  async Task Pulse() {
   if(closing){await CloseAfterSync();return;}
   if(exchanging)return;
-  var update=await Exchange("desktop_editor_draft",editor.Text,false);
+  var update=await Exchange("desktop_editor_draft",voiceActive?voiceOriginal:editor.Text,false);
   if(IsDisposed)return;
   if(update==null){if(++failedPolls>=5)Close();return;}
   failedPolls=0;
@@ -142,7 +158,8 @@ internal sealed partial class DesktopInputForm : Form {
  }
 
  async void Submit() {
-  if(closing||submitting||state==null||state.waiting&&!DialogueInterruption.IsStop(editor.Text)||string.IsNullOrWhiteSpace(editor.Text))return;
+  if(voiceActive||closing||submitting||state==null||state.waiting&&!DialogueInterruption.IsStop(editor.Text)||string.IsNullOrWhiteSpace(editor.Text))return;
+  if(voiceCountdown)CancelCountdown();
   submitting=true;
   try {
    string draft=editor.Text;
@@ -150,7 +167,7 @@ internal sealed partial class DesktopInputForm : Form {
    if(closing||IsDisposed)return;
    var update=await Exchange("desktop_editor_send",draft,false);
    if(IsDisposed||update==null)return;
-   if(update.submitted&&string.Equals(editor.Text,draft,StringComparison.Ordinal))editor.Clear();
+   if(update.submitted&&string.Equals(editor.Text,draft,StringComparison.Ordinal)){voiceNotice=null;editor.Clear();}
    if(!update.open){Close();return;}
    ApplyState(update);
   } finally {submitting=false;if(!IsDisposed)UpdateControls();}
@@ -158,6 +175,7 @@ internal sealed partial class DesktopInputForm : Form {
 
  async void RequestClose(bool restore) {
   if(closing||IsDisposed)return;
+  if(voiceActive)CancelVoice();
   closing=true;restoreOnClose=restore;
   await CloseAfterSync();
  }

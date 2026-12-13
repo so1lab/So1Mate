@@ -86,6 +86,14 @@ namespace Mori {
    }
   }
 
+  internal void CloseSpeech(float open){
+   var expression=avatar.Runtime.Expression;
+   foreach(var entry in entries){
+    if(entry.Key.Preset==ExpressionPreset.aa)expression.SetWeight(entry.Key,open);
+    if(entry.Key.Preset==ExpressionPreset.oh)expression.SetWeight(entry.Key,open*.18f);
+   }
+  }
+
   bool Active(ExpressionPlayback playback,out Entry entry) {
    var id=playback.ActiveId;
    entry=null;

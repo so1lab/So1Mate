@@ -18,6 +18,7 @@ namespace Mori {
    public List<ActionProfile> actions=new List<ActionProfile>();
    public bool dailyActionDefaultsChecked,catalogActionDefaultsChecked;
    public bool bundledViviAdded;
+   public long closeUpAfterUtcTicks;
    public List<FaceSkill> expressionSkills=new List<FaceSkill>();
    public List<MemoryItem> memories=new List<MemoryItem>();
    public List<MemoryItem> history=new List<MemoryItem>();
