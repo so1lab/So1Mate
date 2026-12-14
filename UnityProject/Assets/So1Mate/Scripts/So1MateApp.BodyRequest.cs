@@ -9,7 +9,7 @@ namespace Mori {
    return plan.actions.Where(h=>h.variant?.intent!=null&&CatalogState(h.variant,false,avatar)=="ready")
     .OrderBy(h=>h.id==lastChatMotion).ThenBy(h=>h.id=="gesture.nod").FirstOrDefault();
   }
-  bool HandleBodyRequest(ConversationReply reply,GesturePlan plan,string prompt,string source){
+  bool HandleBodyRequest(ConversationReply reply,GesturePlan plan,string prompt,string source,string spoken=""){
    if(plan==null||plan.avatarRevision!=gestureAvatarRevision)return false;
    var owner=currentResponse;
    owner.requestPosture=CatalogPosture;
@@ -58,12 +58,24 @@ namespace Mori {
       }
      }
      if(hint==null&&contract?.substitution=="any_ready"&&!plan.still)hint=AvailablePerformance(plan);
-     if(hint!=null){AttachTurnPlan(owner,BuildTurnPlan("（"+hint.label+"）",action:hint.id));owner.plan.actionIntent=hint.variant.intent;}
-     if(hint==null||plan.still||!ApplyChatGesture(plan,SelectDialogueExpression(plan,reply),hint.id)){
-      SetGestureReceipt(owner,"skipped","no_ready_variant");
-      PublishBodyResult("现在这个姿态下，我没能开始这段表演。","本机 · 动作回执");return true;
+     // Keep the spoken line separate from playback evidence. Never promise a completed action.
+     string line=GestureLine(spoken);
+     if(hint!=null){AttachTurnPlan(owner,BuildTurnPlan(line,action:hint.id));owner.plan.actionIntent=hint.variant.intent;}
+     if(hint==null||plan.still||!ApplyChatGesture(plan,RequestedMotionFace(plan,reply,hint.variant.intent),hint.id)){
+      var candidates=plan.unavailableActions.Where(h=>h.variant?.intent==required||h.id==reply.actionId).ToArray();
+      string reason=plan.still?"asked_to_keep_still":hint!=null?"start_failed":
+       candidates.FirstOrDefault(h=>h.variant?.posture==CatalogPosture)?.state??(candidates.Length>0?"posture_or_busy":"no_ready_variant");
+      owner.action=hint?.id??required??reply.actionId;
+      SetGestureReceipt(owner,"skipped",reason);
+      PublishBodyResult(reason switch{
+       "asked_to_keep_still"=>"我先保持不动。",
+       "manual_only" or "by_request"=>"这个动作现在没开放给我在聊天里用。",
+       "missing"=>"这段动作的资源没有加载好。",
+       "posture_or_busy"=>"我现在腾不开身做这个动作。",
+       "no_ready_variant"=>"我还没有能做这个动作的版本。",
+       _=>"这次没能开始这个动作。"},"本机 · 动作回执");return true;
      }
-     StartCoroutine(ReportBodyStart(owner,hint.label));return true;
+     StartCoroutine(ReportBodyStart(owner,line,source));return true;
     default:return false;
    }
   }
@@ -73,11 +85,20 @@ namespace Mori {
    ShowChatLine(text,source);
   }
 
-  IEnumerator ReportBodyStart(ResponseRecord owner,string label){
+  static string GestureLine(string spoken){
+   var safe=WithoutSelfAction(spoken,out _);
+   var clauses=System.Text.RegularExpressions.Regex.Matches(safe,@"[^，。！？；,!?]+[，。！？；,!?]*");
+   string line=string.Concat(clauses.Cast<System.Text.RegularExpressions.Match>()
+    .Where(m=>!System.Text.RegularExpressions.Regex.IsMatch(m.Value,@"[（(]|已经|做完|演完|完成了|刚刚|刚才|[挥招]手|鞠躬|点头|摇头|摊手|鼓掌")).Select(m=>m.Value)).Trim();
+   if(line.Length==0)return "好呀。";
+   return line.EndsWith("，")||line.EndsWith(",")?line.TrimEnd('，',',')+"。":line;
+  }
+  IEnumerator ReportBodyStart(ResponseRecord owner,string line,string source){
    float deadline=Time.unscaledTime+4;
    while(owner==currentResponse&&owner.actionResult=="loading"&&Time.unscaledTime<deadline)yield return null;
    if(owner!=currentResponse)yield break;
-   PublishBodyResult(owner.actionResult is "started" or "completed"?"（"+label+"）":"这次动作没能播出来。","本机 · 动作回执");
+   if(owner.actionResult is "started" or "completed")PublishBodyResult(line,source);
+   else PublishBodyResult(owner.actionResult=="interrupted"?"刚才被打断了。":"这次动作没能播出来。","本机 · 动作回执");
   }
  }
 }

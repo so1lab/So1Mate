@@ -13,11 +13,13 @@ namespace Mori {
   public ModelConnection(Func<string> directory,Func<string> persona){this.directory=directory;this.persona=persona;}
   public IEnumerator Ask(ModelProfile profile,ConversationTurn turn,Action<ConversationResult> finished){
    var timer=System.Diagnostics.Stopwatch.StartNew();
-   var job=new ModelJob{profile=profile,prompt=turn.Prompt,context=turn.Context,history=turn.History,test=turn.Test,afterChoice=turn.AfterChoice,
+   bool vision=turn.screens!=null;
+   var job=new ModelJob{vision=vision,screens=turn.screens,performanceV2=turn.performanceV2,profile=profile,prompt=turn.Prompt,context=turn.Context,history=turn.History,test=turn.Test,afterChoice=turn.AfterChoice,
     attachment=turn.Prompt.StartsWith("【用户提供的附件资料】",StringComparison.Ordinal),directory=directory(),persona=persona()};
    string payload=JsonUtility.ToJson(job);
+   job.screens=null;turn.screens=null;
    string core=WorkerCall.CorePath;
-   var task=System.Threading.Tasks.Task.Run(()=>WorkerCall.Run(core,"--model",payload,turn.Test?35000:50000,turn.Cancellation));
+   var task=System.Threading.Tasks.Task.Run(()=>WorkerCall.Run(core,vision?"--vision":"--model",payload,turn.Test?35000:50000,turn.Cancellation));
    while(!task.IsCompleted)yield return null;
    var result=new ConversationResult{Milliseconds=(int)timer.ElapsedMilliseconds};
    if(task.IsFaulted){_=task.Exception;result.Error="模型执行组件未能完成请求，请检查本地服务或重试。";}
@@ -27,7 +29,9 @@ namespace Mori {
      var wire=JsonUtility.FromJson<ModelWireResult>(task.Result);
      if(wire==null||wire.version!=1)result.Error="模型执行组件返回了不兼容的结果。";
      else if(!string.IsNullOrEmpty(wire.error))result.Error=wire.error;
+     else if(vision&&(wire.status==400||wire.status==422||wire.status==413))result.Error="服务未接受全屏图片（HTTP "+wire.status+"）。请检查模型是否支持图片以及图片大小。";
      else if(wire.status!=200)result.Error=Explain(wire.status,null);
+     else if(vision&&!wire.visionRead)result.Error="当前核心未确认处理图片，请更新核心。";
      else {result.Reply=wire.reply;result.Input=wire.input;result.Output=wire.output;result.History=wire.history;}
     }catch(ArgumentException){result.Error="模型执行组件返回了无效结果。";}
    }

@@ -85,6 +85,15 @@ namespace Mori {
    string theme=string.IsNullOrEmpty(facts.theme)?facts.kind:facts.theme;
    bool cozy=theme is "nap" or "sit" or "taste" or "nature" or "window";
    bool considering=tone=="unsure"||theme=="observe";
+   plan.style=quiet?"subdued":playful?"playful":null;
+   string cue=quiet?"relief":considering?"hesitate":tone=="relieved"?"relief":
+    theme=="nap"&&!playful?"sleepy":playful?(theme=="jokes"?"laugh":theme=="friends"?"shy":"tease"):
+    theme=="making"||theme=="work"&&tone=="wonder"?"idea":
+    tone=="wonder"?"expect":curious?"listen":tone=="delighted"||bright?(theme=="friends"?"grateful":"celebrate"):
+    cozy?"relief":"explain";
+   face=PickFace(plan,cue,RoleVocabulary.Tone(cue),avoid:lastSharedFace);
+   motion=quiet||cue is "sleepy" or "relief"?null:PickMove(plan,cue,face:face,avoid:lastSharedMotion);
+   if(quiet||face!=null||motion!=null)return;
    string[] moves;
    string[] faces;
    if(quiet){

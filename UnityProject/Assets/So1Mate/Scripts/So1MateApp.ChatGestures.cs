@@ -15,7 +15,7 @@ namespace Mori {
 
   [Serializable] sealed class GestureHint {
    public string id,label,name,description,mode,state,role;
-   public string[] tones;
+   public string[] tones,cues;
    public bool requested,named;
    public MotionCapabilityView variant;
   }
@@ -57,12 +57,13 @@ namespace Mori {
   ResponseRecord explicitGestureOwner;
   bool CanNod=>!holdDialoguePose&&CanStyleFace&&(!QuietCompany||explicitGestureOwner!=null&&explicitGestureOwner==currentResponse)&&!dragging&&!avatarLoading&&!TaskBusy&&!placedHigh&&!motions.ManualBusy&&!motions.Walking&&
    (perched||CanStyleBody)&&string.IsNullOrEmpty(activeDesktopRest)&&mind.State!="Fall"&&Time.time>=landingUntil;
-  bool StartDialogueNod(ResponseRecord owner=null){
+  bool dialogueBow;
+  bool StartDialogueNod(ResponseRecord owner=null,bool bow=false){
    if(!CanNod)return false;
    EndSeatedGesture("interrupted");
    if(dialogueNodOwner!=null)SetGestureReceipt(dialogueNodOwner,"interrupted");
    dialogueNodOwner=owner;
-   dialogueNodUntil=Time.time+.62f;
+   dialogueBow=bow;dialogueNodUntil=Time.time+(bow?1.54f:.62f);
    SetGestureReceipt(owner,"loading");
    return true;
   }
@@ -80,7 +81,7 @@ namespace Mori {
    if(action.restSequence&&!RestFitsDesktop(action.desktopRestRole??PetMemory.DesktopRestRole(action.label)))return "needs_space";
    if(!requested&&QuietCompany)return "quiet_company";
    if(automatic&&builtIn<0&&intent!=null&&!gestureClipProbe.SupportsConversation(memory.AssetPath(action.id,".vrma"),action.speed))return "by_request";
-   if(automatic&&intent==null)return "by_request";
+   if(!requested&&intent==null)return "by_request";
    if(!requested&&(Time.time<nextChatMotion||lastChatMotion==action.id&&Time.time<lastChatMotionUntil||
       recentRoleMotions.TryGetValue(action.id,out float repeatAfter)&&Time.time<repeatAfter))return "cooldown";
    return "ready";
@@ -105,7 +106,7 @@ namespace Mori {
     bool requested=cue.RequestsSkill(candidate.score)||explicitIntent!=null&&entry.intent==explicitIntent;
     string state=plan.still?"asked_to_keep_still":cue.Blocks(entry.id,entry.intent,entry.label)?"excluded_by_user":CatalogState(entry,requested,avatar);
     var hint=new GestureHint{id=entry.id,label=entry.label,description=state=="ready"?entry.description:null,mode=memory.Action(entry.id)?.chatMode??GestureChatMode.Context,
-     state=state,requested=requested,role=entry.role,variant=entry};
+     state=state,requested=requested,role=entry.role,variant=entry,cues=RoleVocabulary.Move(entry)};
     if(state=="ready")entry.preferred=CatalogPreferred(avatar,entry);
     (state=="ready"?plan.actions:plan.unavailableActions).Add(hint);
    }
@@ -113,7 +114,7 @@ namespace Mori {
     var skill=candidate.skill;
     bool requested=cue.RequestsSkill(candidate.score);
     string state=ChatExpressionState(skill,requested,cue);
-    var hint=new GestureHint{id=skill.id,label=skill.label,name=skill.name,description=state=="ready"?skill.description:null,mode=skill.chatMode,state=state,requested=requested,tones=GestureMemory.CatalogTones(skill)};
+    var hint=new GestureHint{id=skill.id,label=skill.label,name=skill.name,description=state=="ready"?skill.description:null,mode=skill.chatMode,state=state,requested=requested,tones=GestureMemory.CatalogTones(skill),cues=RoleVocabulary.Face(skill)};
     (state=="ready"?plan.expressions:plan.unavailableExpressions).Add(hint);
    }
    return plan;
@@ -196,25 +197,51 @@ namespace Mori {
   string SelectDialogueAction(GesturePlan plan,ConversationReply reply) {
    if(reply==null||plan==null||plan.avatarRevision!=gestureAvatarRevision||plan.still||reply.company=="quiet"||reply.delivery=="quiet")return null;
    if(reply.actionIntent=="none")return null;
-   var preferred=plan.actions.Find(item=>item.id==reply.actionId);
+   var preferred=Lookup(plan.actions,reply.actionId);
    string intent=reply.actionIntent;
    if(string.IsNullOrEmpty(intent))intent=preferred?.variant?.intent;
+   if(reply.participation is "face" or "words"&&preferred?.requested!=true&&EmptyCue(reply.bodyRequest)&&EmptyCue(reply.bodyScope))return null;
+   if(preferred?.state=="ready"&&reply.visualEffect==ExcitedEffect&&preferred.variant?.intent==intent)return preferred.id;
    if((intent=="decline"||intent=="shrug")&&reply.expressionTone is ("firm_decline" or "gentle_decline"))intent="shake";
    if(intent=="decline"&&preferred==null&&reply.expressionTone=="playful_decline")intent="shrug";
+   string cue=RoleVocabulary.Known(reply.performanceCue)?reply.performanceCue:CueOf(Lookup(plan.expressions,reply.expression));
+   if(preferred?.requested!=true&&reply.participation=="act"&&EmptyCue(reply.bodyRequest)&&EmptyCue(reply.bodyScope)){
+    cue??=IntentCue(intent);
+    var selected=PickMove(plan,cue,preferred?.id,reply.expression,intent);
+    if(selected!=null)return selected.id;
+   }
    if(intent==null)return preferred?.id;
    return ResolveCatalogMotion(plan,intent,preferred?.id,broad:true)?.id;
   }
 
   static bool RotateDialogueFace(string tone)=>tone is "shared_joke" or "playful_decline" or "contained_laughter" or "embarrassment";
 
+  string RequestedMotionFace(GesturePlan plan,ConversationReply reply,string intent){
+   if(reply.textOnly)return null;
+   // Acknowledging a cooperative request must not inherit a refusal from an unrelated tone.
+   if(intent is "nod" or "bow" or "wave" && reply.expressionTone is "playful_decline" or "firm_decline" or "gentle_decline")
+    return plan.expressions.Find(h=>h.requested&&h.id==reply.expression)?.id;
+   return SelectDialogueExpression(plan,reply);
+  }
+
   string SelectDialogueExpression(GesturePlan plan,ConversationReply reply) {
    if(reply==null||plan==null||plan.avatarRevision!=gestureAvatarRevision)return null;
-   var preferred=plan.expressions.Find(item=>item.id==reply.expression);
+   var preferred=Lookup(plan.expressions,reply.expression);
+   if(currentResponse?.presentationReason=="catalog_pair"&&preferred!=null)return preferred.id;
    if(reply.expressionTone=="none")return preferred!=null&&(preferred.requested||reply.participation=="face")?preferred.id:null;
 
    string tone=reply.expressionTone;
    if(GestureMemory.ExpressionsForTone(tone)==null&&reply.actionIntent=="decline")
     tone=reply.expressionStyle=="playful"?"playful_decline":"firm_decline";
+   if(preferred?.requested==true)return preferred.id;
+   if(!plan.still&&!Calm(plan)&&tone is not ("firm_decline" or "gentle_decline" or "comfort")){
+    string cue=RoleVocabulary.Known(reply.performanceCue)?reply.performanceCue:
+     CueOf(Lookup(plan.actions,reply.actionId))??ToneCue(tone)??CueOf(preferred);
+    if(cue!=null){
+     var choice=PickFace(plan,cue,tone,preferred?.id);
+     if(choice!=null)return choice;
+    }
+   }
    var palette=GestureMemory.ExpressionsForTone(tone);
    if(palette==null)return reply.expression;
    if(preferred?.requested==true)return preferred.id;
@@ -253,7 +280,7 @@ namespace Mori {
     if(owner?.goal=="主动分享")
      expressionPlayback.Show(face.id,face.binary?1:strength,face.binary?1.65f:2.8f,false,.18f,.45f);
     else expressionPlayback.Show(face.id,face.binary?1:strength,GestureMemory.ExpressionDuration(face.id,facialChoice.requested),false);
-    if(!facialChoice.requested&&facialChoice.tones?.Any(RotateDialogueFace)==true)recentDialogueFaces[face.id]=Time.time;
+    if(!facialChoice.requested)recentDialogueFaces[face.id]=Time.time;
     if(response!=null)response.expressionResult="shown";
     result=true;
    }

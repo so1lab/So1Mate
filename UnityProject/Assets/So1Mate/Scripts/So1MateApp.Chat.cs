@@ -34,6 +34,7 @@ namespace Mori {
    if(destinationChanged||before.includeMemory!=profile.includeMemory||!profile.enabled)
     InvalidateModelContext();
    else CancelModelRequest(false);
+   if(visionConsent!=null)ClearQuestion();
    Settings.connection=profile;memory.Save();InitializeChat();
   }
 
@@ -77,6 +78,7 @@ namespace Mori {
 
   ResponseRecord currentResponse;
   void AddChat(string role,string text,string source,ResponseRecord owner=null,bool silent=false) {
+   if(stage!=null&&owner!=stage.owner)CancelStage("another_message");
    if(role=="user")currentResponse=new ResponseRecord{id=Guid.NewGuid().ToString("N"),personaId=memory.CurrentPersonaId,
     goal="dialogue",delivery=QuietCompany||SilentDelivery(text)?"quiet":"normal",actionResult="none",expressionResult="none"};
    if(role=="user")TrackShareAnswer(true);
@@ -173,6 +175,7 @@ namespace Mori {
    AddChat("user",prompt,"你");
    if(!holdDialoguePose&&RequestedSpokenAction(prompt)!=null)explicitGestureOwner=currentResponse;
    StopDialogueTravelForTurn(prompt);
+   if(TryScreenVision(prompt))return;
    if(TryCloseUpCommand(prompt,instruction))return;
    if(TryRecallMail(prompt,out string recall,out var previousRun)){
     currentResponse.goal="recall_mail";currentResponse.relatedOperationId=previousRun?.id;
@@ -314,6 +317,8 @@ namespace Mori {
     plan=null;offered=Array.Empty<CapabilityDefinition>();
    }
    var turn=session.Begin(context,prompt,test,afterChoice);
+   turn.performanceV2=stageMode!="off"&&!test&&!afterChoice&&plan!=null&&!plan.still&&emotionCore?.Ready==true&&
+    emotionCore.PerformanceV2&&!QuietCompany&&Settings.connection.desktopBubble;
    conversationBackend??=new ModelConnection(()=>profileDirectory,()=>memory.CurrentPersonaId);
    var sent=plan==null?null:BodyEvidence();
    StartCoroutine(conversationBackend.Ask(config,turn,result=>{
@@ -354,7 +359,7 @@ namespace Mori {
    var previous=conversation.Where(line=>line.role=="assistant"&&line.personaId==memory.CurrentPersonaId&&line.response!=null)
     .Reverse().GroupBy(line=>line.response.id).Take(3).Select(group=>{
      var record=group.First().response;
-     return new RecentInteraction{goal=record.goal,action=record.action,outcome=record.actionResult,reason=record.bodyReason,basis=record.plan?.body?.basis,expression=record.expressionResult=="shown"?record.expression:null};
+     return new RecentInteraction{played=PlayedChannels(record),goal=record.goal,action=record.action,outcome=record.actionResult,reason=record.bodyReason,basis=record.plan?.body?.basis,expression=record.expressionResult=="shown"?record.expression:null};
     }).ToArray();
    var agreements=new List<CompanyAgreement>();
    if(holdDialoguePose)agreements.Add(new CompanyAgreement{scope="body",source="user_stop",ends="user_resumes_motion"});
@@ -385,7 +390,7 @@ namespace Mori {
     string line=denied.goal==MailUnreadTool?"上次没有启动邮箱查询，我没读取邮件，也不知道未读数。":"那次操作没有启动，没有执行结果。";
     session.UseDisplayedReply(line);ShowChatLine(line,"本机 · 执行回执");return;
    }
-   bool retrospective=reply.bodyRequest=="recall_activity"&&reply.answerKind is ("dialogue" or "preference" or "gesture" or "movement" or "autonomy");
+   bool retrospective=reply.bodyRequest=="recall_activity"&&reply.answerKind is ("position" or "dialogue" or "preference" or "gesture" or "movement" or "autonomy");
    if(retrospective&&reply.answerKind=="gesture"&&turn.Context!=null){
     // Only the originating host can confirm a status. Never turn a retrospective check into a new gesture.
     var trace=JsonUtility.FromJson<ChatContext>(turn.Context)?.turnReceipts?.LastOrDefault(t=>t.channel=="gesture");
@@ -394,6 +399,7 @@ namespace Mori {
      var label=CatalogEntries("ledge").FirstOrDefault(e=>e.id==target)?.label;
      if(!string.IsNullOrEmpty(label))target=label;
      else if(target==DialogueNod)target="点头";
+     else if(target=="gesture.bow")target="鞠躬";
      var receipt=trace.status switch{"completed"=>"已完成","interrupted"=>"中途停止",_=>"没有播放"};
      RecordTurnEffect(currentResponse,"lookup",trace.id,"succeeded",trace.status);
      if(reply.receiptOnly){
@@ -446,10 +452,12 @@ namespace Mori {
     RecordTurnEffect(currentResponse,"lookup",memory.Value.task.id,memory.Value.task.phase,resultText);
     session.UseDisplayedReply(resultText);ShowChatLine(resultText,"本机 · 目录回执");return;
    }
+   ResolveDelivery(reply,plan,turn.Prompt,text,turn.performanceV2,!retrospective&&requestedAction==null&&spokenAction==null&&
+    reply.bodyScope is not ("intent" or "free")&&EmptyCue(reply.bodyRequest)&&EmptyCue(reply.moveId)&&EmptyCue(reply.intent));
    if(requestedAction==null&&plan!=null&&!plan.cue.KeepPosition&&RouteActorMove(reply,plan,turn.Prompt))return;
    if(TryModelCloseUp(reply,plan,turn.Prompt,text,config.model,retrospective||containedOnlyAction||turn.AfterChoice||
       requestedAction!=null||spokenAction!=null||RequestedActionSentence(turn.Prompt)>0))return;
-   if(requestedAction==null&&reply.bodyRequest=="perform"&&
+   if(!reply.textOnly&&requestedAction==null&&reply.bodyRequest=="perform"&&
       SelectConversationVisual(reply,plan,turn.Prompt,false)!=null){
     // Keep the spoken line, its gesture and the visual effect in the same turn.
     reply.bodyRequest=null;
@@ -462,7 +470,7 @@ namespace Mori {
    currentResponse.pendingBody=contract;
    bool superseded=plan!=null&&plan.epoch!=bodyEpoch;
    if(superseded){plan.still=true;currentResponse.bodyReason="body_context_changed";}
-   if(!superseded&&!retrospective&&contract==null&&requestedAction==null&&!turn.AfterChoice&&spokenAction==null)
+   if(!reply.textOnly&&reply.performance?.version!=2&&!superseded&&!retrospective&&contract==null&&requestedAction==null&&!turn.AfterChoice&&spokenAction==null)
     ConsiderDialogueBeat(plan,reply);
    bool restrained=reply.participation is "words" or "face";
    // Named actions keep their established path. A discretionary encore can be declined.
@@ -470,7 +478,7 @@ namespace Mori {
    if(requestedAction!=null&&plan!=null&&RequestedActionSentence(turn.Prompt)==0&&!plan.still){
     reply.bodyRequest="perform";reply.actionAnchor=null;reply.performance=null;
    }
-   if((requestedAction==null||reply.bodyRequest=="perform")&&(!minimal||reply.bodyRequest is "inventory" or "recall_move")&&HandleBodyRequest(reply,plan,turn.Prompt,config.model))return;
+   if((requestedAction==null||reply.bodyRequest=="perform")&&(!minimal||reply.bodyRequest is "inventory" or "recall_move")&&HandleBodyRequest(reply,plan,turn.Prompt,config.model,containedOnlyAction?"":text))return;
    if(plan!=null&&(reply.expressionTone is "firm_decline" or "gentle_decline" or "comfort"))plan.style="subdued";
    string exactAction=requestedAction??spokenAction;
    bool suppressBody=minimal||plan?.still==true||requestedAction==null&&
@@ -478,7 +486,8 @@ namespace Mori {
    string actionId=suppressBody?null:exactAction==null?SelectDialogueAction(plan,reply):SpokenActionId(plan,exactAction);
    if(actionId!=null&&requestedAction!=null)text=WithoutStalePause(text);
    bool describeAction=!suppressBody&&(reply.describeAction||exactAction!=null);
-   string expression=reply.participation=="words"?null:SelectDialogueExpression(plan,reply);
+   string expression=reply.textOnly||reply.participation=="words"?null:
+    currentResponse.presentationReason?.EndsWith("_face",StringComparison.Ordinal)==true?reply.expression:SelectDialogueExpression(plan,reply);
    var capability=offered.FirstOrDefault(item=>item.view.id==reply.intent);
    if(capability==null&&!QuietCompany&&reply.company!="quiet"&&!turn.AfterChoice&&reply.options!=null){
     var choices=reply.options.Where(x=>!string.IsNullOrWhiteSpace(x)).Select(x=>x.Trim()).Distinct().Take(2).ToArray();
@@ -519,6 +528,10 @@ namespace Mori {
     if(!walking)SetDialogueWalkReceipt(currentResponse,reply.moveId,"skipped",feet.x,feet.x);
    }
    string visual=SelectConversationVisual(reply,plan,turn.Prompt,walking||capability!=null||operationSuggestion!=null);
+   if(turn.performanceV2&&visual==null&&!walking&&!minimal&&capability==null&&operationSuggestion==null&&
+      exactAction==null&&contract==null&&!retrospective&&!containedOnlyAction&&RequestedActionSentence(turn.Prompt)==0&&
+      TryStage(reply,plan,text,config.model))return;
+   if(currentResponse.presentationReason=="eligible")currentResponse.presentationReason="fallback";
    if(visual==ProtestEffect){
     // This performance owns its own hands and face, so a second gesture does not replace them.
     actionId=null;expression=null;describeAction=false;
@@ -585,9 +598,9 @@ namespace Mori {
    // Keep connector-provided free text out of model instructions.
    return run==null?null:run.toolId+" / "+run.status+" / delivery="+run.response.delivery+" / posture="+run.response.completionPosture;
   }
-  [Serializable] sealed class RecentInteraction {public string goal,action,outcome,expression,reason,basis;}
+  [Serializable] sealed class RecentInteraction {public string[] played;public string goal,action,outcome,expression,reason,basis;}
   [Serializable] sealed class CompanyAgreement {public string scope,source,subject,ends;public int remainingSeconds;}
-  [Serializable] sealed class ChatContext {public bool bodyPausedByUser;public string requestedGesture;public TurnTrace[] turnReceipts;public ReflectionView reflection;public InquiryView myInquiry;public AttentionEvidence attentionNow;public WishView personalWish;public string physicalNow;public bool allowDiary;public string[] ownHypotheses;public int bondVersion;public bool learnBond,learnTopics;public string relationshipHints,shareTopic;public int feelingVersion;public string currentFeeling,feelingMode,lifePreferences;public DesktopPresence desktopNow;public SceneActors verifiedScene;public TalkTarget conversationActor;public ActorDescription selfAppearance,otherActor;public string selfPersonaId,selfRegion,lastCompanionObservation;public int companionObservationAgeSeconds;public CompanyAgreement[] agreements;public RecentInteraction[] recentInteractions;public string lastHandling;public EmbodiedExperience experience;public bool reportOnRequest;public DesktopObservation observation;public string latestOperation;public string role,tone,selfDescription,avatarName,avatarRoleNote,currentState,taskPhase,posture;public bool focused,resting,personaTrial;public List<GestureHint> actions,expressions;public List<DialogueWalkOption> moves;public GestureDirectoryGroup[] unavailableActions,unavailableExpressions;public List<Fact> memories;public List<string> operations;public ToolHint[] capabilities,visualEffects;}
+  [Serializable] sealed class ChatContext {public int roleCatalogVersion=1;public bool bodyPausedByUser;public string requestedGesture;public TurnTrace[] turnReceipts;public ReflectionView reflection;public InquiryView myInquiry;public AttentionEvidence attentionNow;public WishView personalWish;public string physicalNow;public bool allowDiary;public string[] ownHypotheses;public int bondVersion;public bool learnBond,learnTopics;public string relationshipHints,shareTopic;public int feelingVersion;public string currentFeeling,feelingMode,lifePreferences;public DesktopPresence desktopNow;public SceneActors verifiedScene;public TalkTarget conversationActor;public ActorDescription selfAppearance,otherActor;public string selfPersonaId,selfRegion,lastCompanionObservation;public int companionObservationAgeSeconds;public CompanyAgreement[] agreements;public RecentInteraction[] recentInteractions;public string lastHandling;public EmbodiedExperience experience;public bool reportOnRequest;public DesktopObservation observation;public string latestOperation;public string role,tone,selfDescription,avatarName,avatarRoleNote,currentState,taskPhase,posture;public bool focused,resting,personaTrial;public List<GestureHint> actions,expressions;public List<DialogueWalkOption> moves;public GestureDirectoryGroup[] unavailableActions,unavailableExpressions;public List<Fact> memories;public List<string> operations;public ToolHint[] capabilities,visualEffects;}
   [Serializable] sealed class ToolHint {public string id,name,description;}
   [Serializable] sealed class Fact {public string label,content;}
  }

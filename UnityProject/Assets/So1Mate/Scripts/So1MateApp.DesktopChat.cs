@@ -559,6 +559,7 @@ namespace Mori {
   void DrawReplyPage(ChatHud hud) {
    if(!hud.replyPage)return;
    GUI.Label(hud.replyText,replyPages[replyPageIndex],ReplyStyle(replyFontSize));
+   StagePainted();
    if(hud.pageNumber.width<=0)return;
    DrawChatText(hud.pageNumber,$"{replyPageIndex+1}/{replyPages.Count}",11,ChatMuted,false,TextAnchor.MiddleCenter);
    if(hud.previousPage.width>0)DrawChatButton(hud.previousPage,"上一段");

@@ -54,6 +54,10 @@ namespace Mori {
 
   internal static string[] CatalogTones(ExpressionProfile face){
    if(!string.IsNullOrEmpty(face.recipeTone))return new[]{face.recipeTone};
+   if(face.id.StartsWith("custom:",StringComparison.Ordinal)){
+    var curated=RoleVocabulary.CustomTones(face);
+    if(curated!=null)return curated;
+   }
    var known=ExpressionTones(face.id);
    if(known.Length>0)return known;
    if(!face.id.StartsWith("custom:",StringComparison.Ordinal))return known;

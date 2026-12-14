@@ -61,6 +61,8 @@ namespace Mori {
    AddEvent("启动 · 本地行为引擎就绪");AddEvent("文件工具 · 仅限自建演示目录");
    StartCoroutine(EnterDesktop());
    if(args.Contains("--qa-room")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckRoom(isolatedTest));
+   if(args.Contains("--qa-vision")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckScreenVision());
+   if(args.Contains("--qa-performance")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckStage(isolatedTest));
    if(args.Contains("--qa-monday")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckMonday(isolatedTest));
    if(args.Contains("--qa-encore")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckEncore(isolatedTest));
    if(args.Contains("--qa-close-up")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckCloseUp(isolatedTest));
@@ -404,6 +406,7 @@ namespace Mori {
    TickManagement(mouse);
    TickDesktopChat(mouse);
    UpdateDialoguePerformance();
+   TickStage();
    TickDesktopRest();
    var lifeMouse=qaAttentionOffset.HasValue?feet+qaAttentionOffset.Value:goalCheckNear?feet+new Vector2(-145,-180):mouse;
    PointerClose=Vector2.Distance(lifeMouse,new Vector2(feet.x,feet.y-180))<190;
@@ -443,16 +446,26 @@ namespace Mori {
     float nod=watchCard&&Time.time<watchNodUntil?12*Mathf.Sin(Mathf.PI*(watchNodUntil-Time.time)/.48f):0;
     float perchProgress=perched?Mathf.Clamp01((Time.time-seatStarted)/seatDuration):0;
     float fallClearance=mind.State=="Fall"?Mathf.Max(0,Ground()-feet.y):-1;
+    float bowWeight=0;
     if(!watchCard&&Time.time<dialogueNodUntil&&CanNod){
-     nod=7*Mathf.Sin(Mathf.PI*(dialogueNodUntil-Time.time)/.62f);
+     if(dialogueBow){
+      var t=1.54f-(dialogueNodUntil-Time.time);
+      bowWeight=CloseEase(.04f,.6f,t)*(1-CloseEase(.86f,1.52f,t));
+      nod=8*CloseEase(0,.42f,t)*(1-CloseEase(.91f,1.48f,t));
+      gaze=Vector2.Lerp(gaze,new Vector2(0,-.52f),bowWeight);
+     }else nod=7*Mathf.Sin(Mathf.PI*(dialogueNodUntil-Time.time)/.62f);
      if(nod>.1f&&dialogueNodOwner?.actionResult=="loading")SetGestureReceipt(dialogueNodOwner,"started");
     }else if(!watchCard&&MusicSwayAllowed){nod=2f*Mathf.Sin(Time.time*2.2f);if(living?.choice.kind=="listen")living.rendered=true;}
     (float left,float right) hands=maidBeat?
      (maidTiltDirection<0?(MaidHandsOnHips,MaidSecondHandOnHip):(MaidSecondHandOnHip,MaidHandsOnHips)):
      complaint?(PopupWaistWeight,PopupWaistWeight):(contact.arms,contact.arms);
+    var stagedArms=SeatedGestureFrame();
+    var stagedBody=new PetBody.ScreenPose{bend=20*bowWeight};
+    if(stage!=null&&!watchCard&&!carrying&&!maidBeat&&!complaint)
+     ComposeStage(ref gaze,ref nod,ref contact,ref stagedArms,ref stagedBody);
     pet.Animate(Time.time,pose,gaze,dir,carrying||watchCard,speed,dragSway,watchCard,nod,perchProgress,fallClearance,
-     FocusTuckWeight,focusEdgeSide,FocusRecoverMotion,SeatedGestureFrame(),maidBeat||complaint?0:dialogueAttention,
-     maidBeat?30:12,maidBeat?MaidHeadTilt:complaint?9:contact.lean,hands,maidBeat?-gaze.x*6:0,contact);
+     FocusTuckWeight,focusEdgeSide,FocusRecoverMotion,stagedArms,maidBeat||complaint||stage!=null?0:dialogueAttention,
+     maidBeat?30:12,maidBeat?MaidHeadTilt:complaint?9:contact.lean,hands,maidBeat?-gaze.x*6:0,contact,stagedBody);
     if(!maidBeat&&!complaint&&!watchCard&&!carrying)StampAttention(gaze);
    }
    if(dialogueNodOwner!=null&&Time.time>=dialogueNodUntil){

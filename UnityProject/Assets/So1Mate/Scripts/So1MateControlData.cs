@@ -213,6 +213,7 @@ namespace Mori {
  }
 
  [Serializable] public sealed class PetSettings {
+  public bool disableScreenVision;
   public bool senseMusic,senseAudio,allowFullscreenActivity;
   public DesktopOperationSettings desktopOperations;
   public string name="Vivi", tone="俏皮", deepSeekModel="deepseek-flash";
@@ -302,8 +303,13 @@ namespace Mori {
  [Serializable] public sealed class BodyContract {
   public string successCondition,requestedTarget,substitution,basis;
  }
+ [Serializable] public sealed class PerformanceBeat {
+  public string id,segment,when,gesture,tone,gaze,pause,cue,actionId,expression;
+ }
  [Serializable] public sealed class TurnPlan {
   public BodyContract body;
+  public string performanceIntent;
+  public PerformanceBeat[] beats;
   public int version;
   public TurnSegment[] segments;
   public string actionId,actionIntent,expressionId,actionSegmentId,goal,delivery,operationId,visualEffectId;
@@ -314,6 +320,7 @@ namespace Mori {
  }
  [Serializable] public sealed class ResponseRecord {
   [NonSerialized] public BodyContract pendingBody;
+  public string presentationReason;
   public string bodyReason;
   public TurnPlan plan;
   public List<TurnEffect> effects;

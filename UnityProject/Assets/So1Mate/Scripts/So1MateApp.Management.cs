@@ -578,6 +578,13 @@ namespace Mori {
   void SetCapability(string id,bool enabled) {
    switch(id) {
     case "windows":Settings.windows=enabled;if(!enabled){observedCompanions=null;lastActorScene=null;}if(!enabled&&perched)ReturnGround();break;
+    case "screen_vision":
+     Settings.disableScreenVision=!enabled;
+     if(!enabled){
+      if(visionConsent!=null)ClearQuestion();
+      if(visionTurn!=null&&!visionTurn.Cancellation.IsCancellationRequested)CancelModelRequest(false);
+     }
+     break;
     case "icons":Settings.icons=enabled;if(!enabled){CancelDesktopLayout(true);pointAtUntil=0;desktopIcons.Clear();}break;
     case "files":Settings.demoFiles=enabled;if(!enabled){if(TaskBusy)Cancel();memory.CancelCheck();}break;
     default:throw new ArgumentException("该能力尚不可用。");

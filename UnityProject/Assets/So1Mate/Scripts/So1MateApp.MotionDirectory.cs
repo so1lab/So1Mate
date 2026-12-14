@@ -15,11 +15,11 @@ namespace Mori {
    new("点头|Nod",RegexOptions.IgnoreCase),new("摇头|Shake.?Head",RegexOptions.IgnoreCase),
    new("挥手|挥别|Wave",RegexOptions.IgnoreCase),new("耸肩|摊手|Shrug",RegexOptions.IgnoreCase),
    new("拍手|鼓掌|Clap",RegexOptions.IgnoreCase),new("打寒颤|抱肩发抖|Shiver",RegexOptions.IgnoreCase),
-   new("伸懒腰|打哈欠|Yawn",RegexOptions.IgnoreCase)
+   new("伸懒腰|打哈欠|Yawn",RegexOptions.IgnoreCase),new("鞠躬|欠身行礼|\\bBow\\b",RegexOptions.IgnoreCase)
   };
-  static readonly string[] SpecificIntents={"nod","shake","wave","shrug","clap","cold","stretch"};
+  static readonly string[] SpecificIntents={"nod","shake","wave","shrug","clap","cold","stretch","bow"};
   static string IntentRole(string intent)=>intent switch{
-   "wave"=>"greet","nod"=>"social","shake" or "shrug"=>"decline","clap"=>"celebrate","cold" or "stretch"=>"mimic",
+   "bow"=>"thanks","wave"=>"greet","nod"=>"social","shake" or "shrug"=>"decline","clap"=>"celebrate","cold" or "stretch"=>"mimic",
    _=>intent
   };
   static string MotionIntent(ActionProfile action){
@@ -54,6 +54,8 @@ namespace Mori {
      bodyParts="head",strength="gentle",adapter="ledge_think",description="歪头稍停再回正。适合自己在权衡、拿不定主意或需要想一下。"};
    }
    if(posture!="standing")yield break;
+   yield return new MotionCapabilityView{id="gesture.bow",label="欠身鞠躬",intent="bow",role="thanks",posture="standing",
+    bodyParts="upper_body",strength="gentle",adapter="bow",description="双脚站稳，上身前倾，稍停后抬头。适合正式致谢或行礼。"};
    foreach(var action in memory.Value.actions){
     string intent=MotionIntent(action);
     yield return new MotionCapabilityView{id=action.id,label=action.label,intent=intent,role=IntentRole(intent),
@@ -74,7 +76,7 @@ namespace Mori {
   string CatalogState(MotionCapabilityView entry,bool requested,AvatarProfile avatar,bool named=false) {
    if(entry.posture!=CatalogPosture)return "posture_or_busy";
    if(entry.adapter!="vrma"){
-    if(!(entry.adapter=="nod"?CanNod:CanUseSeatedGesture))return "posture_or_busy";
+    if(!(entry.adapter is "nod" or "bow"?CanNod:CanUseSeatedGesture))return "posture_or_busy";
     return "ready";
    }
    var action=memory.Action(entry.id);
@@ -126,6 +128,7 @@ namespace Mori {
 
   bool StartCatalogMotion(GestureHint hint,ResponseRecord response){
    return hint.variant.adapter switch{
+    "bow"=>StartDialogueNod(response,true),
     "nod"=>StartDialogueNod(response),
     "ledge_wave"=>StartSeatedGesture(response,hint.id==SeatedWaveGentle?SeatedGesture.GentleWave:SeatedGesture.Wave),
     "ledge_shake"=>StartSeatedGesture(response,SeatedGesture.Shake),

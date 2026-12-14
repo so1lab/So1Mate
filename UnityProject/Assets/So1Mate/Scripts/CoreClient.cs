@@ -16,7 +16,7 @@ namespace Mori {
   readonly ConcurrentQueue<Item> incoming=new ConcurrentQueue<Item>();
   readonly string path;
   volatile bool stopping;
-  public volatile bool Ready,SelfManagedChat,MemoryImport,CompanionPlanning,ActivityLoop,LifeLoop,LifeGrowth,LifeHabits,LifeGoals,LifeSharing,ContactCues,AffectiveState,BondLearning,LifeIdeas,Episodic;
+  public volatile bool Ready,PerformanceV2,SelfManagedChat,MemoryImport,CompanionPlanning,ActivityLoop,LifeLoop,LifeGrowth,LifeHabits,LifeGoals,LifeSharing,ContactCues,AffectiveState,BondLearning,LifeIdeas,Episodic;
   public Action<CoreEvent,AffectView> OnAffect;
   readonly string lifeDirectory;
   readonly Thread worker;
@@ -45,7 +45,7 @@ namespace Mori {
        var hello=new CoreEvent{id=Guid.NewGuid().ToString("N"),kind="hello",persona=item.request.persona};
        var caps=Exchange(child,hello);
        if(caps.kind!="ready")throw new IOException("Core handshake failed");
-       ActivityLoop=caps.activityLoop;LifeLoop=caps.lifeLoop;LifeGrowth=caps.lifeGrowth;LifeHabits=caps.lifeHabits;LifeGoals=caps.lifeGoals;LifeSharing=caps.lifeSharing;ContactCues=caps.contactCues;AffectiveState=caps.affectiveState;BondLearning=caps.bondLearning;LifeIdeas=caps.lifeIdeas;Episodic=caps.episodic;
+       PerformanceV2=caps.performanceV2;ActivityLoop=caps.activityLoop;LifeLoop=caps.lifeLoop;LifeGrowth=caps.lifeGrowth;LifeHabits=caps.lifeHabits;LifeGoals=caps.lifeGoals;LifeSharing=caps.lifeSharing;ContactCues=caps.contactCues;AffectiveState=caps.affectiveState;BondLearning=caps.bondLearning;LifeIdeas=caps.lifeIdeas;Episodic=caps.episodic;
        SelfManagedChat=caps.selfManagedChat;CompanionPlanning=caps.companionPlanning;MemoryImport=caps.memoryImport;Ready=true;
       }
       if(child!=null&&(item.request.kind!="activity"||ActivityLoop))item.reply=Exchange(child,item.request);

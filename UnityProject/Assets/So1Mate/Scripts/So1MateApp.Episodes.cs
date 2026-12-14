@@ -27,6 +27,19 @@ namespace Mori {
    public string id,channel,target,status,reason,posture;
    public float from,to,destination;
   }
+  static string StageGestureLabel(string id)=>id switch {
+   "bow"=>"鞠躬","nod"=>"点头","tilt"=>"歪头","shrug"=>"摊手","lean_forward"=>"探身",
+   "small_laugh"=>"忍笑","shake"=>"摇头","blink"=>"眨眼",_=>id
+  };
+  System.Collections.Generic.IEnumerable<TurnTrace> GestureTraces(ResponseRecord r){
+   if(r.plan?.version==2&&r.effects!=null){
+    // Omit planned cues and discarded punch lines. A later skipped action never hides a real interruption.
+    foreach(var e in r.effects.Where(x=>x.channel=="action"&&!string.IsNullOrEmpty(x.startedUtc)).OrderBy(x=>x.startedUtc))
+     yield return new TurnTrace{id=r.id,channel="gesture",target=StageGestureLabel(e.target),status=e.state,
+      reason=e.detail,posture=r.requestPosture};
+   }else yield return new TurnTrace{id=r.id,channel="gesture",target=memory.Action(r.action)?.label??r.action,status=r.actionResult,
+     reason=r.bodyReason,posture=r.completionPosture??r.requestPosture};
+  }
   TurnTrace[] TurnReceipts(){
    var prior=conversation.Where(line=>line.role=="assistant"&&line.personaId==memory.CurrentPersonaId&&line.response?.id!=null)
     .Select(line=>line.response).Reverse().GroupBy(r=>r.id).Select(group=>group.First()).ToList();
@@ -34,8 +47,7 @@ namespace Mori {
     .Select(r=>new TurnTrace{id=r.id,channel="movement",target=r.movement,status=r.movementResult,reason=r.movementReason,
      posture=r.requestPosture,from=r.moveFromX,to=r.moveToX,destination=r.moveTargetX});
    var gestures=prior.Where(r=>!string.IsNullOrEmpty(r.action)).Take(4)
-    .Select(r=>new TurnTrace{id=r.id,channel="gesture",target=memory.Action(r.action)?.label??r.action,status=r.actionResult,
-     reason=r.bodyReason,posture=r.completionPosture??r.requestPosture});
+    .SelectMany(GestureTraces);
    var result=moves.Concat(gestures).OrderByDescending(trace=>prior.FindIndex(r=>r.id==trace.id)).ToArray();
    return result.Length==0?null:result;
   }
@@ -102,7 +114,7 @@ namespace Mori {
    }
    if(list.Count>=8)list.RemoveAt(0);
    if(living?.entry!=null&&Current(living.source))living.entry.interruptedBy=buffer.count+1;
-   list.Add(new HandlingEpisode{turnId=dialogueWalk?.response?.id,order=++buffer.count,grip=grip,at=Time.realtimeSinceStartup,
+   list.Add(new HandlingEpisode{turnId=dialogueWalk?.response?.id??stage?.owner?.id??activeDialogueClip?.id??seatedGestureOwner?.id??dialogueNodOwner?.id,order=++buffer.count,grip=grip,at=Time.realtimeSinceStartup,
     greeting=living?.choice.motive=="greet"?living.choice.goalId:null,
     before=living?.choice.motive=="greet"&&living.entry!=null?living.entry.action:PhysicalNow(),interruption="被用户提起，离开原处",recovery="尚未恢复",
     attention=pressPeer!=null&&pressPeer==stablePeer?"看向同伴":null});

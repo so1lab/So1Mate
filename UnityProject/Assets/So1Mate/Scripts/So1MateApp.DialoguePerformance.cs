@@ -122,6 +122,7 @@ namespace Mori {
   }
 
   void CancelAnchoredGesture(string reason="cue_expired"){
+   CancelStage(reason);
    if(pendingTurnCue==null)return;
    SetGestureReceipt(pendingTurnCue.Owner,"interrupted",reason);
    pendingTurnCue=null;

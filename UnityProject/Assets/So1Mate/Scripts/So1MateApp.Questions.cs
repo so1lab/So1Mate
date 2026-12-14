@@ -13,10 +13,11 @@ namespace Mori {
   bool QuestionPinned=>pendingQuestion!=null&&Time.unscaledTime<pinUntil;
 
   void ClearQuestion(){
+   visionConsent=null;
    dialogueGeneration++;coreQuestion=false;
    pendingQuestion=null;questionFiles=null;modelQuestion=false;layoutQuestionId=null;questionBody=null;pinUntil=0;
   }
-  void AskQuestion(string prompt,string[] options,ChatAttachment[] files=null,bool fromModel=false,string fullReply=null){
+  void AskQuestion(string prompt,string[] options,ChatAttachment[] files=null,bool fromModel=false,string fullReply=null,bool permission=false){
    ClearQuestion();
    pendingQuestion=new PetQuestion{id=Guid.NewGuid().ToString("N"),prompt=prompt,options=options};
    questionBody=string.IsNullOrWhiteSpace(fullReply)?prompt:fullReply.Trim();
@@ -24,7 +25,7 @@ namespace Mori {
    pagedReply=null;
    if(desktopEditing&&editorQuestionId==null)editorQuestionId=pendingQuestion.id;
    questionFiles=files;modelQuestion=fromModel;desktopExpanded=false;
-   AddChat("assistant",fullReply??prompt,"等你选择");
+   AddChat(permission?"notice":"assistant",fullReply??prompt,permission?"全屏视觉 · 等你授权":"等你选择");
   }
   void AnswerQuestion(string id,string option,string written=null){
    var q=pendingQuestion;
@@ -32,6 +33,7 @@ namespace Mori {
    string answer=option=="first"?q.options[0]:option=="second"?q.options[1]:option=="write"?written?.Trim():null;
    if(string.IsNullOrWhiteSpace(answer))throw new ArgumentException("请选择一项，或写下自己的回答。");
    InterruptMotionPreviewForChat();
+   if(visionConsent!=null){AnswerVision(option,answer);return;}
    bool fromCore=coreQuestion;
    var files=questionFiles;bool fromModel=modelQuestion;
    ClearQuestion();AddChat("user",answer,"你的回答");

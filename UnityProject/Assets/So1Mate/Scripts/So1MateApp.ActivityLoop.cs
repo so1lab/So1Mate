@@ -77,7 +77,7 @@ namespace Mori {
    if(!ActivityEnabled||a.persona!=memory.CurrentPersonaId||a.avatar!=Settings.avatarId||a.grip!=gripId)return "changed";
    if(holdDialoguePose||Time.unscaledTime<holdDialogueTravelUntil||mind.Quiet||QuietCompany||Settings.focus||avatarLoading||FocusEdgeHidesChat)return "restricted";
    if(perched||placedHigh||mind.State!="Idle"||TaskBusy||dialogueWalk!=null||motions.Busy||carrying||
-      expressionPlayback.Manual||maidPerformanceOwner!=null||ComplaintPoseActive||pendingTurnCue!=null)return "occupied";
+      expressionPlayback.Manual||maidPerformanceOwner!=null||ComplaintPoseActive||pendingTurnCue!=null||stage!=null)return "occupied";
    if(a.kind=="window"){
     if(!Settings.windows||a.process==0||DesktopBridge.SeatOwner(a.window)!=a.process||
        !desktop.QueryWindow(a.window,out var bounds)||!TrySeatEdge(bounds,out edge))return "window_gone";

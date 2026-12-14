@@ -480,6 +480,11 @@ internal sealed partial class ManagerForm : Form {
   iconChoice.Enabled=icons.Checked;
   At(desktop,"看向选中图标",279,202,()=>Send("desktop_icon",text:iconChoice.SelectedIndex>0?iconChoice.Text:null)).Enabled=icons.Checked;
 
+  var vision=Card("全屏视觉",150);
+  var askScreen=Toggle(vision,"允许请求看屏",!state.settings.disableScreenVision,20,45,225);
+  askScreen.CheckedChanged+=(_,__)=>Send("capability",id:"screen_vision",flag:askScreen.Checked);
+  Description(vision,"说「看屏，右下角是什么？」。每次确认后，所有显示器的完整画面会发给当前模型。",79);
+  Description(vision,"包含窗口、通知和任务栏。请先隐藏隐私内容。截图不保存，不在后台持续采集。",106);
   var attention=Card("专注与陪伴",110);
   var quiet=Toggle(attention,"全屏时保持安静",!state.settings.allowFullscreenActivity,20,42,230);
   quiet.CheckedChanged+=(_,__)=>Send("desktop_fullscreen_quiet",flag:quiet.Checked);

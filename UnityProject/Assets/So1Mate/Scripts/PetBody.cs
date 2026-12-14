@@ -382,7 +382,7 @@ namespace Mori {
    Pose(HumanBodyBones.Spine,drag?0:sleep?8:land*23+brace*9+seatTransfer*13+breath*120+screen.bend+seat*5+focusTuck*13+(running?11:0),-stride*(approaching?10:5)+seat*3+upperBodyTurn,drag?dangle:-transfer*3+seat*2.5f+focusRecover*5+screen.twist);
    float listening=Mathf.Max(0,-dialogueAttention),thinking=Mathf.Max(0,dialogueAttention);
    gaze.x=Mathf.Lerp(gaze.x,.15f,listening);
-   var gesture=sit&&!carrying?seatedGesture.kind:SeatedGesture.None;
+   var gesture=(sit||seatedGesture.kind is SeatedGesture.Shrug or SeatedGesture.Shake)&&!carrying?seatedGesture.kind:SeatedGesture.None;
    float progress=seatedGesture.progress;
    float shake=gesture==SeatedGesture.Shake?Mathf.Sin(progress*4*Mathf.PI)*Ease(progress/.17f)*(1-Ease((progress-.64f)/.36f)):0;
    float thought=gesture==SeatedGesture.Think?Ease(progress/.27f)*(1-Ease((progress-.62f)/.38f)):0;

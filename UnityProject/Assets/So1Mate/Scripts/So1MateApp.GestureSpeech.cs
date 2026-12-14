@@ -76,11 +76,10 @@ namespace Mori {
    if(actionId==null&&expression==null&&CanStyleBody&&(plan==null||plan.avatarRevision==gestureAvatarRevision))
     PresentScene(scene,plan?.still==true);
 
-   void Publish(string label) {
-    string line=string.IsNullOrEmpty(label)?text:"（"+label+"）"+text;
-    session.UseDisplayedReply(line);
-    if(show!=null)show(line);
-    else ShowChatLine(line,source);
+   void Publish(string _) {
+    session.UseDisplayedReply(text);
+    if(show!=null)show(text);
+    else ShowChatLine(text,source);
    }
    if(describe&&owner!=null&&!string.IsNullOrEmpty(actionId)){
     var action=plan?.actions.Find(item=>item.id==actionId);

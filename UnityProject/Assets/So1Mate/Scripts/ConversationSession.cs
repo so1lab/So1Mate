@@ -16,6 +16,8 @@ namespace Mori {
  }
 
  internal sealed class ConversationTurn {
+  public ScreenFrame[] screens;
+  public bool performanceV2;
   public readonly string Context,Prompt;
   public readonly bool Test,AfterChoice;
   public readonly ConversationMessage[] History;
@@ -67,6 +69,11 @@ namespace Mori {
    if(active!=null||string.IsNullOrWhiteSpace(text))return;
    history.Add(new ConversationMessage{role="assistant",content=text});
    if(history.Count>64)history.RemoveRange(0,history.Count-64);
+  }
+
+  public void DiscardUnshownReply() {
+   if(history.Count>0&&history[history.Count-1].role=="assistant"&&history[history.Count-1].content=="")
+    history.RemoveAt(history.Count-1);
   }
 
   public void UseDisplayedReply(string text) {

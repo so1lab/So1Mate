@@ -19,7 +19,7 @@ namespace Mori {
   bool CanShowContact=>!holdDialoguePose&&!QuietCompany&&!Settings.focus&&!DesktopObservationQuiet&&!FocusEdgeHidesChat&&
    !dragging&&!TaskBusy&&!avatarLoading&&!motions.Busy&&!expressionPlayback.Manual&&!mind.Quiet&&!controlsVisible&&
    !DesktopEngaged&&!DesktopWaiting&&!WatchReportOffered&&pendingQuestion==null&&!SocialGaze&&!MaidPerformanceActive&&
-   !ComplaintPoseActive&&!desktopInventoryGaze&&!carrying&&!sharingNow&&pendingTurnCue==null&&
+   !ComplaintPoseActive&&!desktopInventoryGaze&&!carrying&&!sharingNow&&pendingTurnCue==null&&stage==null&&
    seatedGestureOwner==null&&Time.time>=dialogueNodUntil&&Time.time>=landingUntil&&
    (mind.State is "Idle" or "Sleep"||perched&&Time.time>=seatStarted+seatDuration);
   void StopContact(){

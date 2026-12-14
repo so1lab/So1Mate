@@ -64,7 +64,7 @@ namespace Mori {
     }
    }
   }
-  bool FreeToRoam=>dialogueWalk==null&&!placedHigh&&!desktopInventoryGaze&&maidPerformanceOwner==null&&!ComplaintPoseActive&&Time.unscaledTime>=peerLookUntil&&!holdDialoguePose&&Time.unscaledTime>=holdDialogueTravelUntil&&!DesktopObservationQuiet&&!Settings.focus&&!FocusEdgeHidesChat&&!QuietCompany&&mind.Autonomous&&PresentationNow.AmbientMovement&&!perched&&Time.time>=mind.Until;
+  bool FreeToRoam=>stage==null&&dialogueWalk==null&&!placedHigh&&!desktopInventoryGaze&&maidPerformanceOwner==null&&!ComplaintPoseActive&&Time.unscaledTime>=peerLookUntil&&!holdDialoguePose&&Time.unscaledTime>=holdDialogueTravelUntil&&!DesktopObservationQuiet&&!Settings.focus&&!FocusEdgeHidesChat&&!QuietCompany&&mind.Autonomous&&PresentationNow.AmbientMovement&&!perched&&Time.time>=mind.Until;
   void Think(bool near){
    emotionCore.Pump();TickDiary();
    if(QuietCompany&&CanPerform&&!motions.ManualBusy&&((mind.State is "Look" or "Wave" or "Sleep")&&Time.time>=mind.Until))mind.Set("Idle","按约定安静陪伴。",2);

@@ -48,7 +48,7 @@ namespace Mori {
   public LifeShare share;
   public LifeView lifeView;
   public LifeChoice life;
-  public bool activityLoop;
+  public bool activityLoop,performanceV2;
   public string activityId;
   public int sequence;
   public int version=1;

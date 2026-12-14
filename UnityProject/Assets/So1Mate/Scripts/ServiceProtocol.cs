@@ -26,7 +26,15 @@ namespace Mori {
   public string aim,fallback;
   public string[] steps;
  }
+ [Serializable] public sealed class ScreenFrame {
+  public int left,top,width,height;
+  public bool primary;
+  public string jpeg;
+ }
  [Serializable] public sealed class ModelJob {
+  public bool vision;
+  public ScreenFrame[] screens;
+  public bool performanceV2;
   public IdeaOffer idea;public bool planLife,reviewDiary,reflectLife,shareReflection,askTopic;
   public int version=1;
   public ModelProfile profile;
@@ -44,9 +52,10 @@ namespace Mori {
  [Serializable] public sealed class PerformanceDraft {
   public int version;
   public TurnSegment[] segments;
-  public string actionSegmentId;
+  public string actionSegmentId,intent;
+  public PerformanceBeat[] beats;
  }
  [Serializable] public sealed class BondFeedback {public string key,direction,quote;}
- [Serializable] public sealed class ConversationReply {public bool receiptOnly;public string[] interestAdds,interestDrops;public string answerKind,gestureBeat;public int[] matches;public IdeaProposal proposal;public BondFeedback[] bondFeedback;public string shareReplyQuote,topicBridge,interestWord,interestQuote,interestStatus;public string feelingEvent,feelingQuote,shareKind;public string lifeKind,lifeVote,lifeQuote;public PerformanceDraft performance;public bool isCorrection,describeAction;public string retractQuote,correctionEvidence,choicePrompt;public string[] options;public string exchangeMode,exchangeCue,sceneFocus,stanceKind,visualEffect; public string discussedActor,stanceQuote,targetActor,bodyScope,participation,bodyRequest,moveDirection,text,responseGoal,delivery,expressionStyle,expressionTone,company,actionIntent,actionId,actionAnchor,moveId,expression,rememberLabel,rememberValue,intent,scene;}
- [Serializable] public sealed class ModelWireResult {public int version=1,status;public string error;public int input,output;public bool usageKnown;public ConversationReply reply;public ConversationMessage[] history;}
+ [Serializable] public sealed class ConversationReply {public string performanceCue;public bool textOnly;public string comparisonQuote;public bool receiptOnly;public string[] interestAdds,interestDrops;public string answerKind,gestureBeat;public int[] matches;public IdeaProposal proposal;public BondFeedback[] bondFeedback;public string shareReplyQuote,topicBridge,interestWord,interestQuote,interestStatus;public string feelingEvent,feelingQuote,shareKind;public string lifeKind,lifeVote,lifeQuote;public PerformanceDraft performance;public bool isCorrection,describeAction;public string retractQuote,correctionEvidence,choicePrompt;public string[] options;public string exchangeMode,exchangeCue,sceneFocus,stanceKind,visualEffect; public string discussedActor,stanceQuote,targetActor,bodyScope,participation,bodyRequest,moveDirection,text,responseGoal,delivery,expressionStyle,expressionTone,company,actionIntent,actionId,actionAnchor,moveId,expression,rememberLabel,rememberValue,intent,scene;}
+ [Serializable] public sealed class ModelWireResult {public bool visionRead;public int version=1,status;public string error;public int input,output;public bool usageKnown;public ConversationReply reply;public ConversationMessage[] history;}
 }

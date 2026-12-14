@@ -25,7 +25,7 @@ namespace Mori {
   string stablePeer,candidatePeer,departedPeer,peerObserver;
   Vector2 peerLookTarget;
   Vector2[] qaPeerTargets;
-  bool CanSocialLook=>AttentionNow?.focus is not ("quiet" or "held" or "settle" or "user")&&Settings.windows&&Settings.autonomous&&memory.CurrentPersona.NoticesOtherPets()&&
+  bool CanSocialLook=>stage==null&&AttentionNow?.focus is not ("quiet" or "held" or "settle" or "user")&&Settings.windows&&Settings.autonomous&&memory.CurrentPersona.NoticesOtherPets()&&
    !Settings.focus&&!QuietCompany&&!holdDialoguePose&&!mind.Quiet&&!DesktopObservationQuiet&&!avatarLoading&&
    !dragging&&!carrying&&!TaskBusy&&!motions.Busy&&!expressionPlayback.Manual&&!controlsVisible&&
    !desktopEditing&&!desktopExpanded&&!DesktopWaiting&&!WatchReportOffered&&pendingQuestion==null&&
@@ -158,11 +158,14 @@ namespace Mori {
 
   bool TryActorQuestion(string prompt,bool grounded=false){
    bool pair=Regex.IsMatch(prompt,@"你们(?:俩|两|分别|都)|你和(?:它|她|那只)|(?:它|她|那只).{0,8}和你");
-   bool other=Regex.IsMatch(prompt,@"那只|另一只|另外一只|旁边.{0,3}(?:那|的)|2[dD].{0,3}(?:鱼|宠)|二维.{0,3}(?:鱼|宠)")||
+   // Bare demonstratives also refer to people, pets and objects mentioned in chat.
+   bool other=Regex.IsMatch(prompt,@"(?:那只|另一只|另外一只|旁边.{0,3}(?:那|的)).{0,5}(?:桌宠|桌伴|大肥鱼|同桌)|2[dD].{0,3}(?:鱼|宠)|二维.{0,3}(?:鱼|宠)")||
+    (actorTopic||PeerReferent!=null)&&Regex.IsMatch(prompt,@"(?:那只|另一只|另外一只)(?=呢|叫|是|还|在|长|穿|[？?，。]|$)")||
     (actorTopic||observedCompanions!=null)&&Regex.IsMatch(prompt,@"(?:她|它|同伴|小伙伴|对方)");
    bool change=Regex.IsMatch(prompt,@"谁.{0,4}(?:变了|换了|还在|不在|走了)|哪只.{0,4}(?:变|还在|换|不在)");
    bool look=Regex.IsMatch(prompt,@"什么样|样子|穿(?:着|的|什么)|长相|外观|造型|头发|发色|眼睛|是谁|叫什么|什么名字|什么角色|什么模型|一样吗|区别|还在|在吗|不见了|在不在|在干什么|在做什么");
-   bool self=Regex.IsMatch(prompt,@"你(?:自己|现在|到底|当前|身上|看起来|穿|长|是|叫|的)");
+   bool self=Regex.IsMatch(prompt,@"你(?:自己|现在|到底|当前|身上|看起来|穿|长|是|叫|的)")&&
+    Regex.IsMatch(prompt,@"什么样|样子|穿(?:着|的|什么)|长相|外观|造型|头发|发色|眼睛|是谁|叫什么|什么名字|什么角色|什么模型|你还在吗|你在不在");
    if(!(change||(look&&(pair||other||self))))return false;
    if(!pair&&!other&&!change&&(grounded||Regex.IsMatch(prompt,@"你在做什么|你现在在做什么")))return false;
    bool inspect=pair||other||change;
