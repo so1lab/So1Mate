@@ -9,8 +9,8 @@ namespace Mori {
   float nextAnyReaction;
 
   void SaveReaction(ReactionProfile input) {
-   if(!string.IsNullOrEmpty(input.motionId)&&memory.Action(input.motionId)?.autonomous!=true)
-    throw new InvalidOperationException("先在动作库允许桌宠自主使用这个动作。");
+   if(!string.IsNullOrEmpty(input.motionId)&&memory.Action(input.motionId)?.localMotion!=true)
+    throw new InvalidOperationException("先在动作库为这个动作开启「自主行为」。");
    var existing=Settings.reactions.Find(r=>r.id==input.id);
    if(existing==null&&Settings.reactions.Count>=12)throw new InvalidOperationException("最多同时管理 12 条自主行为。");
    var face=pet.Expressions.Find(input.expression);
@@ -61,7 +61,7 @@ namespace Mori {
 
   void PlayReaction(ReactionProfile rule,bool preview) {
    string reason=(preview?"预览行为 · ":"自主行为 · ")+rule.name;
-   if(memory.Action(rule.motionId)?.autonomous!=true||!preview&&!MotionApproved(memory.Avatar(Settings.avatarId),rule.motionId)||!TryPlay(rule.motionId,reason))mind.Set("Look",reason,4);
+   if(memory.Action(rule.motionId)?.localMotion!=true||!preview&&!MotionApproved(memory.Avatar(Settings.avatarId),rule.motionId)||!TryPlay(rule.motionId,reason))mind.Set("Look",reason,4);
    Express(rule.expression);
    if(!mind.Quiet&&!memory.Preference("自主行为只做表情")&&!string.IsNullOrEmpty(rule.line))Say(rule.line,3.5f);
   }

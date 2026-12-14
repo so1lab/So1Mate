@@ -27,7 +27,14 @@ namespace Mori {
    string known=ConversationRole(item.id);
    if(known!=null)return known;
    string label=item.label??"";
-   if(item.restSequence||StagedMotion.IsMatch(label))return null;
+   if(item.restSequence||item.danceTail)return null;
+   string key=RoleVocabulary.BaseLabel(label);
+   if(key=="抱臂站立"||key=="抱臂别过脸")return "decline";
+   if(key=="站立说话循环")return "social";
+   if(key=="小跳")return "celebrate";
+   if(key=="展示臂力")return "banter";
+   if(key=="站着打电话"||key=="假装刷手机"||key=="仰头喝水")return "mimic";
+   if(StagedMotion.IsMatch(label)||Regex.IsMatch(label,"坐椅|骷髅|步行|跑动|快跑|碎步|冲锋|提膝|攻击|击打|受击|倒下|起身|持械|躺姿|[①②③④⑤⑥]"))return null;
    var fromName=MotionKinds.FirstOrDefault(rule=>rule.names.IsMatch(label)).role;
    if(fromName!=null)return fromName;
    // The first sentence describes the pose. Later suggestions and source notes can contain other action names.
@@ -36,6 +43,12 @@ namespace Mori {
    return MotionKinds.FirstOrDefault(rule=>rule.names.IsMatch(description)).role;
   }
 
+  // Local reaction rules and ambient behavior never grant extension or RPC access.
+  internal static bool DailyCandidate(ActionProfile action){
+   if(action==null||action.restSequence||action.danceTail)return false;
+   if(action.chatMode!=GestureChatMode.Auto&&action.chatMode!=GestureChatMode.Context)return false;
+   return !string.IsNullOrEmpty(action.catalogIntent)||CatalogRole(action)!=null;
+  }
   internal static bool BroadenMotionDefault(ActionProfile action){
    if(action.chatMode!=Request||action.chatModeCustomized||!Guid.TryParseExact(action.id,"N",out _)||
       CatalogRole(action)==null)return false;

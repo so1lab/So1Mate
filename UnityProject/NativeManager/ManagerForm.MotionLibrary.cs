@@ -18,7 +18,7 @@ internal sealed partial class ManagerForm {
   import.Anchor=AnchorStyles.Top|AnchorStyles.Right;
   var query=Input(card,"查找动作",actionQuery,20,51,197);
   query.AccessibleName="搜索动作";
-  var filter=Choice(card,"分类",20,102,197,new[]{"全部","内置动作","导入动作","允许自主使用"},null);
+  var filter=Choice(card,"分类",20,102,197,new[]{"全部","内置动作","导入动作","自主行为","对话自动筛选","按语境选择","扩展调用"},null);
   filter.SelectedIndex=actionFilter;filter.AccessibleName="动作分类";
   var entries=LibraryList(card,"动作列表",20,162,197,269,33);
   var count=Place(card,TextLabel("",8.5f,false,Muted),21,440,196,20);
@@ -43,7 +43,8 @@ internal sealed partial class ManagerForm {
    actionFilter=filter.SelectedIndex;actionQuery=query.Text;
    var term=actionQuery.Trim();
    visible=state.actions.Where(item=>(actionFilter==0||actionFilter==1&&!IsImported(item)||actionFilter==2&&IsImported(item)||
-    actionFilter==3&&item.autonomous)&&(Matches(item.label,term)||Matches(item.description,term))).ToArray();
+    actionFilter==3&&item.localMotion||actionFilter==4&&item.chatMode==GestureChatMode.Auto||
+    actionFilter==5&&item.chatMode==GestureChatMode.Context||actionFilter==6&&item.autonomous)&&(Matches(item.label,term)||Matches(item.description,term))).ToArray();
    reloading=true;entries.BeginUpdate();
    entries.Items.Clear();entries.Items.AddRange(visible.Select(item=>(object)item.label).ToArray());
    var index=Array.FindIndex(visible,item=>item.id==actionId);
@@ -68,13 +69,14 @@ internal sealed partial class ManagerForm {
   motionLive.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
   ControlRequest draft;
   if(!actionDrafts.TryGetValue(selected.id,out draft))draft=new ControlRequest{text=selected.label,value=selected.speed,second=selected.repetitions,
-   flag=selected.autonomous,enabled=selected.danceTail,description=selected.description,chatMode=selected.chatMode,catalogIntent=selected.catalogIntent};
+   flag=selected.autonomous,localMotion=selected.localMotion,enabled=selected.danceTail,description=selected.description,chatMode=selected.chatMode,catalogIntent=selected.catalogIntent};
   var name=Input(panel,"显示名称",draft.text,0,133,145);
   name.AccessibleName="动作名称";name.MaxLength=16;
   var speed=Number(panel,"速度",(decimal)draft.value,.40m,2m,155,133,72,2);
   var loops=Number(panel,"自主循环次数",(decimal)draft.second,1,12,235,133,101);
-  var free=Toggle(panel,"允许自主使用",draft.flag,0,187,139);
-  var tail=IsImported(selected)?Toggle(panel,"尾巴随舞步摆动",draft.enabled,151,187,168):null;
+  var local=Toggle(panel,"自主行为",draft.localMotion,0,187,109);
+  var free=Toggle(panel,"扩展调用",draft.flag,115,187,109);
+  var tail=IsImported(selected)?Toggle(panel,"舞步摆尾",draft.enabled,228,187,108):null;
   var description=SkillDescription(panel,draft.description,0,223,panel.Width-6);
   var chatUse=SkillChatChoice(panel,draft.chatMode,0,310,169);
   var motionIntent=Choice(panel,"动作意图",179,310,157,MotionIntents.Labels,null);
@@ -82,11 +84,11 @@ internal sealed partial class ManagerForm {
   var message=Place(panel,TextLabel(lastSavedAction==selected.id?"动作已保存。":actionDrafts.ContainsKey(selected.id)?"有未保存的修改":"",9,false,Muted),0,388,panel.Width-6,34);
   message.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
   Func<ControlRequest> read=()=>new ControlRequest{action="motion_save",id=selected.id,text=name.Text,value=(float)speed.Value,
-   second=(float)loops.Value,flag=free.Checked,enabled=tail!=null&&tail.Checked,description=description.Text,chatMode=SkillMode(chatUse),catalogIntent=MotionIntents.Ids[motionIntent.SelectedIndex]};
+   second=(float)loops.Value,hasLocalMotion=true,localMotion=local.Checked,flag=free.Checked,enabled=tail!=null&&tail.Checked,description=description.Text,chatMode=SkillMode(chatUse),catalogIntent=MotionIntents.Ids[motionIntent.SelectedIndex]};
   EventHandler changed=(s,e)=>{
    actionDrafts[selected.id]=read();lastSavedAction=null;message.Text="有未保存的修改";message.ForeColor=LinkInk;
   };
-  name.TextChanged+=changed;speed.ValueChanged+=changed;loops.ValueChanged+=changed;free.CheckedChanged+=changed;
+  name.TextChanged+=changed;speed.ValueChanged+=changed;loops.ValueChanged+=changed;free.CheckedChanged+=changed;local.CheckedChanged+=changed;
   description.TextChanged+=changed;chatUse.SelectedIndexChanged+=changed;motionIntent.SelectedIndexChanged+=changed;if(tail!=null)tail.CheckedChanged+=changed;
   Button save=null;
   save=At(panel,"保存动作",0,365,async ()=>{
@@ -108,7 +110,7 @@ internal sealed partial class ManagerForm {
  void UpdateMotionUI(){
   if(motionLive==null||motionLive.IsDisposed)return;
   var playing=state.actions.Find(item=>item.id==state.previewMotionId);
-  motionLive.Text=playing==null?"可随时点停止结束播放。":(playing.restSequence?"桌面正在播放 · ":"桌面正在循环 · ")+playing.label;
+  motionLive.Text=playing==null?"聊天看「对话用法」，自主行为与扩展分别授权。":(playing.restSequence?"桌面正在播放 · ":"桌面正在循环 · ")+playing.label;
   motionLive.ForeColor=playing==null?Muted:LinkInk;
  }
 }

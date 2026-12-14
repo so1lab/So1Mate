@@ -345,7 +345,7 @@ internal sealed partial class ManagerForm : Form {
   var expression=Choice(behavior,"表情",300,107,107,faces.Select(e=>e.label),null);
   expression.SelectedIndex=activeFace==null?0:faces.IndexOf(activeFace);
   var seconds=Number(behavior,"冷却（秒）",(decimal)rule.cooldown,6,300,419,107,87);
-  var freeClips=state.actions.Where(a=>a.autonomous).ToList();
+  var freeClips=state.actions.Where(a=>a.localMotion).ToList();
   var clip=Choice(behavior,"动作",20,171,164,new[]{"使用本地探头"}.Concat(freeClips.Select(a=>a.label)),null);
   clip.SelectedIndex=freeClips.FindIndex(a=>a.id==rule.motionId)+1;
   var line=Input(behavior,"台词（可空）",rule.line,196,171,305);

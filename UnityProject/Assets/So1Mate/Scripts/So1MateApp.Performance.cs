@@ -169,7 +169,8 @@ namespace Mori {
    .Select(l=>l.response).GroupBy(r=>r.id).Take(3).Select(g=>g.First());
   static string[] PlayedChannels(ResponseRecord owner)=>owner.effects?
    .Where(e=>(e.channel is "action" or "expression" or "gaze") && (e.state is "completed" or "shown" or "started"))
-   .Select(e=>e.channel+"="+(e.channel=="expression"&&!string.IsNullOrEmpty(e.variantId)?e.variantId:e.target)).ToArray()??Array.Empty<string>();
+   .Select(e=>e.channel+"="+((e.channel=="expression"||e.channel=="action"&&
+     (Guid.TryParseExact(e.variantId,"N",out _)||DesktopMotions.BuiltInIndex(e.variantId??"")>=0))&&!string.IsNullOrEmpty(e.variantId)?e.variantId:e.target)).ToArray()??Array.Empty<string>();
   void VaryDelivery(PerformanceDraft d){
    if(d.intent is not ("tease" or "curious" or "share" or "surprise"))return;
    var used=RecentShows().SelectMany(PlayedChannels).ToArray();
@@ -320,6 +321,7 @@ namespace Mori {
    void Started(){
     if(stage!=run||run.clip!=effect)return;
     effect.state=owner.actionResult="started";effect.startedUtc=DateTime.UtcNow.ToString("o");
+    NoteDailyClip(clip.id);
     lastChatMotion=clip.id;nextChatMotion=Time.time+2.4f;lastChatMotionUntil=Time.time+15;
     recentRoleMotions[clip.id]=Time.time+35;
     var face=run.channels.Find(e=>e.channel=="expression");

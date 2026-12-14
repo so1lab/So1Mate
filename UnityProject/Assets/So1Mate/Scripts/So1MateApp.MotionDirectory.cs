@@ -144,6 +144,7 @@ namespace Mori {
    bool started=TryPlay(hint.id,"对话回应",ActionPlayback.Once,
     finished:status=>{if(activeDialogueClip==response)activeDialogueClip=null;SetGestureReceipt(response,status);},
     started:()=>{
+     NoteDailyClip(hint.id);
      activeDialogueClip=response;SetGestureReceipt(response,"started");
      bool grouped=GestureMemory.IsActionRole(hint.role);
      lastChatMotion=hint.id;nextChatMotion=UnityEngine.Time.time+(grouped?2.4f:5);lastChatMotionUntil=UnityEngine.Time.time+15;

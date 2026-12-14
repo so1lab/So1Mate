@@ -28,7 +28,28 @@ namespace Mori {
    ["抱臂偷偷看"]="sour",["嘘小声点"]="hush tease",["指尖碰一碰"]="shy expect",["赌气跺脚"]="sour",
    ["捂脸偷瞄"]="caught shy",["隔空摸摸头"]="comfort",["想插话又收手"]="hesitate caught",
    ["左右比一比"]="compare",["双掌轻压"]="comfort",["举掌等击掌"]="celebrate",
-   ["侧耳听你说"]="listen",["张开手求抱"]="hug"
+   ["侧耳听你说"]="listen",["张开手求抱"]="hug",
+   ["抱臂别过脸"]="sour decline",["抱臂站立"]="deadpan sour",["背手害羞"]="shy grateful",
+   ["捧脸卖萌"]="expect tease",["胸前小爱心"]="grateful hug",["叉腰得意"]="proud tease",
+   ["侧身寻人"]="expect compare",["侧身展示"]="explain proud",["指尖想一想"]="hesitate idea",
+   ["歪头托腮"]="listen hesitate",["低头害羞"]="shy caught",["抬手张望"]="expect",
+   ["双手掩嘴"]="startle caught",["低头掩面"]="caught shy",["握拳打气"]="promise celebrate",
+   ["开心转圈"]="celebrate",["举拳庆祝"]="celebrate proud",["双臂欢呼"]="celebrate",
+   ["张手鼓掌"]="celebrate grateful",["高举手招呼"]="expect",["双手挥一挥"]="tease expect",
+   ["边说边比划"]="explain compare",["正面讲解"]="explain",["双手讲解"]="explain compare",
+   ["左手讲解"]="compare explain",["右手讲解"]="explain compare",["举手插话"]="idea",
+   ["伸手指一指"]="idea explain",["空中写字"]="explain",["站立说话循环"]="explain",
+   ["侧头倾听"]="listen",["转头环视"]="compare hesitate",["轻摆换重心"]="listen relief",
+   ["侧倾耸肩"]="deadpan hesitate",["耸肩摊手"]="deadpan decline",["迟疑再摇头"]="decline hesitate",
+   ["短促摇头"]="decline",["笑弯了腰"]="laugh",["躲猫猫露面"]="tease caught",
+   ["受惊回看"]="startle",["俏皮侧身亮相"]="tease proud",["惊喜举臂"]="celebrate startle",
+   ["俯身致谢"]="grateful",["弯腰致意"]="grateful",["伸展打哈欠"]="sleepy relief",
+   ["短促拍手"]="celebrate",["热烈拍手"]="celebrate",["连续拍手"]="celebrate",
+   ["低头失落"]="shy",["斟酌点头"]="listen hesitate",["点头应声"]="listen",
+   ["干脆地点头"]="promise",["慢半拍点头"]="listen",["站立稍回神"]="blank",
+   ["展示臂力"]="proud",["做记录"]="listen",["小跳"]="celebrate",["受惊"]="startle",
+   ["比划"]="explain",["换重心"]="relief listen",["短拍律动"]="tease",
+   ["站姿摇头"]="decline",["站姿点头"]="listen",["举双手欢呼"]="celebrate"
   };
   static readonly Dictionary<string,string> Roles=new(){
    ["banter"]="tease",["hesitate"]="hesitate",["laugh"]="laugh",["decline"]="decline",["celebrate"]="celebrate",
@@ -56,8 +77,9 @@ namespace Mori {
    return fallback!=null&&Roles.TryGetValue(fallback,out var role)?new[]{role}:Array.Empty<string>();
   }
   internal static string[] Face(ExpressionProfile face)=>Tags(face.label,face.description,Faces);
-  internal static bool Authored(MotionCapabilityView h)=>Actions.ContainsKey(h.label??"")||h.description?.Contains("[cue:")==true;
-  internal static string[] Move(MotionCapabilityView h)=>Tags(h.label,h.description,Actions,h.intent);
+  internal static string BaseLabel(string label)=>(label??"").Split('·')[0].Trim();
+  internal static bool Authored(MotionCapabilityView h)=>Actions.ContainsKey(BaseLabel(h.label))||h.description?.Contains("[cue:")==true;
+  internal static string[] Move(MotionCapabilityView h)=>Tags(BaseLabel(h.label),h.description,Actions,h.intent);
   internal static string[] CustomTones(ExpressionProfile face){
    var tags=Face(face);
    return tags.Length==0?null:tags.Concat(tags.Select(Tone)).Where(t=>t!=null).Distinct().ToArray();
@@ -103,12 +125,30 @@ namespace Mori {
    }
    return options.Select(h=>(h,score:Score(h))).Where(t=>t.score> -500).OrderByDescending(t=>t.score).Select(t=>t.h.id).FirstOrDefault();
   }
+  // Count a performance only after the animation has actually started. Selection alone does not spend it.
+  readonly List<string> playedDailyClips=new();
+  void NoteDailyClip(string id){
+   playedDailyClips.Remove(id);playedDailyClips.Insert(0,id);
+   if(playedDailyClips.Count>18)playedDailyClips.RemoveAt(18);
+  }
+  int DailyPenalty(string id){
+   int rank=playedDailyClips.IndexOf(id);
+   return rank<0?0:Math.Max(8,60-rank*3);
+  }
+  static string MotionFamily(string label){
+   string key=RoleVocabulary.BaseLabel(label);
+   foreach(string word in new[]{"点头","摇头","讲解","拍手","鼓掌","比划","挥手","摊手","挥别","欢呼","换重心","抱臂","举臂","打哈欠"})
+    if(key.Contains(word))return word=="鼓掌"?"拍手":word=="比划"?"讲解":word;
+   return key;
+  }
   GestureHint PickMove(GesturePlan plan,string cue,string preferred=null,string face=null,string intent=null,string avoid=null,bool clipsOnly=false){
    if(plan==null||plan.still||plan.epoch!=bodyEpoch||plan.avatarRevision!=gestureAvatarRevision||holdDialoguePose)return null;
    var avatar=memory.Avatar(Settings.avatarId);
    var specific=Lookup(plan.actions,preferred);
    var faceHint=Lookup(plan.expressions,face);
    var used=RecentShows().SelectMany(PlayedChannels).ToArray();
+   var recent=used.Where(k=>k.StartsWith("action=",StringComparison.Ordinal)).Select(k=>k.Substring(7)).ToArray();
+   var families=recent.Select(id=>MotionFamily(memory.Action(id)?.label)).Where(x=>x.Length>0).ToArray();
    int Score(GestureHint h){
     bool paired=faceHint?.description?.Contains("搭配「"+h.label+"」")==true;
     bool exact=HasCue(h,cue);
@@ -120,7 +160,10 @@ namespace Mori {
     if(h.id==avoid)score-=90;
     if(exact&&h.cues.Length>1)score+=3;
     if(exact&&RoleVocabulary.Authored(h.variant))score+=9;
-    return score-48*used.Count(s=>s=="action="+h.id||s=="action="+h.variant.intent);
+    // A family penalty breaks runs of subtly different nods without overriding explicit picks.
+    if(!wanted&&!h.variant.preferred&&families.Contains(MotionFamily(h.label)))score-=46;
+    if(!wanted&&!h.variant.preferred)score-=DailyPenalty(h.id);
+    return score-72*recent.Count(id=>id==h.id||id==h.variant.intent);
    }
    return plan.actions.Where(h=>!h.requested&&h.state=="ready"&&h.variant!=null&&(!clipsOnly||h.variant.adapter=="vrma"))
     .Select(h=>(h,score:Score(h))).Where(t=>t.score> -500).OrderByDescending(t=>t.score)

@@ -162,12 +162,23 @@ namespace Mori {
    return text;
   }
 
+  readonly GestureClipProbe dailyProbe=new();
+  internal bool PrepareLocalMotion(ActionProfile action){
+   if(action.localMotionConfigured)return false;
+   bool changed=GestureMemory.BroadenMotionDefault(action);
+   bool fits=GestureMemory.DailyCandidate(action)&&(DesktopMotions.BuiltInIndex(action.id)>=0||
+    Guid.TryParseExact(action.id,"N",out _)&&dailyProbe.SupportsConversation(AssetPath(action.id,".vrma"),action.speed));
+   bool local=action.autonomous||fits;
+   changed|=local!=action.localMotion;
+   action.localMotion=local;
+   return changed;
+  }
   internal void LoadSkills(string avatarId,List<ExpressionProfile> faces) {
    bool changed=false;
    foreach(var action in Value.actions){
     if(!Value.dailyActionDefaultsChecked)changed|=GestureMemory.UpgradeActionDefault(action);
     changed|=GestureMemory.Seed(action);
-    if(!Value.catalogActionDefaultsChecked)changed|=GestureMemory.BroadenMotionDefault(action);
+    changed|=PrepareLocalMotion(action);
    }
    if(!Value.dailyActionDefaultsChecked){Value.dailyActionDefaultsChecked=true;changed=true;}
    if(!Value.catalogActionDefaultsChecked){Value.catalogActionDefaultsChecked=true;changed=true;}

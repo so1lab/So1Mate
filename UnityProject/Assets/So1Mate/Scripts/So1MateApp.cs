@@ -62,6 +62,7 @@ namespace Mori {
    StartCoroutine(EnterDesktop());
    if(args.Contains("--qa-room")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckRoom(isolatedTest));
    if(args.Contains("--qa-vision")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckScreenVision());
+   if(args.Contains("--qa-variety")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckVariety());
    if(args.Contains("--qa-performance")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckStage(isolatedTest));
    if(args.Contains("--qa-monday")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckMonday(isolatedTest));
    if(args.Contains("--qa-encore")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckEncore(isolatedTest));

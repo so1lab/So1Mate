@@ -15,7 +15,7 @@ namespace Mori {
   public float value, second, third;
   public float expressionWeight;
   public int sinceChatRevision,editorHeightDip,bondRevision;
-  public bool flag, enabled, closeUp, restSequence;
+  public bool flag, enabled, closeUp, restSequence, localMotion, hasLocalMotion;
   public ModelProfile connection;
   public ReactionProfile reaction;
   public AvatarLook look;
@@ -423,7 +423,9 @@ namespace Mori {
   public string id,label,description,chatMode,catalogIntent;
   public float speed=1;
   public int repetitions=1;
+  // autonomous remains the legacy, explicit permission for external callers.
   public bool autonomous,danceTail,restSequence,chatModeCustomized;
+  public bool localMotion,localMotionConfigured;
   public string desktopRestRole;
  }
 

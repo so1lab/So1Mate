@@ -309,6 +309,10 @@ namespace Mori {
      motion.autonomous=request.flag;motion.danceTail=Guid.TryParseExact(motion.id,"N",out _)&&request.enabled;
      motion.description=description;motion.chatMode=request.chatMode??motion.chatMode;
      if(request.chatMode!=null)motion.chatModeCustomized=true;
+     if(request.hasLocalMotion){
+      motion.localMotion=request.localMotion;
+      motion.localMotionConfigured=true;
+     }else if(request.flag&&!motion.localMotionConfigured)motion.localMotion=true;
      memory.Save();return "动作配置已保存。";
     case "reaction":
      SaveReaction(request.reaction??new ReactionProfile{id=Settings.reactions.FirstOrDefault()?.id,motionId=request.id,
@@ -519,7 +523,7 @@ namespace Mori {
     Destroy(instance.gameObject);
     if(clip==null||clip.length<=0)throw new InvalidOperationException("片段没有可播放的动画。");
     var action=new ActionProfile{id=id,label=Limit(Path.GetFileNameWithoutExtension(source),16),restSequence=restSequence,desktopRestRole=restSequence?PetMemory.DesktopRestRole(Path.GetFileNameWithoutExtension(source)):null};
-    GestureMemory.Seed(action);memory.Value.actions.Add(action);memory.Save();
+    GestureMemory.Seed(action);memory.PrepareLocalMotion(action);memory.Value.actions.Add(action);memory.Save();
     managerNotice="动作已导入。自动用法会根据动作说明、片段和当前模型筛选。";
    } catch(Exception e) {Debug.LogWarning("Motion import: "+e.GetType().Name);memory.Value.actions.RemoveAll(a=>a.id==id);if(File.Exists(path))File.Delete(path);managerNotice="VRMA 无法导入。";}
   }
@@ -540,12 +544,12 @@ namespace Mori {
    return true;
   }
 
-  bool TryPlay(string id,string reason,ActionPlayback mode=ActionPlayback.Configured,Action<string> finished=null,Action started=null) {
+  bool TryPlay(string id,string reason,ActionPlayback mode=ActionPlayback.Configured,Action<string> finished=null,Action started=null,bool ambient=false) {
    var motion=memory.Action(id);
    if(!CanPerform||motion==null||motion.restSequence&&!RestFitsDesktop(motion.desktopRestRole??PetMemory.DesktopRestRole(motion.label)))return false;
-   mind.Set("Idle",reason,7);
+   if(!ambient)mind.Set("Idle",reason,7);
    int index=DesktopMotions.BuiltInIndex(id);
-   motions.Play(index,message=>Say(message),customPath:index<0?memory.AssetPath(id,".vrma"):null,
+   motions.Play(index,message=>{if(!ambient)Say(message);},customPath:index<0?memory.AssetPath(id,".vrma"):null,
     speed:motion.speed,repetitionsOverride:mode==ActionPlayback.Once?1:motion.repetitions,danceTail:motion.danceTail,
     loopPreview:mode==ActionPlayback.Loop,onFinish:finished,restSequence:motion.restSequence,
     softSeat:motion.restSequence&&(motion.desktopRestRole??PetMemory.DesktopRestRole(motion.label))=="sit",onStarted:started);

@@ -17,7 +17,7 @@ namespace Mori {
    internal IntPtr window;
    internal float start,until,stamp;
    internal AutonomousExperience entry;
-   internal bool rendered;
+   internal bool rendered,ambientClip;
   }
   LifeSession living;
   LifeView lifeSnapshot;
@@ -194,6 +194,44 @@ namespace Mori {
   }
   bool PointerClose;
   bool HasExperience=>RecentEpisodes()!=null||RecentLife()!=null||CurrentLifeView?.goal!=null||CurrentLifeView?.idea!=null;
+  float nextCompanyGesture;
+  static int CompanyFit(string label,string motive){
+   // Only self-contained, stationary gestures. No props, greetings, speech or pretend tasks.
+   return RoleVocabulary.BaseLabel(label) switch{
+    "歪头托腮" or "指尖想一想"=>motive=="satisfied"?5:4,
+    "转头环视"=>motive=="satisfied"?5:2,
+    "伸展打哈欠"=>DateTime.Now.Hour>=22||DateTime.Now.Hour<6?6:0,
+    "换重心" or "轻摆换重心" or "站立稍回神" or "站立待机甲" or "站立待机乙" or "自然站立待机"=>3,
+    "侧头倾听" or "指尖碰一碰"=>4,
+    _=>0
+   };
+  }
+  void TryCompanyGesture(LifeSession a){
+   if(a!=living||a.entry==null||a.choice.kind!="company"||a.choice.motive=="low_interruption"||
+      Time.unscaledTime<nextCompanyGesture||a.until-Time.time<5.5f||!PresentationNow.AutomaticReaction||
+      LifeEngaged||LifeQuiet||stage!=null||dialogueWalk!=null||sharingNow||SocialGaze||placedHigh||perched||
+      !CanPerform||!CanStyleBody||desktopObservation?.fullscreen==true||a.source.life?.game==true)return;
+   var avatar=memory.Avatar(Settings.avatarId);
+   ActionProfile best=null;int score=int.MinValue;
+   foreach(var action in memory.Value.actions){
+    if(!action.localMotion||action.danceTail||action.restSequence)continue;
+    int fit=CompanyFit(action.label,a.choice.motive);
+    if(fit==0||!MotionApproved(avatar,action.id))continue;
+    if(DesktopMotions.BuiltInIndex(action.id)<0&&!gestureClipProbe.SupportsConversation(memory.AssetPath(action.id,".vrma"),action.speed))continue;
+    int value=fit*5-DailyPenalty(action.id);
+    if(value>score){best=action;score=value;}
+   }
+   if(best==null)return;
+   a.ambientClip=true;
+   if(!TryPlay(best.id,"安静陪伴",ActionPlayback.Once,
+     finished:status=>a.ambientClip=false,
+     started:()=>{
+      if(a!=living||!a.ambientClip)return;
+      nextCompanyGesture=Time.unscaledTime+90;
+      NoteDailyClip(best.id);
+      a.entry.action="站着陪用户，做了「"+best.label+"」的动作";
+     },ambient:true))a.ambientClip=false;
+  }
   void ConfirmLife(LifeSession a){
    var id=a.source.persona;
    if(!lifeRecords.TryGetValue(id,out var list))lifeRecords[id]=list=new();
@@ -215,12 +253,14 @@ namespace Mori {
    if(list.Count>=5)list.RemoveAt(0);
    list.Add(item);a.entry=item;
    ConfirmGreeting(c);
+   if(c.kind=="company")TryCompanyGesture(a);
    LifeReceipt(a.source,c.kind,"started");
    if(c.kind!="company")AddEvent("自主 · "+item.action+" · "+item.motive);
   }
   void FinishLife(string outcome,string result){
    var a=living;if(a==null)return;
    living=null;
+   if(a.ambientClip)motions.Stop("陪伴动作结束");
    if(a.entry!=null){
     a.entry.result=result;
 
@@ -274,7 +314,7 @@ namespace Mori {
     "wave"=>mind.State=="Wave"&&!motions.ManualBusy&&(a.entry!=null||pet.WavingHandRaised()),
     "observe"=>mind.State=="Look"&&a.rendered&&!SocialGaze,
     "listen"=>MusicSwayAllowed&&a.rendered,
-    "company"=>mind.State=="Idle"&&!motions.ManualBusy,
+    "company"=>mind.State=="Idle"&&(!motions.ManualBusy||a.ambientClip),
     _=>false
    };
    if(a.choice.motive=="greet"&&(CurrentLifeView?.goal?.phase=="closed"||!PointerClose&&k=="observe"||SocialGaze||desktopObservation is {windowAvailable:true,idleSeconds:>=0 and <5})){
