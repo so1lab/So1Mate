@@ -11,13 +11,21 @@ namespace Mori {
   Quaternion headBefore;
   bool changedHead;
 
-  internal void Bind(UniHumanoid.Humanoid humanoid,Transform model){
+  internal void Bind(UniHumanoid.Humanoid humanoid,Transform model,BodyFit fit){
    facing=model;head=humanoid.GetBoneTransform(HumanBodyBones.Head);
-   arms=new SeatedArms(humanoid);
+   arms=new SeatedArms(humanoid,fit);
   }
 
   internal void Play(AnimationState state)=>playback=state;
-  internal void Stop(){RestoreHead();playback=null;}
+  bool listening;
+  float cueAt=-10;
+  string reaction;
+  internal void Attend(bool active,string cue){
+   listening=active;
+   if(!active){reaction=null;cueAt=-10;}
+   else if(cue!=null){reaction=cue;cueAt=Time.time;}
+  }
+  internal void Stop(){Attend(false,null);RestoreHead();playback=null;}
   internal void RestoreHead(){
    if(!changedHead)return;
    head.localRotation=headBefore;changedHead=false;
@@ -33,6 +41,12 @@ namespace Mori {
    if(head==null)return;
    headBefore=head.localRotation;changedHead=true;
    var look=Quaternion.AngleAxis(4+Mathf.Sin(t*7)*3,Vector3.up)*Quaternion.AngleAxis(5,Vector3.forward);
+   if(listening){
+    float pulse=Mathf.Sin(Mathf.PI*Mathf.Clamp01((Time.time-cueAt)/1.08f));
+    float tilt=reaction is "expect" or "idea" or "tease" or "hesitate"?7:0;
+    float pitch=reaction=="startle"?-8:tilt==0?7:2;
+    look=Quaternion.Euler(1.3f*Mathf.Sin(Time.time*1.65f)+pitch*pulse,2*Mathf.Sin(Time.time*.9f),2+tilt*pulse);
+   }
    head.rotation=Quaternion.Slerp(head.rotation,look*head.rotation,weight);
   }
  }
@@ -41,9 +55,10 @@ namespace Mori {
   readonly Transform hips;
   readonly Arm left,right;
 
-  internal SeatedArms(UniHumanoid.Humanoid rig){
-   hips=rig.GetBoneTransform(HumanBodyBones.Hips);
-   left=new Arm(rig,true);right=new Arm(rig,false);
+  internal SeatedArms(UniHumanoid.Humanoid rig,BodyFit fit):this(rig.GetBoneTransform,fit){}
+  internal SeatedArms(System.Func<HumanBodyBones,Transform> rig,BodyFit fit){
+   hips=rig(HumanBodyBones.Hips);
+   left=new Arm(rig,true,fit);right=new Arm(rig,false,fit);
   }
 
   internal void RestOnLegs(Transform frame,float weight,bool onLedge,float leftWeight=1,float rightWeight=1){
@@ -63,11 +78,13 @@ namespace Mori {
 
   sealed class Arm {
    readonly Transform shoulder,elbow,wrist,knee;
-   internal Arm(UniHumanoid.Humanoid rig,bool left){
-    shoulder=rig.GetBoneTransform(left?HumanBodyBones.LeftUpperArm:HumanBodyBones.RightUpperArm);
-    elbow=rig.GetBoneTransform(left?HumanBodyBones.LeftLowerArm:HumanBodyBones.RightLowerArm);
-    wrist=rig.GetBoneTransform(left?HumanBodyBones.LeftHand:HumanBodyBones.RightHand);
-    knee=rig.GetBoneTransform(left?HumanBodyBones.LeftLowerLeg:HumanBodyBones.RightLowerLeg);
+   readonly BodyFit fit;
+   internal Arm(System.Func<HumanBodyBones,Transform> rig,bool left,BodyFit fit){
+    this.fit=fit;
+    shoulder=rig(left?HumanBodyBones.LeftUpperArm:HumanBodyBones.RightUpperArm);
+    elbow=rig(left?HumanBodyBones.LeftLowerArm:HumanBodyBones.RightLowerArm);
+    wrist=rig(left?HumanBodyBones.LeftHand:HumanBodyBones.RightHand);
+    knee=rig(left?HumanBodyBones.LeftLowerLeg:HumanBodyBones.RightLowerLeg);
    }
    internal void Place(Vector3 hip,Transform model,float weight,float alongLeg,bool waist=false){
     if(shoulder==null||elbow==null||wrist==null||(!waist&&knee==null))return;
@@ -78,7 +95,7 @@ namespace Mori {
     var outward=Vector3.ProjectOnPlane(origin-hip,Vector3.up);
     outward=Vector3.Project(outward,model.right).normalized;
     var target=waist?WaistTarget(hip,origin,model,outward,span):
-     Vector3.Lerp(hip,knee.position,alongLeg)+outward*(span*.25f)+Vector3.up*(span*.17f)+model.forward*(span*.10f);
+     Vector3.Lerp(hip,knee.position,alongLeg)+outward*(span*Mathf.Lerp(.25f,.085f,fit.Weight))+Vector3.up*(span*Mathf.Lerp(.17f,.105f,fit.Weight))+model.forward*(span*Mathf.Lerp(.10f,.04f,fit.Weight));
     var displacement=target-origin;
     if(displacement.sqrMagnitude<.000001f)return;
     float distance=Mathf.Clamp(displacement.magnitude,Mathf.Abs(upper-lower)+span*.03f,span*.94f);
@@ -100,11 +117,14 @@ namespace Mori {
     return span>.001f&&Vector3.Dot(elbow.position-wrist.position,outward)>span*.10f&&
      Vector3.Distance(wrist.position,target)<span*.24f;
    }
-   static Vector3 WaistTarget(Vector3 hip,Vector3 shoulderPosition,Transform frame,Vector3 outward,float span){
+   Vector3 WaistTarget(Vector3 hip,Vector3 shoulderPosition,Transform frame,Vector3 outward,float span){
     var shoulderOffset=shoulderPosition-hip;
     float height=Mathf.Max(span*.36f,Vector3.Dot(shoulderOffset,frame.up)-span*.62f);
     float side=Mathf.Max(span*.42f,Vector3.Dot(shoulderOffset,outward)-span*.07f);
-    return hip+outward*side+frame.up*height+frame.forward*(span*.31f);
+    float halfWidth=Mathf.Abs(Vector3.Dot(shoulderOffset,outward));
+    side=Mathf.Lerp(side,halfWidth*fit.Side*2,fit.Weight);
+    height=Mathf.Lerp(height,Vector3.Dot(shoulderOffset,frame.up)*.25f,fit.Weight);
+    return hip+outward*side+frame.up*height+frame.forward*(span*Mathf.Lerp(.31f,.16f,fit.Weight));
    }
    static void Rotate(Transform start,Transform end,Vector3 target,float weight){
     var current=end.position-start.position;var desired=target-start.position;

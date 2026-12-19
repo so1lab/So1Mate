@@ -211,6 +211,7 @@ namespace Mori {
     if(DateTime.UtcNow>request.Deadline)request.Result.TrySetResult(null);
     else request.Result.TrySetResult(HandleExtensionRpc(request.Json));
    }
+   TickTaskSequence();
    TickCapabilities();
    for(int i=0;i<extensionQueue.Count;i++){
     var work=extensionQueue[i];

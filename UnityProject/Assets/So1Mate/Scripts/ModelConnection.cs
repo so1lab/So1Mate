@@ -10,32 +10,55 @@ using UnityEngine.Networking;
 namespace Mori {
  internal sealed class ModelConnection : IConversationBackend {
   readonly Func<string> directory,persona;
+  internal static string PipeScope(string home,string identity,ModelProfile profile)=>
+   home+"\n"+identity+"\n"+JsonUtility.ToJson(profile);
   public ModelConnection(Func<string> directory,Func<string> persona){this.directory=directory;this.persona=persona;}
   public IEnumerator Ask(ModelProfile profile,ConversationTurn turn,Action<ConversationResult> finished){
    var timer=System.Diagnostics.Stopwatch.StartNew();
    bool vision=turn.screens!=null;
-   var job=new ModelJob{vision=vision,screens=turn.screens,performanceV2=turn.performanceV2,profile=profile,prompt=turn.Prompt,context=turn.Context,history=turn.History,test=turn.Test,afterChoice=turn.AfterChoice,
+   var job=new ModelJob{speechProtocol=1,traceId=turn.traceId,turnId=turn.traceId,batchId=turn.batchId,inputRevision=turn.inputCount,parentId=turn.parentId,vision=vision,screens=turn.screens,performanceV2=turn.performanceV2,profile=profile,prompt=turn.Prompt,context=turn.Context,history=turn.History,test=turn.Test,afterChoice=turn.AfterChoice,
     attachment=turn.Prompt.StartsWith("【用户提供的附件资料】",StringComparison.Ordinal),directory=directory(),persona=persona()};
+   job.taskMenu=turn.taskMenu;
+   job.recovery=turn.recovery;
+   var frames=turn.Progress==null?null:new System.Collections.Concurrent.ConcurrentQueue<string>();
+   if(frames!=null){job.liveProtocol=1;job.prepareAudio=turn.prepareAudio;}
    string payload=JsonUtility.ToJson(job);
    job.screens=null;turn.screens=null;
    string core=WorkerCall.CorePath;
-   var task=System.Threading.Tasks.Task.Run(()=>WorkerCall.Run(core,vision?"--vision":"--model",payload,turn.Test?35000:50000,turn.Cancellation));
-   while(!task.IsCompleted)yield return null;
+   bool pipe=turn.useModelPipe&&job.liveProtocol==1&&job.performanceV2&&job.prepareAudio&&!vision&&
+    !job.test&&!job.attachment&&!job.afterChoice&&profile?.provider=="deepseek"&&!string.IsNullOrWhiteSpace(job.turnId);
+   string scope=PipeScope(job.directory,job.persona,profile);
+   var task=System.Threading.Tasks.Task.Run(()=>WorkerCall.RunModel(core,vision?"--vision":"--model",payload,turn.Test?35000:50000,
+    turn.Cancellation,frames==null?null:frames.Enqueue,scope,pipe?job.turnId:null));
+   void DrainProgress(){
+    while(frames!=null&&!turn.Cancellation.IsCancellationRequested&&frames.TryDequeue(out var line)){
+     ModelProgress frame;
+     try{frame=JsonUtility.FromJson<ModelProgress>(line);}catch(ArgumentException){continue;}
+     if(frame?.version==1&&frame.turn==turn.traceId&&frame.revision==turn.inputCount)turn.Progress(frame);
+    }
+   }
+   while(!task.IsCompleted){
+    DrainProgress();
+    yield return null;
+   }
    var result=new ConversationResult{Milliseconds=(int)timer.ElapsedMilliseconds};
    if(task.IsFaulted){_=task.Exception;result.Error="模型执行组件未能完成请求，请检查本地服务或重试。";}
-   if(turn.Cancellation.IsCancellationRequested)yield break;
+   if(turn.Cancellation.IsCancellationRequested||task.IsCanceled)yield break;
    if(result.Error==null){
     try{
      var wire=JsonUtility.FromJson<ModelWireResult>(task.Result);
      if(wire==null||wire.version!=1)result.Error="模型执行组件返回了不兼容的结果。";
      else if(!string.IsNullOrEmpty(wire.error))result.Error=wire.error;
-     else if(vision&&(wire.status==400||wire.status==422||wire.status==413))result.Error="服务未接受全屏图片（HTTP "+wire.status+"）。请检查模型是否支持图片以及图片大小。";
+     else if(vision&&(wire.status==400||wire.status==422||wire.status==413))result.Error="服务未接受图片（HTTP "+wire.status+"）。请检查模型是否支持图片以及图片大小。";
      else if(wire.status!=200)result.Error=Explain(wire.status,null);
      else if(vision&&!wire.visionRead)result.Error="当前核心未确认处理图片，请更新核心。";
-     else {result.Reply=wire.reply;result.Input=wire.input;result.Output=wire.output;result.History=wire.history;}
+     else {result.Reply=wire.reply;result.Speech=wire.speech;result.Input=wire.input;result.Output=wire.output;result.History=wire.history;}
     }catch(ArgumentException){result.Error="模型执行组件返回了无效结果。";}
    }
-   finished(result);
+   // The final frame may arrive in the same render interval as the plan.
+   // Let a confirmed plan adopt it instead of starting synthesis from zero.
+   if(result.Error==null&&result.Reply!=null&&result.Speech?.mode=="allow")DrainProgress();
+   if(!turn.Cancellation.IsCancellationRequested)finished(result);
   }
 
   static string Explain(long code,string error) {

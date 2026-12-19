@@ -12,6 +12,7 @@ namespace Mori {
    public string lens,bridge,mood,theme;
    [NonSerialized] public string reviewId,topicSource;
    [NonSerialized] public int generation;
+   [NonSerialized] public Invitation opportunity;
   }
   CancellationTokenSource shareWorker;
   bool sharingNow=>shareWorker!=null;
@@ -22,7 +23,10 @@ namespace Mori {
    Settings.connection is {enabled:true,provider:"deepseek",includeMemory:true,desktopBubble:true}&&
    hasApiKey&&!memory.Preference("自主行为只做表情")&&!ShareQuietToday;
   bool ShareQuietToday=>memory.Value.relationships.Exists(r=>r.personaId==memory.CurrentPersonaId&&r.quietDay==Today);
-  bool ShareBudget=>!Settings.shareAwaiting&&Settings.shareNextUtc<=DateTime.UtcNow.Ticks&&
+  string pendingShareText;
+  bool sharePainted;
+  bool ShareBudget=>Settings.shareRetryUtc<=DateTime.UtcNow.Ticks&&
+   (Settings.shareAttemptDay!=ShareDay||Settings.shareAttempts<4)&&!Settings.shareAwaiting&&Settings.shareNextUtc<=DateTime.UtcNow.Ticks&&
    (Settings.shareDay!=ShareDay||Settings.shareCount<2);
   bool ShareMoment=>AttentionNow?.hush!=true&&!LifeQuiet&&!LifeEngaged&&activity==null&&living==null&&FreeToRoam&&
    PresentationNow.AutomaticReaction&&!SocialGaze&&!dragging&&mind.State=="Idle"&&
@@ -146,7 +150,8 @@ namespace Mori {
    ChooseShareStyle(plan,reply,facts,out var face,out var motion);
    owner.expression=face;owner.action=motion?.id;
    AttachTurnPlan(owner,BuildTurnPlan(line,action:owner.action,expression:face));
-   AddChat("assistant",line,"主动分享 · DeepSeek",owner);
+   SkipSpeech(owner,"silent_share");
+   AddChat("assistant",line,"主动分享 · DeepSeek",owner,silent:true);
    if(desktopReply==line&&ShareDesktop()&&!holdDialoguePose)
    {
     ApplyChatGesture(plan,face,motion?.id,owner);
@@ -157,6 +162,9 @@ namespace Mori {
   void TryShareLife(CoreEvent e,LifeShare offer,float stamp){
    if(offer==null||!e.life.canShare||!Current(e)||!CanChooseLife||!ShareEligible||stamp!=mind.Until||
       !ShareDesktop()||string.IsNullOrEmpty(offer.ticket)||string.IsNullOrEmpty(offer.kind))return;
+   if(!string.IsNullOrEmpty(offer.conversationRef)){
+    RespondToConversation(e,offer,stamp);return;
+   }
    if(!string.IsNullOrEmpty(offer.topicSource)){
     var t=TopicEvidence(offer.kind,offer.topicSource);
     if(t==null||Settings.questionNextUtc>DateTime.UtcNow.Ticks||!e.life.topicsEnabled||e.id!=offer.ticket||string.IsNullOrEmpty(offer.lens)||
@@ -192,12 +200,11 @@ namespace Mori {
   }
   void RequestShare(CoreEvent e,float stamp,AutonomousExperience item,ShareFacts facts){
    facts.mood=Feeling?.feeling;
-   var job=new ModelJob{profile=Settings.connection,prompt=facts.kind,context=JsonUtility.ToJson(facts),
+   var job=new ModelJob{traceId=item?.ticket??e.id,parentId=e.id,profile=Settings.connection,prompt=facts.kind,context=JsonUtility.ToJson(facts),
     shareLife=true,askTopic=facts.topicSource!=null,shareReflection=facts.reviewId!=null,persona=e.persona,directory=profileDirectory};
-   // Reserve before sending. Failed, cancelled and silent attempts also cost budget.
-   if(Settings.shareDay!=ShareDay){Settings.shareDay=ShareDay;Settings.shareCount=0;}
-   if(facts.topicSource!=null)Settings.questionNextUtc=DateTime.UtcNow.AddDays(1).Ticks;
-   Settings.shareCount++;Settings.shareNextUtc=DateTime.UtcNow.AddHours(1).Ticks;
+   // Bound provider work independently of delivered messages.
+   if(Settings.shareAttemptDay!=ShareDay){Settings.shareAttemptDay=ShareDay;Settings.shareAttempts=0;}
+   Settings.shareAttempts++;Settings.shareRetryUtc=DateTime.UtcNow.AddMinutes(15).Ticks;
    try{memory.Save();}catch(Exception){shareOutcome="save_failed";return;}
    StartCoroutine(GenerateShare(e,stamp,chatRevision,JsonUtility.ToJson(job),item,facts));
   }
@@ -210,7 +217,8 @@ namespace Mori {
    string core=WorkerCall.CorePath;
    bool StillSafe()=>!source.IsCancellationRequested&&Current(e)&&revision==chatRevision&&stamp==mind.Until&&
     ShareEnabled&&ShareMoment&&(facts.reviewId==null||StoryValid(facts.reviewId,kind))&&
-    (topic?facts.generation==diaryGeneration&&TopicEvidence(kind,facts.topicSource)!=null:Time.realtimeSinceStartup-item.at<=80)&&(topic&& !string.IsNullOrEmpty(facts.theme)||CurrentLifeView?.interests?.Any(i=>i.kind==kind&&i.signal>=0)==true);
+    (topic?facts.generation==diaryGeneration&&(facts.opportunity!=null?InvitationCurrent(facts.opportunity):
+     TopicEvidence(kind,facts.topicSource)!=null):Time.realtimeSinceStartup-item.at<=80)&&(topic&& !string.IsNullOrEmpty(facts.theme)||CurrentLifeView?.interests?.Any(i=>i.kind==kind&&i.signal>=0)==true);
    try{
     var task=Task.Run(()=>WorkerCall.Run(core,"--model",payload,16000,source.Token));
     float checkAt=0;
@@ -235,16 +243,40 @@ namespace Mori {
       (topic?line.Count(ch=>ch=='？'||ch=='?')!=1||!line.EndsWith("？"):line.IndexOfAny(new[]{'？','?'})>=0)||
       line.IndexOfAny(new[]{'\r','\n','<','>','{','}'})>=0||
       conversation.Any(x=>x.role=="assistant"&&x.text==line)){shareOutcome="silent";yield break;}
-    Settings.shareAwaiting=true;
-    try{memory.Save();}catch(Exception){shareOutcome="save_failed";yield break;}
-    var owner=new ResponseRecord{id=Guid.NewGuid().ToString("N"),personaId=e.persona,goal="主动分享",delivery="normal",
+    // Tentative surface only. Don't put an invisible question into chat or memory.
+    pendingShareText=line;sharePainted=false;
+    SetDesktopReply(line,memory.CurrentPersona.name,8,true);
+    float paintDeadline=Time.unscaledTime+1.5f;
+    while(!sharePainted&&desktopReply==line&&!source.IsCancellationRequested&&Current(e)&&
+      revision==chatRevision&&ShareEnabled&&!LifeQuiet&&ShareDesktop()&&Time.unscaledTime<paintDeadline)yield return null;
+    if(!sharePainted||!Current(e)||revision!=chatRevision||source.IsCancellationRequested||
+       facts.opportunity!=null&&!InvitationCurrent(facts.opportunity)){
+     if(desktopReply==line){desktopReply=null;desktopReplyUntil=0;}
+     shareOutcome="interrupted";yield break;
+    }
+    if(Settings.shareDay!=ShareDay){Settings.shareDay=ShareDay;Settings.shareCount=0;}
+    if(topic)Settings.questionNextUtc=DateTime.UtcNow.AddDays(1).Ticks;
+    Settings.shareCount++;Settings.shareNextUtc=DateTime.UtcNow.AddHours(1).Ticks;
+    Settings.shareRetryUtc=0;Settings.shareAwaiting=true;
+    try{memory.Save();}catch(Exception){Debug.LogWarning("Share shown, budget save failed");}
+    var owner=new ResponseRecord{id=Guid.NewGuid().ToString("N"),traceId=item?.ticket??e.id,parentId=e.id,personaId=e.persona,goal="主动分享",delivery="normal",
      actionResult="none",expressionResult="none"};
     DeliverShare(owner,line,result.reply,facts);
     desktopReplyAutoDismiss=true;
     if(item!=null)item.sharedFeeling=facts.effect;
     session.AppendShare(line);
     shareOutcome="shown";MarkShownShare(kind,topic?e.id:null);
-   }finally{shareWorker=null;}
+   }finally{
+    pendingShareText=null;
+    if(facts.opportunity!=null&&invitation==facts.opportunity)invitation=null;
+    if(emotionCore?.DisplayReceipts==true){
+     var receipt=Observe("receipt",topic?e.id:item?.ticket);
+     receipt.persona=e.persona;receipt.avatar=e.avatar;receipt.selection="life_display";
+     receipt.text=kind;receipt.outcome=shareOutcome=="shown"?"shown":"discarded";
+     emotionCore.Send(receipt);
+    }
+    shareWorker=null;
+   }
   }
  }
 }

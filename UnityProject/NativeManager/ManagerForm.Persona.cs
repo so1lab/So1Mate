@@ -55,7 +55,7 @@ internal sealed partial class ManagerForm {
   if(agreed)At(main,today?"结束今天的安静":"忘掉约定",300,130,()=>Send(new ControlRequest{action=today?"relation_resume":"relation_forget",id=r.personaId,value=r.revision}),false,157);
   if(!string.IsNullOrEmpty(r.lastId)){
    var last=Card("最近一次",showReason?153:111);
-   Description(last,r.lastTime+"   "+r.lastResult,49,34).Width=330;
+   Description(last,r.lastTime+"   "+r.lastResult,49,34).Width=last.Width-285;
    At(last,showReason?"收起":"为什么",380,45,()=>{showReason=!showReason;Render();},false,98);
    if(showReason)Description(last,"当时依据  ·  "+r.lastReason,97,36);
   }
@@ -71,8 +71,8 @@ internal sealed partial class ManagerForm {
   var card=Card("性格试镜",303);
   var scene=Choice(card,"试一个场景",20,50,170,SceneNames,null);
   var sample=Description(card,"",114,56);
-  sample.Width-=205;sample.Anchor=AnchorStyles.Left|AnchorStyles.Top;
-  Description(card,"预览台词和表情。",180,25).Width=206;
+  sample.Width-=215;
+  Description(card,"预览台词和表情。",180,25).Width=card.Width-255;
   Action refresh=()=>{
    int index=scene.SelectedIndex;
    sample.Text=index==1?(tone.Text=="简洁"?"我在。":"我在这儿陪你，慢一点也可以。"):

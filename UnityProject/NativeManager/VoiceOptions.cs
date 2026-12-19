@@ -8,6 +8,10 @@ using System.Windows.Forms;
 
 internal sealed class VoiceOptions {
  public bool enabled=true,hold,auto;
+ public bool speechEnabled;
+ public string speechSpeaker="Spark";
+ public int speechVolume=65;
+ public string speechResidency="smart";
  public int delay=3;
  public string engine="auto",shortcut="Ctrl + Alt + Space",mic="";
  internal static string Home {

@@ -25,7 +25,27 @@ namespace Mori {
      !BeatClock.Reconcile(edited,"不借你10块。这就有点酸了。"),"never move beats across changed amounts or negation");
    var wrong=Script(null,"sour",null);wrong.beats[1].gesture="run";
    check(BeatClock.Reconcile(wrong,"让我想一想。这就有点酸了。")&&wrong.beats[1].gesture==null&&wrong.beats[1].tone=="pout","bad gesture preserves valid face");
-   if(!memory.Value.actions.Any(a=>a.label=="抱臂偷偷看")||pet.Expressions.Find("custom:酸溜溜")==null){
+   var catalog=PlanGestures("今天聊点什么？");
+   var options=OfferMotions(catalog);
+   Debug.Log($"PERF choices {options.Length}, ready {catalog.actions.Count}, assets {memory.Value.actions.Count}");
+   if(options.Length>0){
+    var first=options.First();
+    var want=new DialogueArc{gesture=first.slot,accent=first.cues[0]};
+    var resolved=ResolveSpokenArc(want,catalog,false,out var chosen);
+    check(resolved.gesture=="clip"&&chosen==first.source.id,"turn offer resolves to ready asset");
+    want.gesture="m999";want.accent="celebrate";
+    var invalid=ResolveSpokenArc(want,catalog,false,out var recovered);
+    check(invalid.gesture=="clip"?catalog.actions.Any(h=>h.id==recovered&&HasCue(h,"celebrate")&&!h.requested):MicroNames.Contains(invalid.gesture),"unknown slot uses matching capability only");
+    want.gesture="tiltt";
+    check(ResolveSpokenArc(want,catalog,false,out _).gesture=="tilt","repair unambiguous micro typo");
+    want.gesture=first.slot;
+    check(ResolveSpokenArc(want,catalog,true,out _).gesture!="clip","listener never inherits full clip");
+    var stale=PlanGestures("闲聊");stale.epoch--;
+    check(ResolveSpokenArc(want,stale,false,out var oldId).gesture!="clip"&&oldId==null,"stale menu cannot play");
+   }
+   string jealous=pet.Expressions.Find("custom:酸溜溜")!=null?"custom:酸溜溜":"blend:jealous-pout";
+   string caught=pet.Expressions.Find("custom:心虚冒汗")!=null?"custom:心虚冒汗":"blend:embarrassed-smile";
+   if(!memory.Value.actions.Any(a=>a.label=="抱臂偷偷看")||pet.Expressions.Find(jealous)==null||pet.Expressions.Find(caught)==null){
     Debug.Log("SKIP: catalog pack not installed");yield break;
    }
    IEnumerator Perform(string label,string cue,string face,bool interrupt){
@@ -60,8 +80,8 @@ namespace Mori {
     check(stage==null&&owner.effects?.Any(e=>e.channel=="action"&&e.variantId==id&&e.state==(interrupt?"interrupted":"completed"))==true,"receipt "+label);
     yield return new WaitForSecondsRealtime(2.65f);
    }
-   yield return Perform("抱臂偷偷看","sour","custom:酸溜溜",false);
-   yield return Perform("捂脸偷瞄","caught","custom:心虚冒汗",true);
+   yield return Perform("抱臂偷偷看","sour",jealous,false);
+   yield return Perform("捂脸偷瞄","caught",caught,true);
   }
  }
 }

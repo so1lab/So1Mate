@@ -59,6 +59,26 @@ try {
         if ($LASTEXITCODE) { throw 'Voice worker compilation failed.' }
     }
     if ($useHistory) {
+        $run = (Get-Item -LiteralPath $output).Parent.FullName
+        foreach ($symbols in (Get-ChildItem -LiteralPath $output -Directory -Filter '*_BurstDebugInformation_DoNotShip')) {
+            if ($symbols.Parent.FullName -eq [IO.Path]::GetFullPath($output) -and $run -eq [IO.Path]::GetFullPath((Join-Path $storage "History\$runId"))) {
+                Move-Item -LiteralPath $symbols.FullName -Destination (Join-Path $run 'BurstSymbols')
+            }
+        }
+    }
+    $handDir = if ($env:SO1MATE_HAND_PACK) { $env:SO1MATE_HAND_PACK } elseif ($storage) { Join-Path $storage 'Cache/Hand/Pack/So1MateHand' }
+    if ($handDir -and (Test-Path "$handDir/So1MateHand.exe")) {
+        Copy-Item -LiteralPath $handDir -Destination (Join-Path $output 'Hand') -Recurse -Force
+    }
+    $speechDir = Join-Path $output 'Voice'
+    [void][IO.Directory]::CreateDirectory($speechDir)
+    Copy-Item -LiteralPath "$PSScriptRoot/UnityProject/VoiceWorker/qwen_speech.py" -Destination $speechDir -Force
+    $refs=Join-Path $speechDir 'Voices'
+    [void][IO.Directory]::CreateDirectory($refs)
+    foreach($voiceId in 'Spark','Mochi','Soda'){
+        Copy-Item -LiteralPath "$PSScriptRoot/UnityProject/VoiceWorker/Voices/$voiceId.wav" -Destination $refs -Force
+    }
+    if ($useHistory) {
         foreach ($file in 'So1Mate.exe','So1MateCore.exe','build-result.txt') {
             if (!(Test-Path -LiteralPath (Join-Path $output $file) -PathType Leaf)) { throw "Missing build result: $file" }
         }

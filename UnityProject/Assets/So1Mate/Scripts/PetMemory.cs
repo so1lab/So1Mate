@@ -198,7 +198,7 @@ namespace Mori {
      if(GestureMemory.BroadenFaceDefault(face.id,record.chatMode,record.chatModeCustomized))record.chatMode=GestureChatMode.Auto;
      record.catalogDefaultChecked=true;changed=true;
     }
-    face.description=record.description;face.chatMode=record.chatMode;
+    face.faceEdited=record.chatModeCustomized||!string.Equals(record.description,face.description,StringComparison.Ordinal);face.description=record.description;face.chatMode=record.chatMode;
    }
    if(!changed)return;
    try {Save();}
@@ -212,7 +212,7 @@ namespace Mori {
    entry.description=description;entry.chatMode=chatMode;entry.chatModeCustomized=true;
    try{Save();}
    catch{entry.description=previous;entry.chatMode=previousMode;entry.chatModeCustomized=customized;throw;}
-   face.description=description;face.chatMode=chatMode;
+   face.faceEdited=true;face.description=description;face.chatMode=chatMode;
   }
 
   public string AssetPath(string id,string extension) {
@@ -239,6 +239,16 @@ namespace Mori {
     if(moved)File.Move(pending,file);
     throw;
    }
+   try{
+    string cache=AssetPath(avatar.id,".faces");
+    if(Directory.Exists(cache)&&(File.GetAttributes(cache)&FileAttributes.ReparsePoint)==0){
+     foreach(var path in Directory.EnumerateFiles(cache)){
+      var name=Path.GetFileName(path);
+      if(name=="catalog.json"||name=="catalog.json.tmp"||name.Length==7&&name.EndsWith(".jpg")&&int.TryParse(name.Substring(0,3),out _))File.Delete(path);
+     }
+     if(!System.Linq.Enumerable.Any(Directory.EnumerateFileSystemEntries(cache)))Directory.Delete(cache);
+    }
+   }catch(Exception e)when(e is IOException or UnauthorizedAccessException){Debug.LogWarning("Could not remove expression previews.");}
    return CleanDeletedAsset(pending);
   }
 

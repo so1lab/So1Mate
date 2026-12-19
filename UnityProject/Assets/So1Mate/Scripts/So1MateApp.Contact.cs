@@ -22,6 +22,25 @@ namespace Mori {
    !ComplaintPoseActive&&!desktopInventoryGaze&&!carrying&&!sharingNow&&pendingTurnCue==null&&stage==null&&
    seatedGestureOwner==null&&Time.time>=dialogueNodUntil&&Time.time>=landingUntil&&
    (mind.State is "Idle" or "Sleep"||perched&&Time.time>=seatStarted+seatDuration);
+  // Deliberate finger contact can take priority over passive gaze and conversation
+  // cooldowns. Never interrupt a live performance, quiet request or active input.
+  string FingerPause=>HandPause(false);
+  string FlickPause=>HandPause(!Settings.handRequireV&&Settings.handEnabled);
+  string HandPause(bool explicitGesture){
+    if(holdDialoguePose||QuietCompany||Settings.focus||mind.Quiet)return "安静陪伴中";
+    if(desktopSession is "locked" or "suspended")return "系统已暂停";
+    if(DesktopObservationQuiet&&!gestureAwake&&!explicitGesture)return "全屏静默中";
+    if(dragging||TaskBusy||avatarLoading||controlsVisible||carrying)return "正在操作";
+    if(motions.ManualBusy||expressionPlayback.Manual)return "正在试播";
+    if(desktopEditing||desktopExpanded||session.WaitingForReply||pendingInput!=null)return "正在对话";
+    if(MaidPerformanceActive||ComplaintPoseActive||sharingNow||pendingTurnCue!=null||
+       stage!=null||seatedGestureOwner!=null||Time.time<dialogueNodUntil)return "正在演出";
+    if(Time.time<landingUntil||!(mind.State is "Idle" or "Look"||perched&&Time.time>=seatStarted+seatDuration))
+     return "等待站稳或坐稳";
+    return null;
+  }
+  bool CanFingerContact=>FingerPause==null;
+  bool ContactAllowed(CoreEvent e)=>e.kind is "stroke" or "poke"?CanFingerContact:CanShowContact;
   void StopContact(){
    contactGeneration++;
    contactBeat=null;
@@ -43,7 +62,7 @@ namespace Mori {
   }
   void SendContact(CoreEvent e){
    bool landing=e.kind=="settled";
-   e.available=CanShowContact;
+   e.available=ContactAllowed(e);
    if(!landing&&(!emotionCore.ContactCues||!e.available&&(e.kind!="pat"||!emotionCore.AffectiveState)))return;
    if(landing){
     e.distance=Vector2.Distance(feet,contactOrigin);
@@ -51,14 +70,14 @@ namespace Mori {
    }
    int generation=++contactGeneration;
    float expires=Time.unscaledTime+.65f;
-   float side=landing&&Mathf.Abs(feet.x-contactOrigin.x)>10?Mathf.Sign(contactOrigin.x-feet.x):
+   float side=e.kind is "stroke" or "poke"?(finger.x<HandFace().x?-1:1):landing&&Mathf.Abs(feet.x-contactOrigin.x)>10?Mathf.Sign(contactOrigin.x-feet.x):
     (e.kind=="pat"?grabMouse.x:Mouse.x)<feet.x?-1:1;
    emotionCore.Send(e,r=>{
     if(r?.kind!="react")return;
-    bool apply=generation==contactGeneration&&e.available&&Current(e)&&CanShowContact&&
+    bool apply=generation==contactGeneration&&e.available&&Current(e)&&ContactAllowed(e)&&
      e.state==mind.State&&Time.unscaledTime<expires&&(!landing||gripId==e.context)&&
      (e.kind!="approach"||contactNear)&&
-     r.intent is "blink" or "balance" or "notice" or "puzzled" or "pout" or "nuzzle" or "sleepy" or "settle" or "glance_back" or "exhale";
+     r.intent is "blink" or "balance" or "notice" or "puzzled" or "pout" or "nuzzle" or "sleepy" or "settle" or "glance_back" or "exhale" or "flinch";
     if(apply){
      contactBeat=new ContactBeat{source=e,kind=r.intent,start=Time.time,side=side,face=ContactFace(r.intent),
       weight=Mathf.Clamp01(r.strength),length=Mathf.Clamp(r.duration,.55f,2.5f)};
@@ -86,8 +105,8 @@ namespace Mori {
    var b=contactBeat;
    if(b==null)return default;
    float age=Time.time-b.start;
-   if(age>=b.length||!Current(b.source)||!CanShowContact||b.source.state!=mind.State||
-      b.kind=="notice"&&!contactNear||living!=null&&b.kind!="nuzzle"){
+   if(age>=b.length||!Current(b.source)||!ContactAllowed(b.source)||b.source.state!=mind.State||
+      b.kind=="notice"&&!contactNear||living!=null&&b.kind!="nuzzle"&&b.source.kind!="poke"){
     contactBeat=null;return default;
    }
    float phase=age/b.length;
@@ -96,6 +115,17 @@ namespace Mori {
    var pose=new ContactPose{face=b.face,weight=w};
    float sign=b.side;
    switch(b.kind){
+    case "flinch":
+     float recoil=Mathf.Sin(Mathf.PI*Mathf.Clamp01(age/.35f))*b.weight;
+     pose.blink=Mathf.Sin(Mathf.PI*Mathf.Clamp01(age/.23f))*b.weight;
+     pose.dip=-7*recoil+3*w;pose.lean=-sign*(8*recoil+4*w);
+     gaze=Vector2.Lerp(gaze,new Vector2(sign*.62f,.1f),w);
+     break;
+    case "conversation_glance":
+    case "conversation_lean":
+     gaze=Vector2.Lerp(gaze,new Vector2(0,.08f),w);
+     pose.lean=(b.kind=="conversation_lean"?8:3)*sign*w;
+     pose.dip=(b.kind=="conversation_lean"?9:1)*w;pose.smile=.28f*w;break;
     case "pout":
      pose.lean=-8*sign*w;pose.dip=-5*w;
      if(!perched&&!WaitingActivity&&mind.State=="Idle")pose.arms=w;
@@ -114,7 +144,11 @@ namespace Mori {
      pose.blink=Mathf.Sin(Mathf.PI*Mathf.Clamp01(age/.24f))*Mathf.Min(1,b.weight*1.4f);break;
    }
    if(!b.rendered&&envelope>.45f){
+    if(testingShare&&b.kind.StartsWith("conversation_",StringComparison.Ordinal))Debug.Log("WINDOW C rendered="+b.kind);
     b.rendered=true;
+    if(b.source.kind=="stroke")ObserveBond("touch","pat");
+    if(desktop.IsolatedContact&&b.source.kind is "stroke" or "poke")
+     Debug.Log("HAND rendered "+b.source.kind+" "+b.kind+" lean="+pose.lean+" blink="+pose.blink+" smile="+pose.smile);
     if(b.source.kind is "pat" or "settled")ObserveBond("touch",b.source.kind=="pat"?"pat":"lift");
     if(b.source.kind=="settled"){
      lastCoreReaction=b.source.context;

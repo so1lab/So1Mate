@@ -14,7 +14,7 @@ internal sealed partial class ManagerForm {
   selectedAvatarId=current.id;
   bool active=current.id==state.settings.avatarId;
   var profiles=state.avatars.ToArray();
-  var ownerCard=Card("角色工作台",125,true);
+  var ownerCard=Card("角色工作台",141,true);
   var library=Choice(ownerCard,"正在管理的模型",20,46,232,profiles.Select(profile=>profile.name),current.name);
   library.AccessibleName="角色模型";
   library.SelectedIndex=Array.IndexOf(profiles,current);
@@ -22,8 +22,10 @@ internal sealed partial class ManagerForm {
    if(library.SelectedIndex<0)return;
    selectedAvatarId=profiles[library.SelectedIndex].id;Render();
   };
-  Place(ownerCard,TextLabel(active?"桌面正在使用":current.staged?"待应用 · 先进行兼容检查":"在工作台中管理",9,true,Muted),269,66,137,30);
+  var activeState=Place(ownerCard,TextLabel(active?"桌面正在使用":current.staged?"待兼容检查":"在工作台中管理",9,true,Muted),262,66,ownerCard.Width-510,30);
+  activeState.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
   var import=At(ownerCard,"导入 VRM",ownerCard.Width-132,65,ImportToWorkspace,false,108);
+  MarkGuide(library,"model");MarkGuide(import,"vrm");
   import.Anchor=AnchorStyles.Top|AnchorStyles.Right;
   Guid importedId;
   if(Guid.TryParseExact(current.id,"N",out importedId)){
@@ -35,7 +37,7 @@ internal sealed partial class ManagerForm {
    },false,95);
    delete.Anchor=AnchorStyles.Top|AnchorStyles.Right;
   }
-  modelState=Place(ownerCard,TextLabel("",8.5f,false,Muted),20,99,ownerCard.Width-42,19);
+  modelState=Place(ownerCard,TextLabel("",8.5f,false,Muted),20,109,ownerCard.Width-42,19);
   modelState.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
   if(!current.staged)PageTabs(new[]{"外观","表情","档案","表现搭配","兼容检查"},roleTab,index=>{roleTab=index;stack.AutoScrollPosition=new System.Drawing.Point(0,0);Render();});
   if(current.staged){ModelAudit(current);return;}
@@ -141,13 +143,46 @@ internal sealed partial class ManagerForm {
   };
   size.ValueChanged+=changed;light.ValueChanged+=changed;facing.ValueChanged+=changed;
   if(avatarDrafts.ContainsKey(current.id))message.Text="试调中的外观，应用后才会同步。";
+  var fitCard=Card("体型适配",154);
+  var fitMode=Place(fitCard,TextLabel("正在测量…",9,true,LinkInk),122,15,fitCard.Width-400,25);
+  fitMode.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
+  var measures=Description(fitCard,"正在读取骨架和衣袖轮廓…",48,24);
+  var fitNotice=Place(fitCard,TextLabel("只调整当前模型的动作，随时可以还原。",9,false,Muted),224,85,fitCard.Width-248,47);
+  fitNotice.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
+  var samples=state.actions.Where(a=>a.id=="Walk_Loop"||a.id=="KayKit_Waving"||
+   a.label=="抱臂别过脸"||a.label=="双手掩嘴"||a.label=="叉腰得意"||a.label=="歪头托腮"||a.label=="耸肩摊手").ToArray();
+  var sample=Choice(fitCard,"工作台试播",20,78,182,new[]{"默认站姿"}.Concat(samples.Select(a=>a.label)),null);
+  sample.AccessibleName="体型适配试播";
+  Button autoFit=null,resetFit=null;
+  bool savingFit=false;
+  Action<bool> setFit=async enabled=>{
+   if(savingFit)return;
+   savingFit=true;autoFit.Enabled=resetFit.Enabled=false;
+   var answer=await Exchange(new ControlRequest{action="body_fit",id=current.id,enabled=enabled},false);
+   savingFit=false;
+   if(fitCard.IsDisposed)return;
+   autoFit.Enabled=resetFit.Enabled=true;
+   fitNotice.ForeColor=answer!=null&&answer.ok?Muted:Alert;
+   fitNotice.Text=answer==null?"连接中断，请重试。":answer.notice;
+  };
+  autoFit=At(fitCard,"自动适配",fitCard.Width-238,11,()=>setFit(true),true,105);
+  resetFit=At(fitCard,"还原设置",fitCard.Width-126,11,()=>setFit(false),false,102);
+  autoFit.Anchor=resetFit.Anchor=AnchorStyles.Top|AnchorStyles.Right;
+  autoFit.AccessibleName="自动适配";resetFit.AccessibleName="还原设置";
   AddAvatarPreview(card,()=>{
    var look=read();
    return new ControlRequest{action="avatar_preview",id=look.avatarId,value=look.size,second=look.light,third=look.facing,
-    flag=expressions==null,expression=face.SelectedIndex>0?expressions[face.SelectedIndex-1].id:null};
+    extra=sample.SelectedIndex>0?samples[sample.SelectedIndex-1].id:null,flag=expressions==null,expression=face.SelectedIndex>0?expressions[face.SelectedIndex-1].id:null};
   },catalog=>{
    expressions=catalog;
    face.Items.AddRange(catalog.Select(item=>(object)item.label).ToArray());
+  },onFrame:frame=>{
+   var fit=frame.bodyFit;
+   if(fit==null||fitCard.IsDisposed)return;
+   fitMode.Text=fit.builtin?"工装版专属校准":fit.original?"已还原 · 原始动作":fit.weight<=0?"自动 · 保持原姿态":"自动 · 已适配";
+   measures.Text=String.Format("臂长 / 肩宽  {0:0.00}     ·     腿长占比  {1:0%}     ·     站姿外展  {2:0}°     ·     步幅  {3:0%}",
+    fit.armRatio,fit.legRatio,fit.armDegrees,fit.stride);
+   if(!savingFit&&!String.IsNullOrEmpty(frame.notice))fitNotice.Text=frame.notice;
   });
   AppearancePresets(read);
  }
@@ -161,7 +196,7 @@ internal sealed partial class ManagerForm {
    var look=saved[choices.SelectedIndex-1];selectedAvatarId=look.avatarId;avatarDrafts[look.avatarId]=look;Render();
   },false,100);
   Button remove=null;
-  var message=Description(card,"",166,26);
+  var message=Description(card,"",174,24);
   remove=At(card,"移除方案",375,66,async ()=>{
    var item=saved[choices.SelectedIndex-1];
    if(await SaveFrom(remove,message,new ControlRequest{action="look_delete",id=item.id})&&!remove.IsDisposed){selectedLookId=null;Render();}
@@ -169,7 +204,7 @@ internal sealed partial class ManagerForm {
   EventHandler select=(s,e)=>{load.Enabled=remove.Enabled=choices.SelectedIndex>0;
    selectedLookId=load.Enabled?saved[choices.SelectedIndex-1].id:null;};
   choices.SelectedIndexChanged+=select;select(null,EventArgs.Empty);
-  var name=Input(card,"方案名称",lookNameDraft,20,111,233);
+  var name=Input(card,"方案名称",lookNameDraft,20,112,233);
   name.MaxLength=26;name.TextChanged+=(s,e)=>lookNameDraft=name.Text;
   Button save=null;
   save=At(card,"收藏当前外观",265,132,async ()=>{

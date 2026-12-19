@@ -14,42 +14,44 @@ internal sealed partial class ManagerForm {
   var current=displayDraft??DisplayProfile.Normalize(state.settings.display);
   var status=Card("当前桌面渲染",116,true);
   status.Margin=new Padding(0,0,0,10);
-  displayMeasured=Place(status,TextLabel("— FPS",20,true),20,41,191,39);
+  displayMeasured=Place(status,TextLabel("— FPS",20,true),20,44,191,37);
   displayMeasured.AccessibleName="实时帧率";
   displayMode=Place(status,TextLabel("",10,true),222,46,status.Width-244,29);
   displayMode.Anchor=AnchorStyles.Left|AnchorStyles.Right|AnchorStyles.Top;
   displaySurface=Description(status,"",84,22);
 
-  var pace=Card("帧率与同步",130);
+  var pace=Card("帧率与同步",141);
   pace.Margin=new Padding(0,0,0,10);
-  var sync=Choice(pace,"同步方式",20,42,162,new[]{"自选帧率","垂直同步"},current.sync?"垂直同步":"自选帧率");
-  var fps=Choice(pace,"目标帧率",198,42,140,DisplayProfile.FrameRates.Select(value=>value+" FPS"),current.targetFps+" FPS");
-  var idle=Choice(pace,"空闲渲染上限",354,42,155,DisplayProfile.IdleLimits.Select(value=>value==0?"关闭":value+" FPS"),current.idleFps==0?"关闭":current.idleFps+" FPS");
+  var sync=Choice(pace,"同步方式",20,46,162,new[]{"自选帧率","垂直同步"},current.sync?"垂直同步":"自选帧率");
+  var fps=Choice(pace,"目标帧率",198,46,140,DisplayProfile.FrameRates.Select(value=>value+" FPS"),current.targetFps+" FPS");
+  var idle=Choice(pace,"空闲渲染上限",354,46,155,DisplayProfile.IdleLimits.Select(value=>value==0?"关闭":value+" FPS"),current.idleFps==0?"关闭":current.idleFps+" FPS");
   sync.AccessibleName="同步方式";fps.AccessibleName="目标帧率";idle.AccessibleName="空闲渲染上限";
-  Description(pace,"垂直同步跟随屏幕刷新率。空闲限帧在拖拽、对话和播放动作时暂停。",99,21);
+  Description(pace,"垂直同步跟随屏幕刷新率。空闲限帧在拖拽、对话和播放动作时暂停。",109,21);
 
-  var image=Card("画面质量",174);
+  var image=Card("画面质量",188);
   image.Margin=new Padding(0,0,0,10);
-  var aa=Choice(image,"抗锯齿",20,42,162,DisplayProfile.SampleCounts.Select(value=>value==0?"关闭":value+"× MSAA"),current.msaa==0?"关闭":current.msaa+"× MSAA");
+  var aa=Choice(image,"抗锯齿",20,46,162,DisplayProfile.SampleCounts.Select(value=>value==0?"关闭":value+"× MSAA"),current.msaa==0?"关闭":current.msaa+"× MSAA");
   aa.AccessibleName="抗锯齿";
-  var light=Number(image,"全局主光倍率 (%)",current.lightPercent,DisplayProfile.MinLight,DisplayProfile.MaxLight,198,42,140);
+  var light=Number(image,"全局主光倍率 (%)",current.lightPercent,DisplayProfile.MinLight,DisplayProfile.MaxLight,198,46,140);
   light.AccessibleName="全局主光倍率";
-  Description(image,"主光倍率会叠加到各模型自己的亮度设置。",97,22);
-  var message=Place(image,TextLabel(displayDraft==null?"":"有未应用的更改。",9,false,Muted),289,125,image.Width-309,34);
+  Description(image,"主光倍率会叠加到各模型自己的亮度设置。",109,22);
+  var message=Place(image,TextLabel(displayDraft==null?"":"有未应用的更改。",9,false,Muted),289,139,image.Width-309,34);
   message.Anchor=AnchorStyles.Left|AnchorStyles.Right|AnchorStyles.Top;
   Func<DisplayProfile> read=()=>new DisplayProfile{
    targetFps=DisplayProfile.FrameRates[fps.SelectedIndex],idleFps=DisplayProfile.IdleLimits[idle.SelectedIndex],
    msaa=DisplayProfile.SampleCounts[aa.SelectedIndex],lightPercent=(int)light.Value,sync=sync.SelectedIndex==1
   };
   Button apply=null;
-  apply=At(image,"应用显示设置",20,125,async ()=>{
+  apply=At(image,"应用显示设置",20,139,async ()=>{
    var submitted=displayDraft??read();
    if(await SaveFrom(apply,message,new ControlRequest{action="display",display=submitted})){
     if(ReferenceEquals(displayDraft,submitted))displayDraft=null;
     else if(displayDraft!=null&&!apply.IsDisposed)message.Text="还有未应用的更改。";
    }
   },true,136);
-  var defaults=At(image,"恢复默认",167,125,()=>{
+  MarkGuide(sync,"sync");MarkGuide(fps,"fps");MarkGuide(idle,"idle");
+  MarkGuide(aa,"aa");MarkGuide(light,"light");MarkGuide(apply,"apply");
+  var defaults=At(image,"恢复默认",167,139,()=>{
    var value=new DisplayProfile();
    sync.SelectedIndex=value.sync?1:0;
    fps.SelectedIndex=Array.IndexOf(DisplayProfile.FrameRates,value.targetFps);
@@ -59,6 +61,7 @@ internal sealed partial class ManagerForm {
    displayDraft=value;
    message.Text="默认值已填入，应用后生效。";message.ForeColor=Muted;
   },false,107);
+  MarkGuide(defaults,"reset");
   defaults.AccessibleName="恢复默认显示设置";
   EventHandler changed=(sender,eventArgs)=>{
    fps.Enabled=sync.SelectedIndex==0;

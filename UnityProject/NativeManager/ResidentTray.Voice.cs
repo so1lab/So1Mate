@@ -83,22 +83,26 @@ internal sealed partial class ResidentTray {
    else {EventHandler handler=null;handler=(s,e)=>{Application.Idle-=handler;if(!voiceClosed)warn();};Application.Idle+=handler;}
   }
  }
+ static bool SignalEditor(string name){
+  System.Threading.EventWaitHandle signal;
+  if(!System.Threading.EventWaitHandle.TryOpenExisting(name,out signal))return false;
+  using(signal)return signal.Set();
+ }
  async void RequestVoice(bool fromKey=false){
   var options=VoiceOptions.Load();
   if(!options.enabled||requestingVoice||voiceClosed)return;
   requestingVoice=true;
   try{
+   string name=VoiceSignalName(pipe)+(fromKey&&options.hold?".hold":"");
+   // The open editor checks focus and the held key itself. No second round trip through the host.
+   if(fromKey&&SignalEditor(name))return;
    AllowSetForegroundWindow(owner);
    var result=await Task.Run(()=>NativePipe.Request<ControlSnapshot>(pipe,new ControlRequest{action="desktop_open_chat"}));
    if(voiceClosed)return;
    if(result==null||!result.ok)throw new InvalidOperationException();
    // The editor process can still be starting. Never queue a request for a later window.
    for(int i=0;i<35&&!voiceClosed;i++){
-    System.Threading.EventWaitHandle signal;
-    if(System.Threading.EventWaitHandle.TryOpenExisting(VoiceSignalName(pipe)+(fromKey&&options.hold?".hold":""),out signal)){
-     using(signal)signal.Set();
-     return;
-    }
+    if(SignalEditor(name))return;
     await Task.Delay(55);
    }
    if(!voiceClosed)throw new TimeoutException();

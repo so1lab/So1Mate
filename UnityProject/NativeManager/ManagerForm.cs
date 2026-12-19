@@ -13,7 +13,7 @@ internal sealed partial class ManagerForm : Form {
  const string RolePage="角色与表情",AbilitiesPage="能力与扩展",MemoryPage="性格与记忆";
  static readonly string[] Pages={"概览","聊天",RolePage,"动作与行为","显示与性能",MemoryPage,AbilitiesPage,"AI 与连接",AboutPageTitle};
  static readonly string[] PageNotes={"查看桌宠状态、待办和最近活动","查看对话记录和待处理的建议","管理角色的外观、表情和档案",
-  "试播动作，设定桌宠在什么情况下主动行动","调整目标帧率、抗锯齿与全局光照","设置角色性格，查看相处约定和记忆","设置电脑权限、语音交互和已安装的扩展","设置大模型服务、地址与密钥","查看版本与正式更新"};
+  "试播动作，设定桌宠在什么情况下主动行动","调整目标帧率、抗锯齿与全局光照","设置角色性格，查看相处约定和记忆","选择互动方式，管理设备、权限和扩展","设置大模型服务、地址与密钥","查看版本与正式更新"};
  readonly string pipe;
  readonly int owner;
  readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer {Interval=550};
@@ -39,10 +39,17 @@ internal sealed partial class ManagerForm : Form {
 
  public ManagerForm(string pipe,int owner,string verificationPath=null) {
   this.pipe=pipe;this.owner=owner;
-  Text="守一桌伴 · 管理";Icon=AppArtwork.Window;ClientSize=new Size(1016,680);MinimumSize=new Size(906,616);
+  Text="守一桌伴 · 管理";Icon=AppArtwork.Window;ClientSize=new Size(1016,680);
   StartPosition=FormStartPosition.Manual;AutoScaleMode=AutoScaleMode.Dpi;
   var work=Screen.PrimaryScreen.WorkingArea;
+  // Keep the caption and scroll bar reachable on small high-DPI work areas.
+  int maxWidth=Math.Max(1,work.Width-16),maxHeight=Math.Max(1,work.Height-16);
+  MinimumSize=new Size(Math.Min(906,maxWidth),Math.Min(616,maxHeight));
+  Size=new Size(Math.Min(Width,maxWidth),Math.Min(Height,maxHeight));
   Location=new Point(work.Left+Math.Max(8,(work.Width-Width)/6),work.Top+Math.Max(8,(work.Height-Height)/2));
+  if(verificationPath!=null&&Environment.GetEnvironmentVariable("MORI_FIELDS_QA")=="offscreen"){
+   Location=new Point(-16000,-16000);ShowInTaskbar=false;Opacity=0;
+  }
   BackColor=Page;ForeColor=Ink;Font=Face(10);DoubleBuffered=true;
   BuildShell();
   Activated+=(_,__)=>{UpdateWindowLayer();CheckVoiceChanges();};
@@ -58,14 +65,26 @@ internal sealed partial class ManagerForm : Form {
   FormClosed+=(_,__)=>{CloseVoiceView();if(voiceTransfer!=null)voiceTransfer.Cancel();timer.Dispose();focusTimer.Dispose();feedbackTip.Dispose();};
  }
 
+ static void FitDialogToScreen(Form dialog,Panel content){
+  // Preserve the designed content area, even when the taskbar reduces usable height.
+  var intended=dialog.ClientSize;
+  dialog.Load+=(_,__)=>{
+   var work=Screen.FromControl(dialog).WorkingArea;
+   if(dialog.Height<=work.Height-12)return;
+   content.AutoScroll=true;content.AutoScrollMinSize=intended;
+   dialog.SetBounds(Math.Max(work.Left,dialog.Left-SystemInformation.VerticalScrollBarWidth/2),
+    work.Top+6,dialog.Width+SystemInformation.VerticalScrollBarWidth,Math.Max(1,work.Height-12));
+  };
+ }
+
  static Font Face(float size,bool bold=false){return new Font("Microsoft YaHei UI",size,bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Point);}
 
  void BuildShell() {
   rail.BackColor=RailPaper;rail.Dock=DockStyle.Left;rail.Size=new Size(202,ClientSize.Height);
   rail.Paint+=(s,e)=>{using(var line=new Pen(Ink))e.Graphics.DrawLine(line,rail.Width-1,0,rail.Width-1,rail.Height);};
-  Place(rail,new PictureBox{Image=AppArtwork.Mark,SizeMode=PictureBoxSizeMode.Zoom,AccessibleName="守一桌伴"},16,18,54,54);
-  Place(rail,TextLabel("守一桌伴",15,true),75,24,119,28);
-  Place(rail,TextLabel("桌宠管理",8.5f,false,Muted),76,54,104,21);
+  var mark=Place(rail,new PictureBox{Image=AppArtwork.Mark,SizeMode=PictureBoxSizeMode.Zoom,AccessibleName="守一桌伴"},16,18,54,54);
+  var brand=Place(rail,TextLabel("守一桌伴",15,true),75,24,108,28);
+  var subtitle=Place(rail,TextLabel("桌宠管理",8.5f,false,Muted),76,54,104,21);
   int y=88;
   for(int i=0;i<Pages.Length;i++) {
    string target=Pages[i];
@@ -75,12 +94,29 @@ internal sealed partial class ManagerForm : Form {
     Place(rail,TextLabel(group,8.5f,true,Muted),23,y,150,18);y+=20;
    }
    var b=ButtonFor(target,()=>OpenPage(target));
+   MarkGuide(b,new[]{"home","talk","avatar","motion","display","memory","access","ai","about"}[i]);
    b.Navigation=true;b.Glyph=PageGlyphs[i];b.Font=Face(10,true);
    feedbackTip.SetToolTip(b,PageNotes[i]);
    nav.Add(Place(rail,b,14,y,173,32));y+=34;
   }
   var profileCard=Place(rail,new PaperCard(MintPaper,2),17,rail.Height-77,168,59);
   profileCard.Anchor=AnchorStyles.Left|AnchorStyles.Bottom;
+  var navRows=rail.Controls.Cast<Control>().Where(c=>c!=profileCard&&c.Top>=88).ToDictionary(c=>c,c=>c.Top);
+  int normalHeight=nav.Last().Bottom+8;
+  Action fitRail=()=>{
+   bool compact=rail.Height<normalHeight;
+   rail.SuspendLayout();
+   rail.AutoScrollPosition=Point.Empty;
+   mark.Visible=brand.Visible=subtitle.Visible=!compact;
+   profileCard.Visible=rail.Height>=normalHeight+78;
+   foreach(var row in navRows){
+    row.Key.Top=row.Value-(compact?76:0);
+    if(row.Key is Button)row.Key.Width=compact?164:173;
+   }
+   rail.AutoScroll=rail.Height<normalHeight-76;
+   rail.ResumeLayout(true);
+  };
+  rail.SizeChanged+=(_,__)=>fitRail();fitRail();
   Place(profileCard,TextLabel("当前桌宠",8,false,Muted),12,8,139,17);
   profileName=Place(profileCard,TextLabel("连接中…",10,true),12,26,139,21);
   body.Dock=DockStyle.Fill;body.BackColor=Page;
@@ -92,30 +128,55 @@ internal sealed partial class ManagerForm : Form {
   heading.Font=Face(22,true);heading.ForeColor=Ink;Place(header,heading,26,8,300,43);
   note.Font=Face(9);note.ForeColor=Muted;note.AutoEllipsis=true;
   Place(header,note,29,54,header.Width-60,22);note.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
+  header.SizeChanged+=(_,__)=>heading.Width=Math.Min(300,Math.Max(1,header.Width-376));
+  heading.Width=Math.Min(300,Math.Max(1,header.Width-376));
   feedback.Font=Face(9);feedback.ForeColor=LinkInk;feedback.AutoEllipsis=true;
   feedback.TextAlign=ContentAlignment.MiddleRight;
   Place(header,feedback,header.Width-342,16,309,27);feedback.Anchor=AnchorStyles.Top|AnchorStyles.Right;
-  stack.BackColor=Page;stack.Dock=DockStyle.Fill;stack.AutoScroll=true;stack.FlowDirection=FlowDirection.TopDown;stack.WrapContents=false;stack.Padding=new Padding(27,17,22,8);
+  stack.BackColor=Page;stack.Dock=DockStyle.Fill;stack.AutoScroll=true;stack.FlowDirection=FlowDirection.TopDown;stack.WrapContents=false;stack.Padding=new Padding(27,0,22,0);
   stack.SizeChanged+=(_,__)=>{
    SizeCards();if(composerLayout!=null)composerLayout();
    if(stack.IsHandleCreated)stack.BeginInvoke(new Action(RefreshCardScroll));
   };
-  body.Controls.Add(stack);body.Controls.Add(header);Controls.Add(body);Controls.Add(rail);
+  BuildHubBar();body.Controls.Add(stack);body.Controls.Add(hubBar);body.Controls.Add(header);Controls.Add(body);Controls.Add(rail);
+  Action fitHeader=()=>{
+   bool compact=CompactHeader;
+   header.Height=compact?51:88;heading.Top=compact?2:8;
+   feedback.Top=compact?10:16;note.Visible=!compact;
+  };
+  ClientSizeChanged+=(_,__)=>fitHeader();fitHeader();
   Render();
  }
 
  void OpenPage(string target) {
-  if(page==target&&renderedPage==target)return;
+  if(page==target&&renderedPage==target){
+   if(page==AbilitiesPage)ShowHub(0,-1);
+   return;
+  }
+  if(target==AbilitiesPage)hubDetail=-1;
   page=target;Render();
  }
+
+ const int PageBottomSpace=18;
+ bool CompactHeader {get{return ClientSize.Height<650;}}
+ int PageTopSpace {get{return CompactHeader?6:17;}}
 
  void SizeCards() {
   stack.SuspendLayout();
   try{
    int width=CardWidth();
-   foreach(Control card in stack.Controls)card.Width=width;
-   bool scroll=page!="显示与性能"||stack.Controls.Cast<Control>().Sum(card=>card.Height+card.Margin.Vertical)+stack.Padding.Vertical>stack.Height;
-   if(stack.AutoScroll!=scroll)stack.AutoScroll=scroll;
+   // FlowLayoutPanel can omit top padding from its native scroll range.
+   // Include both page edges in the measured flow, including the tab row.
+   for(int i=0;i<stack.Controls.Count;i++){
+    var card=stack.Controls[i];
+    if(page==AbilitiesPage&&capabilityTab==0&&hubDetail<0&&i>0)
+     card.Height=Math.Max(80,Math.Min(110,(stack.Height-PageTopSpace-91-12-27-PageBottomSpace-2)/4));
+    card.Width=width;
+    var margin=card.Margin;
+    margin.Top=i==0?PageTopSpace:0;
+    if(i==stack.Controls.Count-1)margin.Bottom=PageBottomSpace;
+    card.Margin=margin;
+   }
   }finally{stack.ResumeLayout(true);}
  }
  int CardWidth(){return Math.Max(615,stack.Width-stack.Padding.Horizontal-SystemInformation.VerticalScrollBarWidth-8);}
@@ -142,6 +203,7 @@ internal sealed partial class ManagerForm : Form {
   int scroll=renderedPage==page?-stack.AutoScrollPosition.Y:0;
   if(renderedPage!=null&&renderedPage!=page)SetFeedback("");
   renderedPage=page;
+  ResetHub();
   stack.SuspendLayout();
   while(stack.Controls.Count>0)stack.Controls[0].Dispose();
   activity=reason=overviewSkills=taskState=ai=modelState=recentAction=overviewModel=overviewGrants=null;
@@ -183,6 +245,7 @@ internal sealed partial class ManagerForm : Form {
     if(index==current)return;
     stack.AutoScrollPosition=Point.Empty;select(index);
    });
+   if(page==RolePage&&names[i]=="表情")MarkGuide(button,"faces");
    button.SectionTab=true;button.Selected=index==current;
    int width=Math.Max(76,TextRenderer.MeasureText(names[i],button.Font).Width+35);
    Place(card,button,x,2,width,38);x+=width+4;
@@ -192,7 +255,12 @@ internal sealed partial class ManagerForm : Form {
  Panel Card(string title,int height,bool featured=false) {
   var card=new PaperCard(featured?MintPaper:Paper,featured?3:1){Height=height,Margin=new Padding(0,0,0,12)};
   stack.Controls.Add(card);card.Width=CardWidth();
-  if(!string.IsNullOrWhiteSpace(title))Place(card,TextLabel(title,13,true),20,12,410,31);
+  if(!string.IsNullOrWhiteSpace(title)){
+   var heading=TextLabel(title,13,true);
+   // Labels paint an opaque background. Reserve only the actual heading, not the whole row.
+   int width=Math.Min(410,TextRenderer.MeasureText(title,heading.Font).Width+4);
+   Place(card,heading,20,12,width,27);
+  }
   return card;
  }
  static T Place<T>(Control parent,T control,int x,int y,int w,int h) where T:Control {
@@ -213,13 +281,20 @@ internal sealed partial class ManagerForm : Form {
  Button At(Panel card,string name,int x,int y,Action action,bool main=false,int width=112) {
   return Place(card,ButtonFor(name,action,main),x,y,width,33);
  }
+ Button AtRight(Panel card,string name,int inset,int y,Action action,bool main=false,int width=112){
+  var button=At(card,name,card.Width-inset,y,action,main,width);
+  button.Anchor=AnchorStyles.Top|AnchorStyles.Right;return button;
+ }
  ListBox LibraryList(Panel card,string name,int x,int y,int width,int height,int rowHeight=30){
   var list=Place(card,new ListBox{Font=Face(10),IntegralHeight=false,BorderStyle=BorderStyle.FixedSingle,
    BackColor=Paper,ForeColor=Ink,AccessibleName=name},x,y,width,height);
   AddThemeList(list,rowHeight);return list;
  }
  static bool Matches(string text,string query){return (text??"").IndexOf(query,StringComparison.CurrentCultureIgnoreCase)>=0;}
- Label FieldLabel(Panel card,string label,int x,int y,int width=150) {return Place(card,TextLabel(label,9,false,Muted),x,y,width,20);}
+ Label FieldLabel(Panel card,string label,int x,int y,int width=150) {
+  var caption=TextLabel(label,9,false,Muted);
+  return Place(card,caption,x,y,Math.Min(width,TextRenderer.MeasureText(label,caption.Font).Width+4),18);
+ }
  TextBox Input(Panel card,string label,string value,int x,int y,int width,bool password=false) {
   FieldLabel(card,label,x,y,width);
   return Place(card,new TextBox{Text=value??"",Font=Face(10),BackColor=Paper,ForeColor=Ink,BorderStyle=BorderStyle.FixedSingle,AccessibleName=label,
@@ -230,9 +305,10 @@ internal sealed partial class ManagerForm : Form {
  }
  ComboBox Choice(Panel card,string label,int x,int y,int width,IEnumerable<string> choices,string selected,bool rightAligned=false) {
   var caption=FieldLabel(card,label,x,y,width);
-  var control=Place(card,new PaperChoice{AccessibleName=label,DropDownStyle=ComboBoxStyle.DropDownList,Font=Face(9),IntegralHeight=false,DropDownHeight=210},x,y+22,width,30);
-  if(rightAligned)caption.Anchor=control.Anchor=AnchorStyles.Top|AnchorStyles.Right;
+  var control=new PaperChoice{AccessibleName=label,DropDownStyle=ComboBoxStyle.DropDownList,Font=Face(9),IntegralHeight=false,DropDownHeight=210};
   AddThemeChoices(control);
+  Place(card,control,x,y+22,width,32);
+  if(rightAligned)caption.Anchor=control.Anchor=AnchorStyles.Top|AnchorStyles.Right;
   foreach(string value in choices)control.Items.Add(value);
   if(control.Items.Count>0)control.SelectedIndex=Math.Max(0,control.Items.IndexOf(selected??""));return control;
  }
@@ -256,12 +332,13 @@ internal sealed partial class ManagerForm : Form {
    portrait.Anchor=AnchorStyles.Top|AnchorStyles.Right;
    portrait.Paint+=(s,e)=>PaintCompanion(e.Graphics,portrait.ClientRectangle);
   }
-  At(now,"去桌面对话",20,151,OpenChatBesidePet,true,112);
-  At(now,"打开动作库",142,151,()=>{actionTab=0;OpenPage("动作与行为");},false,107);
-  At(now,RolePage,259,151,()=>OpenPage(RolePage),false,109);
+  MarkGuide(At(now,"去桌面对话",20,151,OpenChatBesidePet,true,112),"quickTalk");
+  MarkGuide(At(now,"打开动作库",142,151,()=>{actionTab=0;OpenPage("动作与行为");},false,107),"quickMotion");
+  MarkGuide(At(now,RolePage,259,151,()=>OpenPage(RolePage),false,109),"quickAvatar");
   var task=Card("待办与专注",123);
   taskState=Description(task,"",47,27);
   focusButton=At(task,"进入专注",20,75,()=>Send("focus",flag:!state.settings.focus),true);
+  MarkGuide(focusButton,"focus");
   reportButton=At(task,"现在汇报",142,75,()=>Send("report"));
   cancelTaskButton=At(task,"取消待办",264,75,()=>Send("cancel"));
   mailTaskButton=At(task,"查看邮箱查询",task.Width-144,75,async ()=>{
@@ -275,6 +352,7 @@ internal sealed partial class ManagerForm : Form {
   overviewModel=Place(connection,TextLabel("",9,false,Muted),20,47,connection.Width-179,28);
   overviewModel.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
   overviewConnection=At(connection,"打开连接设置",connection.Width-143,38,()=>OpenPage("AI 与连接"),false,121);
+  MarkGuide(overviewConnection,"quickAI");
   overviewConnection.Anchor=AnchorStyles.Top|AnchorStyles.Right;
   var accounts=At(connection,"账号连接",connection.Width-248,80,()=>OpenExtensionTab(0),false,96);
   accounts.Anchor=AnchorStyles.Top|AnchorStyles.Right;
@@ -284,7 +362,7 @@ internal sealed partial class ManagerForm : Form {
   overviewGrants.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
   var recent=Card("最近活动",155);
   recentAction=Strong(recent,"",44);
-  eventList=Place(recent,new ListBox{BorderStyle=BorderStyle.None,Font=Face(9),BackColor=Paper,ForeColor=Muted},20,76,recent.Width-42,79);
+  eventList=Place(recent,new ListBox{IntegralHeight=false,BorderStyle=BorderStyle.None,Font=Face(9),BackColor=Paper,ForeColor=Muted},20,76,recent.Width-42,66);
   AddThemeList(eventList,25);
   eventList.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
  }
@@ -303,7 +381,7 @@ internal sealed partial class ManagerForm : Form {
   extensionTab=index;capabilityTab=1;OpenAbilities();
  }
  void OpenComputerAbilities(){
-  capabilityTab=0;OpenAbilities();
+  hubDetail=-1;capabilityTab=0;OpenAbilities();
  }
  void OpenAbilities(){
   stack.AutoScrollPosition=Point.Empty;
@@ -409,19 +487,19 @@ internal sealed partial class ManagerForm : Form {
   var memories=Choice(mem,"记下的偏好",20,46,254,new[]{"添加偏好"}.Concat(listed.Select(m=>m.label)),null);
   memories.SelectedIndex=Array.FindIndex(listed,m=>m.id==memoryId)+1;
   memories.SelectionChangeCommitted+=(s,e)=>{memoryId=memories.SelectedIndex>0?listed[memories.SelectedIndex-1].id:null;Render();};
-  var title=Input(mem,"记忆标题",selected==null?null:selected.label,20,105,159);
-  var text=Input(mem,"记忆内容",selected==null?null:selected.content,191,105,335);
-  var source=Description(mem,selected==null?"新偏好会随桌宠档案保存。":"来源："+selected.source+"    更新："+selected.updated,157);
+  var title=Input(mem,"记忆标题",selected==null?null:selected.label,20,110,159);
+  var text=Input(mem,"记忆内容",selected==null?null:selected.content,191,110,335);
+  var source=Description(mem,selected==null?"新偏好会随桌宠档案保存。":"来源："+selected.source+"    更新："+selected.updated,172,22);
   var scoped=Toggle(mem,"仅当前角色使用",selected!=null&&!string.IsNullOrEmpty(selected.personaId),20,241,180);
   var local=Toggle(mem,"仅在本机使用",selected==null||selected.localOnly,218,241,190);
   Button save=null;
-  save=At(mem,"保存偏好",20,188,async ()=>{
+  save=At(mem,"保存偏好",20,201,async ()=>{
    if(await SaveFrom(save,source,new ControlRequest{action="memory_save",id=memoryId,text=title.Text,extra=text.Text,flag=scoped.Checked,enabled=local.Checked})&&!save.IsDisposed){
     var saved=state.memories.FirstOrDefault(item=>item.label==title.Text.Trim());
     memoryId=saved==null?memoryId:saved.id;Render();
    }
   },true);
-  var delete=At(mem,"忘掉这条",142,188,()=>{if(MessageBox.Show(this,"忘掉这条偏好？",Text,MessageBoxButtons.OKCancel)==DialogResult.OK){Send("memory_delete",id:memoryId);memoryId=null;}});delete.Enabled=selected!=null;
+  var delete=At(mem,"忘掉这条",142,201,()=>{if(MessageBox.Show(this,"忘掉这条偏好？",Text,MessageBoxButtons.OKCancel)==DialogResult.OK){Send("memory_delete",id:memoryId);memoryId=null;}});delete.Enabled=selected!=null;
   bool silent=state.memories.Exists(m=>m.label=="自主行为只做表情"&&m.content=="启用");
   var quietReply=Toggle(mem,"自主行为只做表情",silent,20,284,230);
   quietReply.CheckedChanged+=(s,e)=>Send("speech_preference",flag:quietReply.Checked);
@@ -447,19 +525,7 @@ internal sealed partial class ManagerForm : Form {
  }
 
  int capabilityTab;
- bool showComputerDetails;
- void Capabilities() {
-  PageTabs(new[]{"电脑能力","扩展","语音交互"},capabilityTab,index=>{capabilityTab=index;if(index==1)extensionTab=0;Render();});
-  if(capabilityTab==1){ExtensionsPage();return;}
-  if(capabilityTab==2){VoicePage();return;}
-  var intro=Card("这台电脑",104,true);
-  Description(intro,"设置桌伴能感知和操作的内容。",47).Width=300;
-  At(intro,"语音交互",intro.Width-242,42,()=>{capabilityTab=2;stack.AutoScrollPosition=Point.Empty;Render();},false,103).Anchor=AnchorStyles.Top|AnchorStyles.Right;
-  var detailButton=At(intro,showComputerDetails?"收起状态":"查看状态",intro.Width-128,42,()=>{
-   showComputerDetails=!showComputerDetails;Render();
-  },false,107);
-  detailButton.Anchor=AnchorStyles.Top|AnchorStyles.Right;
-  if(showComputerDetails){
+ void PerceptionCard(){
    var perception=Card("桌面感知状态",204);
    perceptionDisplay=Description(perception,"等待桌宠采集",45);
    perceptionWindow=Description(perception,"",74);
@@ -467,42 +533,63 @@ internal sealed partial class ManagerForm : Form {
    perceptionEnvironment=Description(perception,"",132);
    perceptionUpdated=Description(perception,"",161);
   }
+ void WindowCards(){
   var desktop=Card("Windows 桌面",250);
   var windows=Toggle(desktop,"窗口感知与停靠",state.settings.windows,20,48,245);
   var icons=Toggle(desktop,"桌面图标感知",state.settings.icons,20,116,230);
   windows.CheckedChanged+=(s,e)=>Send("capability",id:"windows",flag:windows.Checked);
   icons.CheckedChanged+=(s,e)=>Send("capability",id:"icons",flag:icons.Checked);
-  Description(desktop,"访问范围 · 前台窗口的位置和边界",77);
-  iconScanLive=Description(desktop,"",145);
+  Description(desktop,"访问范围 · 前台窗口的位置和边界",84,23);
+  iconScanLive=Description(desktop,"",152,23);
   var perch=At(desktop,"窗边停靠",279,46,()=>Send("perch"));perch.Enabled=windows.Checked;
   At(desktop,"刷新图标列表",279,114,()=>Send("desktop_icons_list")).Enabled=icons.Checked;
   iconChoice=Choice(desktop,"让桌宠看向",20,184,246,new[]{"离桌宠最近的图标"},null);
   iconChoice.Enabled=icons.Checked;
   At(desktop,"看向选中图标",279,202,()=>Send("desktop_icon",text:iconChoice.SelectedIndex>0?iconChoice.Text:null)).Enabled=icons.Checked;
 
-  var vision=Card("全屏视觉",150);
+  var pointing=Card("鼠标指向与带路",171);
+  var external=Toggle(pointing,"Windows 指认",state.settings.guideExternal,20,44,225);
+  external.CheckedChanged+=(_,__)=>Send("capability",id:"guide_external",flag:external.Checked);
+  Description(pointing,"把鼠标放在按钮上问「这个做什么？」。需开启上方对应的窗口或图标感知。",79,22);
+  Description(pointing,"提问时会把控件短名称和类型发给对话模型。普通桌面文件名仅在本机识别。",107,22);
+  Description(pointing,"不会截屏、读取输入框或代你点击。守一管理页的指引无需开启此项。",135,22);
+  MarkGuide(external,"external");
+ }
+ void VisionCard(){
+  var vision=Card("视觉指认与全屏看图",235);
   var askScreen=Toggle(vision,"允许请求看屏",!state.settings.disableScreenVision,20,45,225);
   askScreen.CheckedChanged+=(_,__)=>Send("capability",id:"screen_vision",flag:askScreen.Checked);
-  Description(vision,"说「看屏，右下角是什么？」。每次确认后，所有显示器的完整画面会发给当前模型。",79);
-  Description(vision,"包含窗口、通知和任务栏。请先隐藏隐私内容。截图不保存，不在后台持续采集。",106);
+  Description(vision,"指着图片说「看这里，这是什么？」或「在图里找一下红色背包」。",79);
+  Description(vision,"局部只发蓝框内一帧。说「看全屏」会发送所有显示器画面，包括通知和任务栏。",107);
+  Description(vision,"说「跟踪我指的这个」仅本机追踪，或「跟踪视频里的红球」发送首帧定位。",135);
+  Description(vision,"追踪只读蓝框范围，最长 20 秒，按 Esc 提前停止。每次都要单独确认。",162);
+  Description(vision,"请先隐藏隐私。遮挡、切镜或目标变化过大时可能跟丢。",189);
+ }
+ void FocusCard(){
   var attention=Card("专注与陪伴",110);
   var quiet=Toggle(attention,"全屏时保持安静",!state.settings.allowFullscreenActivity,20,42,230);
   quiet.CheckedChanged+=(_,__)=>Send("desktop_fullscreen_quiet",flag:quiet.Checked);
   Description(attention,"全屏时减少主动动作和提醒，手动交互仍可继续。",73);
-  DesktopSourcesPage();
-  DesktopOperationCards();
-  var watch=Card("文件夹权限与操作",212);
+ }
+ void FolderCards(){
+  var watch=Card("监听文件夹",212);
   var folder=state.capabilityFolder??new CapabilityFolder();
-  Description(watch,"监听和检查仅访问获准目录的顶层。",43);
+  Description(watch,"只检查所选目录的顶层，不移动文件。整理文件需在下方另行授权。",43);
   var auto=Toggle(watch,"结束专注后自动检查",folder.afterFocus,20,113,225);
   auto.Enabled=!string.IsNullOrEmpty(folder.path);
   auto.CheckedChanged+=(_,__)=>Send("capability_folder",text:folder.path,flag:auto.Checked);
   folderWatchLive=Description(watch,"",72,40);
   At(watch,"授权目录",20,157,()=>ChooseCapabilityFolder(state.capabilityFolder!=null&&state.capabilityFolder.afterFocus),false,108);
-  folderWatchButton=At(watch,"开始监听",140,157,()=>Send("desktop_folder_watch",flag:state.folderWatchStatus!="watching"),true,108);
-  At(watch,"撤回授权",380,157,()=>Send("capability_folder"),false,108).Enabled=state.capabilityFolder!=null&&!string.IsNullOrEmpty(state.capabilityFolder.path);
-  At(watch,"立即检查",260,157,()=>InvokeCapability("mori.folder.inspect"),false,108).Enabled=auto.Enabled;
-  At(watch,"执行记录",500,157,()=>OpenExtensionTab(3),false,105);
+  folderWatchButton=At(watch,"开始监听",137,157,()=>Send("desktop_folder_watch",flag:state.folderWatchStatus!="watching"),true,108);
+  At(watch,"撤回授权",371,157,()=>Send("capability_folder"),false,108).Enabled=state.capabilityFolder!=null&&!string.IsNullOrEmpty(state.capabilityFolder.path);
+  At(watch,"立即检查",254,157,()=>InvokeCapability("mori.folder.inspect"),false,108).Enabled=auto.Enabled;
+  At(watch,"执行记录",488,157,()=>{ShowHub(3,-1);if(capabilityHistory!=null)stack.ScrollControlIntoView(capabilityHistory.Parent); },false,105);
+  OrganizationCard();
+  var demo=Card("示例练习",91);
+  Description(demo,"用示例便签练习整理与撤销。",47).Width=360;
+  AtRight(demo,"打开演示",142,29,()=>ShowHub(0,8),false,118);
+ }
+ void DemoCard(){
   var file=Card("文件操作演示",236);
   var files=Toggle(file,"允许检查和演示整理",state.settings.demoFiles,20,47,262);
   files.CheckedChanged+=(s,e)=>Send("capability",id:"files",flag:files.Checked);
@@ -523,21 +610,18 @@ internal sealed partial class ManagerForm : Form {
   var audio=Toggle(media,"音频设备感知",state.settings.senseAudio,20,120,210);
   audio.CheckedChanged+=(_,__)=>Send("desktop_media",id:"audio",flag:audio.Checked);
   audioLive=Description(media,"",153,32);
-  var transfer=Card("投递到聊天草稿",160);
-  var target=Description(transfer,"把文件拖到这里，或使用下方按钮添加附件。",47,31);
-  target.AccessibleName="拖放文件到聊天草稿";
-  At(transfer,"选择文件",20,96,()=>{OpenPage("聊天");PickChatFiles();},true,112);
-  At(transfer,"打开聊天",142,96,()=>OpenPage("聊天"),false,112);
-  EnableFileDrop(transfer,true);
+  MediaControlCard();
  }
  void UpdateDesktopSourcesUI(){
+  UpdateHandsUI();
   var observed=state.desktopObservation;
   if(iconScanLive!=null)iconScanLive.Text=state.settings.icons?
-   ("主屏图标 · 列表中有 "+(state.desktopIcons==null?0:state.desktopIcons.Count)+" 项，可刷新后选择"): "启用后可读取主屏图标名称与位置";
+   (state.desktopIcons==null||state.desktopIcons.Count==0?"列表为空，点「刷新图标列表」读取主屏图标。":"主屏图标 · 已读取 "+state.desktopIcons.Count+" 项"): "启用后可读取主屏图标名称与位置";
   if(folderWatchLive!=null){
    var path=state.capabilityFolder==null?null:state.capabilityFolder.path;
    string status=state.folderWatchStatus=="watching"?"正在监听顶层 · "+state.folderWatchChanges+" 条变化":
     state.folderWatchStatus=="interrupted"?"监听已中断，可重新开始":"尚未开始监听";
+   if(feedbackTip.GetToolTip(folderWatchLive)!=(path??""))feedbackTip.SetToolTip(folderWatchLive,path??"");
    folderWatchLive.Text=string.IsNullOrEmpty(path)?"先选择要监听的本地文件夹。":status+"\r\n"+path;
    folderWatchButton.Enabled=!string.IsNullOrEmpty(path);
    folderWatchButton.Text=state.folderWatchStatus=="watching"?"停止监听":"开始监听";
@@ -582,6 +666,7 @@ internal sealed partial class ManagerForm : Form {
 
  void UpdateLive() {
   if(state==null)return;
+  UpdateSpeechStatus();
   var profile=state.avatars.Find(a=>a.id==state.settings.avatarId);
   profileName.Text=profile==null?"桌面在线":profile.name;
   if(activity!=null){activity.Text=state.status;reason.Text=state.reason;overviewSkills.Text=state.actions.Count+" 个动作  ·  "+CurrentExpressions.Count()+" 个表情";}
@@ -615,7 +700,7 @@ internal sealed partial class ManagerForm : Form {
    primary.Primary=reportButton.Enabled;primary.Invalidate();
   }
   UpdatePerceptionUI();
-  UpdateDesktopSourcesUI();
+  UpdateDesktopSourcesUI();UpdateHub();
   if(filesLive!=null){
    var task=state.task;
    filesLive.Text=string.IsNullOrEmpty(task==null?null:task.phase)?"最近检查 · 暂无回执":task.phase=="checking"?"最近检查 · 正在查看目录":
@@ -642,7 +727,7 @@ internal sealed partial class ManagerForm : Form {
  async void Send(ControlRequest request){await Perform(request);}
 
  async Task Perform(ControlRequest request) {
-  bool redraw= !new[]{"chat","chat_cancel","chat_retry","chat_new","chat_remember","chat_forget_suggestion","chat_take_operation","chat_decline_operation","focus","report","watch","expression","expression_reset","motion_play","stop_motion","desktop_icons_list","desktop_icon","perch","bottom","model_test","reaction_preview"}.Contains(request.action);
+  bool redraw= !new[]{"hand_imitate","hand_calibrate","hand_preview","speech_preview","speech_stop","speech_reload","chat","chat_cancel","chat_retry","chat_new","chat_remember","chat_forget_suggestion","chat_take_operation","chat_decline_operation","focus","report","watch","expression","expression_reset","motion_play","stop_motion","desktop_icons_list","desktop_icon","perch","bottom","model_test","reaction_preview"}.Contains(request.action);
   await Exchange(request,redraw);
  }
 
@@ -653,6 +738,7 @@ internal sealed partial class ManagerForm : Form {
    if(IsDisposed)return null;
    var before=state;
    var query=request??new ControlRequest{action="snapshot",flag=before!=null,sinceChatRevision=before==null?0:before.chatRevision};
+   query.guideWindow=GuideLayout();
    var next=await Task.Run(()=>Request(query));
    if(IsDisposed||next==null||next.settings==null)return null;
    if(next.conversationUnchanged&&before!=null)next.conversation=before.conversation;
@@ -660,7 +746,13 @@ internal sealed partial class ManagerForm : Form {
    if(before!=null&&before.settings.avatarId!=next.settings.avatarId&&
      (selectedAvatarId==null||selectedAvatarId==before.settings.avatarId||!before.avatars.Exists(a=>a.id==next.settings.avatarId)))
     selectedAvatarId=next.settings.avatarId;
-   if(next.actionLibraryRequest!=0&&(before==null||before.actionLibraryRequest!=next.actionLibraryRequest)){
+   if(next.handPageRequest!=0&&(before==null||before.handPageRequest!=next.handPageRequest)){
+    page=AbilitiesPage;hubOrigin=hubOffset=0;hubDetail=0;ShowHub(0,0);
+    var proof=Environment.GetEnvironmentVariable("MORI_TEST_PROFILE");
+    if(Environment.GetEnvironmentVariable("MORI_HAND_ROUTE_QA")=="1"&&Directory.Exists(proof))
+     BeginInvoke(new Action(()=>CaptureManagerClient(proof,"hand-route.png")));
+   }
+   else if(next.actionLibraryRequest!=0&&(before==null||before.actionLibraryRequest!=next.actionLibraryRequest)){
     actionTab=0;
     if(page=="动作与行为"){stack.AutoScrollPosition=Point.Empty;Render();}
     else OpenPage("动作与行为");
@@ -671,7 +763,7 @@ internal sealed partial class ManagerForm : Form {
    if(newlyStaged!=null&&page==RolePage){selectedAvatarId=newlyStaged.id;roleTab=4;}
    bool expressionsChanged=before!=null&&(page==RolePage||page=="动作与行为")&&
     !(before.expressions??new List<ExpressionProfile>()).Select(e=>e.id).SequenceEqual(CurrentExpressions.Select(e=>e.id));
-   if(redraw&&state.ok||before==null||page==MemoryPage&&memoryTab==3&&(before.diary==null?null:before.diary.stamp)!=(next.diary==null?null:next.diary.stamp)||page==MemoryPage&&memoryTab==2&&LifeChanged(before.lifeView,next.lifeView)||before.avatars.Count!=next.avatars.Count||before.actions.Count!=next.actions.Count||
+   if(redraw&&(state.ok||page==AbilitiesPage)||before==null||page==MemoryPage&&memoryTab==3&&(before.diary==null?null:before.diary.stamp)!=(next.diary==null?null:next.diary.stamp)||page==MemoryPage&&memoryTab==2&&LifeChanged(before.lifeView,next.lifeView)||before.avatars.Count!=next.avatars.Count||before.actions.Count!=next.actions.Count||
       before.settings.avatarId!=next.settings.avatarId||expressionsChanged||(page==MemoryPage&&memoryTab==1&&knowledgeFilter==1&&before!=null&&RelationStamp(before)!=RelationStamp(next))||(page==MemoryPage&&memoryTab==1&&knowledgeFilter==0&&before!=null&&(before.suggestion==null)!=(next.suggestion==null)))Render();
    else UpdateLive();
    if(request!=null||before==null||before.notice!=next.notice)SetFeedback(state.notice,!state.ok);

@@ -145,7 +145,7 @@ namespace Mori {
    outsideClickWasDown=down;
    desktop.HitTest(r.hover!=RoomHit.None||r.pressed!=RoomHit.None);
    RoomPose(mouse);
-   emotionCore.Pump();TickPortrait();TickExtensions();TickDisplay(mouse,r.trip!=null||r.hover!=RoomHit.None||r.pending);
+   TickPortrait();TickExtensions();TickDisplay(mouse,r.trip!=null||r.hover!=RoomHit.None||r.pending);
    return true;
   }
   void RoomPose(Vector2 mouse){

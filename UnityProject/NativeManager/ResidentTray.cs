@@ -21,7 +21,7 @@ internal sealed partial class ResidentTray : ApplicationContext {
   var open=menu.Items.Add("打开桌宠管理");
   open.Click+=(_,__)=>Send("desktop_open_management");
   SetupVoiceMenu();
-  menu.Items.Add("找回大肥鱼").Click+=(_,__)=>Send("desktop_recall");
+  menu.Items.Add("找回桌宠").Click+=(_,__)=>Send("desktop_recall");
   menu.Items.Add("切换专注").Click+=(_,__)=>Send("desktop_toggle_focus");
   menu.Items.Add(new ToolStripSeparator());
   menu.Items.Add("退出桌宠").Click+=(_,__)=>Send("desktop_quit");

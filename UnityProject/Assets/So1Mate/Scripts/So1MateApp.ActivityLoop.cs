@@ -7,6 +7,7 @@ namespace Mori {
  public sealed partial class So1MateApp {
   // Native handles and animation objects stay in the host. Only semantic transitions cross IPC.
   sealed class BodyActivity {
+   internal string traceId;
    internal string id=Guid.NewGuid().ToString("N"),kind,persona,avatar,phase,reason,grip,peer,clip;
    internal int sequence;
    internal IntPtr window;
@@ -23,13 +24,14 @@ namespace Mori {
   bool WaitingActivity=>activity?.phase is "paused" or "review" or "approved" or "returning";
   void TransitionActivity(BodyActivity a,string phase,string reason,Action<CoreDecision> callback=null){
    a.phase=phase;a.reason=reason;a.changed=Time.realtimeSinceStartup;
-   var payload=new ActivityEvent{activityId=a.id,sequence=++a.sequence,kind=a.kind,phase=phase,
+   a.traceId??=living?.source.id??a.id;
+   var payload=new ActivityEvent{traceId=a.traceId,parentId=a.grip,activityId=a.id,sequence=++a.sequence,kind=a.kind,phase=phase,
     reason=reason,grip=a.grip,attention=a.peer==null?"":"peer",eligible=phase=="review"};
    if(activityJournal.Count>=64)activityJournal.Dequeue();
    activityJournal.Enqueue(payload);
    RecordRecovery(a,phase,reason);
    if(!ActivityEnabled){callback?.Invoke(null);return;}
-   var ev=Observe("activity");ev.persona=a.persona;ev.avatar=a.avatar;ev.activity=payload;
+   var ev=Observe("activity");ev.traceId=a.traceId;ev.parentId=a.id;ev.persona=a.persona;ev.avatar=a.avatar;ev.activity=payload;
    emotionCore.Send(ev,callback);
   }
   void EndActivity(string reason,bool complete=false){
@@ -141,6 +143,7 @@ namespace Mori {
    if(a.kind=="window")StartWindowSeat(a.window,perchName,edge,edge.x+edge.width*a.fraction);
    else if(a.kind=="nap")mind.Set("Sleep","接着刚才的盹。",a.remaining);
    else if(!PlayDesktopRest(memory.Action(a.clip),a.ambient,a.progress))EndActivity("failed");
+   else ResumeConversationSeat(a);
   }
   // Offline fallback only. Connected models receive facts, never a prepared line.
   string ActivityStory(){

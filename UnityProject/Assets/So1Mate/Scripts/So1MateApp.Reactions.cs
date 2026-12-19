@@ -55,7 +55,7 @@ namespace Mori {
 
   void PreviewReaction(string id) {
    var rule=Settings.reactions.Find(r=>r.id==id)??throw new ArgumentException("请先保存这条行为。");
-   if(!PresentationNow.BodyAvailable)throw new InvalidOperationException("等桌宠站稳并结束当前工作后再预览。");
+   if(!PresentationNow.BodyAvailable)throw new InvalidOperationException("等大肥鱼站稳并结束当前工作后再预览。");
    PlayReaction(rule,true);
   }
 

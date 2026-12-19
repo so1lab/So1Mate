@@ -11,14 +11,17 @@ using UnityEngine;
 namespace Mori {
  public sealed partial class So1MateApp {
   const string DesktopToolsProvider="windows";
+  const string PlayTool="mori.windows.music.play";
+  static bool MediaTool(string id)=>id is NextTrackTool or PreviousTrackTool or PlayTool;
   const string NextTrackTool="mori.windows.music.next", PreviousTrackTool="mori.windows.music.previous";
   const string OrganizeTool="mori.windows.folder.organize";
 
   DesktopOperationSettings DesktopOperations=>Settings.desktopOperations??=new DesktopOperationSettings();
-  static bool IsDesktopTool(string id)=>(id is NextTrackTool or PreviousTrackTool or OrganizeTool)||IsAppTool(id);
+  static bool IsDesktopTool(string id)=>MediaTool(id)||id==OrganizeTool||IsAppTool(id);
 
   IEnumerable<CapabilityDefinition> DesktopToolCatalog(){
    var config=DesktopOperations;
+   yield return DesktopTool(PlayTool,"播放音乐","仅在明确要求播放或恢复音乐时使用。播放当前媒体会话，并检查播放状态。","Windows 媒体会话",config.playbackGrant,config.playback&&Settings.senseMusic);
    yield return DesktopTool(NextTrackTool,"下一首","切到当前 Windows 媒体播放器的下一首。只用于用户要求换歌或跳过当前曲目。","当前媒体播放器",config.mediaGrant,config.media);
    yield return DesktopTool(PreviousTrackTool,"上一首","切到当前 Windows 媒体播放器的上一首。只用于用户明确要上一首。","当前媒体播放器",config.mediaGrant,config.media);
    foreach(var app in DesktopApps)
@@ -34,10 +37,14 @@ namespace Mori {
 
   string ConfigureDesktopTool(ControlRequest request){
    var previous=DesktopOperations;
-   var next=new DesktopOperationSettings{media=previous.media,app=previous.app,folder=previous.folder,appPath=previous.appPath,
+   var next=new DesktopOperationSettings{media=previous.media,playback=previous.playback,playbackGrant=previous.playbackGrant,app=previous.app,folder=previous.folder,appPath=previous.appPath,
     folderPath=previous.folderPath,mediaGrant=previous.mediaGrant,appGrant=previous.appGrant,folderGrant=previous.folderGrant,apps=previous.apps,appsMigrated=previous.appsMigrated};
    Predicate<CapabilityJob> affected;
    switch(request.id){
+    case "playback":
+     if(next.playback==request.flag)return "播放权限已是所选状态。";
+     next.playback=request.flag;next.playbackGrant=NewGrant(request.flag);
+     affected=job=>job.run.toolId==PlayTool;break;
     case "music":
      if(next.media==request.flag)return "切歌权限已是所选状态。";
      next.media=request.flag;next.mediaGrant=NewGrant(request.flag);
@@ -60,48 +67,35 @@ namespace Mori {
 
   string DesktopToolReply(CapabilityRun run){
    if(run.toolId==OrganizeTool)return run.detail;
+   if(run.toolId==PlayTool)return "我去检查播放器，确认有没有开始播放。";
    return IsAppTool(run.toolId)?"我去打开「"+run.scope+"」，等 Windows 返回结果。":"我去切歌，等播放器返回结果。";
   }
 
   void TickDesktopTool(CapabilityJob job){
    if(!IsCapabilityAuthorized(job.run,true)){FinishCapability(job,"cancelled","电脑操作授权已撤回。");return;}
+   if(job.evidence!=null){PollVerification(job);return;}
    if(job.run.status=="queued"){
+    if(job.run.toolId==OrganizeTool){SubmitOrganization(job);return;}
     UpdateCapability(job,"running","正在执行已授权的电脑操作。");
-    if(job.run.toolId==OrganizeTool){
-     CompleteDesktopTool(job,DesktopFileOperations.Apply(job.organization));return;
-    }
     if(IsAppTool(job.run.toolId)){
      var app=DesktopApps.Find(item=>AppToolId(item)==job.run.toolId);
-     CompleteDesktopTool(job,app==null?DesktopOperationResult.Fail("该应用已从授权列表移除。"):OpenAuthorizedApp(app));return;
-    }
-    job.cancellation=new CancellationTokenSource();
-    var token=job.cancellation.Token;
-    string shell=Path.Combine(Environment.SystemDirectory,"WindowsPowerShell/v1.0/powershell.exe");
-    string source=ApplicationAsset("So1Mate-windows-media.ps1");
-    string direction=job.run.toolId==NextTrackTool?"Next":"Previous";
-    job.desktopTask=Task.Run(()=>{
-     try {
-      string script=Convert.ToBase64String(Encoding.Unicode.GetBytes("& {\n"+File.ReadAllText(source)+"\n} -Transport "+direction));
-      var raw=WorkerCall.Run(shell,"-NoLogo -NoProfile -NonInteractive -EncodedCommand "+script,"",11000,token);
-      return JsonUtility.FromJson<DesktopOperationResult>(raw)??DesktopOperationResult.Fail("播放器没有返回可用的结果。");
-     }catch(Exception error)when(error is IOException or ArgumentException or InvalidOperationException or UnauthorizedAccessException or System.ComponentModel.Win32Exception){
-      return DesktopOperationResult.Fail("没能连接当前的 Windows 媒体会话。");
+     if(app!=null){
+      try{File.GetAttributes(app.path);}
+      catch(Exception e)when(e is FileNotFoundException or DirectoryNotFoundException){
+       job.run.observation="app_missing";
+       CompleteDesktopTool(job,DesktopOperationResult.Fail("程序文件不存在，未启动。"));return;
+      }catch(Exception e)when(e is IOException or UnauthorizedAccessException or ArgumentException){
+       CompleteDesktopTool(job,DesktopOperationResult.Fail("无法核实程序文件，未启动。"));return;
+      }
      }
-    },token);
+     if(app==null){CompleteDesktopTool(job,DesktopOperationResult.Fail("该应用已从授权列表移除。"));return;}
+     StartWindowCheck(job,app);return;
+    }
+    StartMediaCheck(job,null);
    }else if(job.desktopTask?.IsCompleted==true){
-    if(job.desktopTask.Status!=TaskStatus.RanToCompletion){
-     _=job.desktopTask.Exception;CompleteDesktopTool(job,DesktopOperationResult.Fail("切歌没有完成。"));
-    }else CompleteDesktopTool(job,job.desktopTask.Result);
-   }
-  }
-
-  static DesktopOperationResult OpenAuthorizedApp(DesktopAppAuthorization app){
-   try {
-    var executable=DesktopFileOperations.Executable(app.path);
-    using var process=Process.Start(new ProcessStartInfo(executable){UseShellExecute=false,WorkingDirectory=Path.GetDirectoryName(executable)});
-    return process!=null?DesktopOperationResult.Ok("已启动「"+app.name+"」。"):DesktopOperationResult.Fail("Windows 没有返回启动结果。");
-   }catch(Exception error)when(error is ArgumentException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception){
-    return DesktopOperationResult.Fail("没能打开指定应用，文件可能已移动或 Windows 拒绝启动。");
+    var work=job.desktopTask;job.desktopTask=null;
+    _=work.Exception;
+    VerifyEvidence(job,work.Status==TaskStatus.RanToCompletion?work.Result:null);
    }
   }
 
@@ -113,7 +107,7 @@ namespace Mori {
 
  [Serializable] internal sealed class DesktopOperationResult {
   public bool success,partial;
-  public string detail;
+  public string detail,observation,binding;
   internal static DesktopOperationResult Ok(string text)=>new DesktopOperationResult{success=true,detail=text};
   internal static DesktopOperationResult Fail(string text)=>new DesktopOperationResult{detail=text};
  }

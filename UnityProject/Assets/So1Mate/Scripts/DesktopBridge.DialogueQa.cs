@@ -46,6 +46,8 @@ namespace Mori {
     qaPeerTargets=action=="qa_peer_absent"?Array.Empty<Vector2>():new[]{new Vector2(area.x+area.width*(action=="qa_peer_left"?.05f:.95f),area.center.y)};
     nextPeerCheck=0;return "fixture";
    }
+   if(action=="qa_interaction_state")return JsonUtility.ToJson(new InteractionView{listening=InConversation,
+     posture=PhysicalNow(),canSit=FloorReady});
    if(action=="qa_scene_frame"){
     ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(Environment.GetEnvironmentVariable("MORI_TEST_PROFILE"),"scene-frame.png"));
     return "queued";

@@ -161,6 +161,13 @@ namespace Mori {
    while(memory.Value.task?.phase=="checking"&&Time.realtimeSinceStartup<limit)yield return null;
    if(!Check(DesktopActivityLabel()=="结果已备好"&&Settings.focus&&GetChatHud().reportId==null,"finished result waits quietly during focus"))yield break;
    BeginChat("结束专注");
+   // Chat is intentionally hidden until the returning avatar clears the edge.
+   // Exercise a real, hittable confirmation and still fail on a missing report.
+   if(FocusEdgeHidesChat)Debug.Log("Desktop check awaiting focus return: "+focusEdgePhase);
+   limit=Time.realtimeSinceStartup+4;
+   while(FocusEdgeHidesChat&&Time.realtimeSinceStartup<limit)yield return null;
+   if(!Check(DesktopChatVisible&&GetChatHud().reportId==memory.Value.task.id&&GetChatHud().report.width>0,
+    "focus exit exposes the matching report button"))yield break;
    var offer=GetChatHud();
    if(!Check(offer.reportId==memory.Value.task.id&&DesktopChatHit(offer.report.center)&&!offer.panel.Overlaps(offer.input),
     "leaving focus opens the desktop confirmation above the chat input"))yield break;
@@ -188,6 +195,13 @@ namespace Mori {
    limit=Time.realtimeSinceStartup+6;
    while(memory.Value.task?.phase=="checking"&&Time.realtimeSinceStartup<limit)yield return null;
    BeginChat("结束专注");
+   // Chat is intentionally hidden until the returning avatar clears the edge.
+   // Exercise a real, hittable confirmation and still fail on a missing report.
+   if(FocusEdgeHidesChat)Debug.Log("Desktop check awaiting focus return: "+focusEdgePhase);
+   limit=Time.realtimeSinceStartup+4;
+   while(FocusEdgeHidesChat&&Time.realtimeSinceStartup<limit)yield return null;
+   if(!Check(DesktopChatVisible&&GetChatHud().reportId==memory.Value.task.id&&GetChatHud().report.width>0,
+    "focus exit exposes the matching report button"))yield break;
    offer=GetChatHud();
    HandleDesktopChatEvent(offer,new Event{type=EventType.MouseDown,button=0,mousePosition=offer.report.center});
    HandleDesktopChatEvent(offer,new Event{type=EventType.MouseUp,button=0,mousePosition=offer.report.center});

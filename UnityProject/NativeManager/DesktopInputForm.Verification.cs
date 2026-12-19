@@ -68,10 +68,18 @@ internal sealed partial class DesktopInputForm {
    string sample=Path.Combine(path,"voice.wav");
    if(File.Exists(sample)){
     editor.Text="保留草稿";editor.Select(2,0);
-    BeginVoice(sample);editor.TestKey(Keys.Escape);
+    BeginVoice(sample);
+    int canceledEpoch=voiceEpoch;
+    string preview=editor.Text;
+    editor.TestKey(Keys.Shift|Keys.Enter);
+    if(!editor.ReadOnly||editor.Text!=preview)throw new InvalidOperationException("Read-only voice preview changed on Shift+Enter");
+    editor.TestKey(Keys.Escape);
     if(voiceActive||editor.Text!="保留草稿")throw new InvalidOperationException("Voice cancel did not restore draft");
     editor.Clear();BeginVoice(sample);
+    bool staleCallback=false;
+    PostVoice(canceledEpoch,()=>staleCallback=true);
     await Until(()=>!voiceActive,"voice transcription",110);
+    if(staleCallback)throw new InvalidOperationException("Canceled recognition callback reached the next voice session");
     if(string.IsNullOrWhiteSpace(editor.Text)||editor.ReadOnly)throw new InvalidOperationException("Voice preview missing: "+keys.Text);
     await Task.Delay(250);
     File.WriteAllText(Path.Combine(path,"voice-preview.txt"),editor.Text);

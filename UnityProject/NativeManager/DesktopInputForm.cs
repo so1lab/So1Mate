@@ -33,12 +33,12 @@ internal sealed partial class DesktopInputForm : Form {
 
  DesktopInputForm(string pipe,string session,DesktopInputState initial,string proof) {
   this.pipe=pipe;this.session=session;
-  Text="大肥鱼 · 桌面输入";AccessibleName="大肥鱼桌面对话";AutoScaleMode=AutoScaleMode.None;
+  Text="桌宠 · 桌面输入";AccessibleName="桌宠桌面对话";AutoScaleMode=AutoScaleMode.None;
   StartPosition=FormStartPosition.Manual;FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;
   TopMost=true;BackColor=Paper;DoubleBuffered=true;
   editor.BorderStyle=BorderStyle.None;editor.BackColor=Paper;editor.ForeColor=Ink;
   editor.Multiline=true;editor.AcceptsReturn=true;editor.WordWrap=true;editor.MaxLength=int.MaxValue;
-  editor.ImeMode=ImeMode.NoControl;editor.AccessibleName="跟大肥鱼说话";editor.Text=initial.draft??"";
+  editor.ImeMode=ImeMode.NoControl;editor.AccessibleName="跟桌宠说话";editor.Text=initial.draft??"";
   editor.Submit=()=>{if(voiceActive)StopVoice();else Submit();};editor.Dismiss=()=>{if(voiceActive)CancelVoice();else if(voiceCountdown)CancelCountdown();else RequestClose(true);};
   editor.TextChanged+=(s,e)=>{if(voiceCountdown)CancelCountdown();UpdateControls();};
   editor.GotFocus+=(s,e)=>UpdateControls();
@@ -122,8 +122,8 @@ internal sealed partial class DesktopInputForm : Form {
   if(state==null)return;
   UpdateVoiceControls();
   hint.Visible=editor.TextLength==0&&!editor.Composing;
-  send.Enabled=!voiceActive&&!exchanging&&!submitting&&!closing&&(!state.waiting||DialogueInterruption.IsStop(editor.Text))&&!string.IsNullOrWhiteSpace(editor.Text);
-  send.Text=state.waiting&&!DialogueInterruption.IsStop(editor.Text)?"等待":"发送";
+  send.Enabled=!voiceActive&&!exchanging&&!submitting&&!closing&&!string.IsNullOrWhiteSpace(editor.Text);
+  send.Text=state.waiting&&!DialogueInterruption.IsStop(editor.Text)?"补充":"发送";
   send.BackColor=send.Enabled?Mint:Color.FromArgb(229,226,211);
   send.ForeColor=Ink;
  }
@@ -148,23 +148,38 @@ internal sealed partial class DesktopInputForm : Form {
 
  async Task Pulse() {
   if(closing){await CloseAfterSync();return;}
-  if(exchanging)return;
-  var update=await Exchange("desktop_editor_draft",voiceActive?voiceOriginal:editor.Text,false);
-  if(IsDisposed)return;
-  if(update==null){if(++failedPolls>=5)Close();return;}
-  failedPolls=0;
-  if(!update.open){Close();return;}
-  ApplyState(update);
+  if(exchanging||submitting)return;
+  do{
+   // Keep the original draft through the start edge, even for a short tap during a previous poll.
+   long started=pendingVoiceStart!=0?pendingVoiceStart:voiceActive?voiceStartedTicks:0;
+   pendingVoiceStart=0;
+   pendingVoiceSync=started!=0&&!voiceActive;
+   var update=await Exchange("desktop_editor_draft",started!=0?voiceOriginal:editor.Text,false,started);
+   if(IsDisposed)return;
+   if(update==null){if(++failedPolls>=5){Close();return;}}
+   else{
+    failedPolls=0;
+    if(!update.open){Close();return;}
+    ApplyState(update);
+   }
+  }while(pendingVoiceSync&&!closing);
  }
 
- async void Submit() {
-  if(voiceActive||closing||submitting||state==null||state.waiting&&!DialogueInterruption.IsStop(editor.Text)||string.IsNullOrWhiteSpace(editor.Text))return;
-  if(voiceCountdown)CancelCountdown();
+ async void Submit(bool automatic=false) {
+  if(voiceActive||closing||submitting||state==null||string.IsNullOrWhiteSpace(editor.Text))return;
+  if(!automatic&&voiceCountdown)CancelCountdown();
   submitting=true;
   try {
    string draft=editor.Text;
    while(exchanging&&!closing)await Task.Delay(20);
    if(closing||IsDisposed)return;
+   if(automatic){
+    // A poll can change the waiting state. Esc, edits and focus loss still veto a queued send.
+    if(!voiceCountdown)return;
+    CancelCountdown();
+    if(!CanAutoSend()||unchecked(Environment.TickCount-countdownAt)>=voiceSettings.delay*1000+1200||
+       !ResidentTray.AutoVoiceSend())return;
+   }
    var update=await Exchange("desktop_editor_send",draft,false);
    if(IsDisposed||update==null)return;
    if(update.submitted&&string.Equals(editor.Text,draft,StringComparison.Ordinal)){voiceNotice=null;editor.Clear();}
@@ -175,8 +190,8 @@ internal sealed partial class DesktopInputForm : Form {
 
  async void RequestClose(bool restore) {
   if(closing||IsDisposed)return;
-  if(voiceActive)CancelVoice();
   closing=true;restoreOnClose=restore;
+  if(voiceActive)CancelVoice();
   await CloseAfterSync();
  }
 
@@ -190,12 +205,13 @@ internal sealed partial class DesktopInputForm : Form {
  }
 
  [DllImport("user32.dll",EntryPoint="SendMessageW")] static extern IntPtr EditMessage(IntPtr window,int message,IntPtr wParam,IntPtr lParam);
- async Task<DesktopInputState> Exchange(string action,string draft,bool restore) {
+ async Task<DesktopInputState> Exchange(string action,string draft,bool restore,long started=0) {
   int rows=Math.Max(1,Math.Min(12,EditMessage(editor.Handle,0xBA,IntPtr.Zero,IntPtr.Zero).ToInt32())); // EM_GETLINECOUNT includes soft wraps.
+  bool capturing=started!=0;
   int height=62+(int)Math.Ceiling(rows*editor.Font.Height*96.0/savedDpi);
   exchanging=true;
   try {
-   return await Task.Run(()=>NativePipe.Request<DesktopInputState>(pipe,new ControlRequest{action=action,id=session,text=draft,flag=restore,editorHeightDip=height},500));
+   return await Task.Run(()=>NativePipe.Request<DesktopInputState>(pipe,new ControlRequest{action=action,id=session,text=draft,flag=restore,voiceCapturing=capturing,voiceStartedTicks=started,editorHeightDip=height},500));
   } catch(IOException) {return null;}
     catch(TimeoutException) {return null;}
     catch(InvalidOperationException) {return null;}
@@ -208,6 +224,7 @@ internal sealed partial class DesktopInputForm : Form {
   [DllImport("imm32.dll")] static extern bool ImmReleaseContext(IntPtr window,IntPtr context);
   [DllImport("imm32.dll",EntryPoint="ImmGetCompositionStringW")] static extern int ImmGetCompositionString(IntPtr context,int index,IntPtr output,int length);
   bool composing;
+  bool returnStoppedVoice;
   int lastCommit=unchecked(Environment.TickCount-500);
   public Action Submit,Dismiss;
   public bool Composing {
@@ -233,11 +250,22 @@ internal sealed partial class DesktopInputForm : Form {
    if(!e.Handled&&TakeShortcut(e.KeyData)){e.Handled=true;e.SuppressKeyPress=true;return;}
    base.OnKeyDown(e);
   }
+  protected override void OnKeyUp(KeyEventArgs e) {
+   if(e.KeyCode==Keys.Return)returnStoppedVoice=false;
+   base.OnKeyUp(e);
+  }
+  protected override void OnLostFocus(EventArgs e) {
+   returnStoppedVoice=false;
+   base.OnLostFocus(e);
+  }
   bool TakeShortcut(Keys keyData) {
+   // Holding Return to finish dictation must never confirm the resulting text by key repeat.
+   if(returnStoppedVoice&&(keyData&Keys.KeyCode)==Keys.Return)return true;
    if((keyData==Keys.Return||keyData==Keys.Escape)&&!Composing) {
-    if(keyData==Keys.Return)Submit();else Dismiss();return true;
+    if(keyData==Keys.Return){returnStoppedVoice=ReadOnly;Submit();}else Dismiss();
+    return true;
    }
-   if(keyData==(Keys.Shift|Keys.Return)&&!Composing){SelectedText=Environment.NewLine;return true;}
+   if(keyData==(Keys.Shift|Keys.Return)&&!Composing){if(!ReadOnly)SelectedText=Environment.NewLine;return true;}
    return false;
   }
  }

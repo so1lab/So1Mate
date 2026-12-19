@@ -9,7 +9,7 @@ namespace Mori {
   bool seatFromGrip;
 
   void OnApplicationFocus(bool focused){
-   if(!focused&&dragging&&!liftCheckRunning)EndDrag(interrupted:true);
+   if(!focused&&dragging&&!handGrip&&!liftCheckRunning)EndDrag(interrupted:true);
   }
 
   void EndDrag(bool interrupted=false){

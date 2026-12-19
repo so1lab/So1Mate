@@ -88,6 +88,7 @@ namespace Mori {
    var e=encore;
    e.reply=text;
    AddChat("assistant",text,e.title,e.owner,silent:true);
+   SpeakReply(text,e.owner);
   }
   bool TryEncoreAnswer(string prompt,bool sceneLine=false){
    var e=encore;
@@ -223,7 +224,7 @@ namespace Mori {
      nod:dip*10-turn*3,perchProgress:perched?1:0,headTilt:side*(shy?12*CloseEase(.59f,1.26f,age):6*turn),
      upperBodyTurn:side*(1-turn)*9,contact:face);
    }
-   emotionCore.Pump();TickPortrait();TickExtensions();TickDisplay(mouse,true);
+   TickPortrait();TickExtensions();TickDisplay(mouse,true);
    return true;
   }
 

@@ -40,6 +40,11 @@ namespace Mori {
     var restored=data.runs.Select(run=>{
      if(!Pending(run))return run;
      var copy=run.Copy();copy.status="interrupted";copy.updatedAt=Now();copy.detail="桌宠退出，执行未完成。可以重新发起。";
+     if(copy.delegation!=null){
+      copy.delegation.phase="interrupted";copy.delegation.reason="restart";copy.delegation.verified=false;
+      copy.detail=run.status=="running"?"上次整理在核验前中断，请先检查目录。不会自动重试。":"上次确认已失效，未恢复执行。";
+      if(copy.response!=null)copy.response.delegation=copy.delegation;
+     }
      if(copy.response!=null){
       copy.response.status=copy.status;copy.response.detail=copy.detail;
       So1MateApp.RecordTurnEffect(copy.response,"operation",copy.id,copy.status,copy.detail);

@@ -5,6 +5,7 @@ using System.Threading;
 
 namespace Mori {
  internal sealed class ConversationResult {
+  public SpeechDirective Speech;
   public ConversationReply Reply;
   public ConversationMessage[] History;
   public string Error;
@@ -16,6 +17,13 @@ namespace Mori {
  }
 
  internal sealed class ConversationTurn {
+  public Action<ModelProgress> Progress;
+  public bool prepareAudio,useModelPipe;
+  public string traceId,parentId,batchId;
+  public int inputCount=1;
+  internal string[] receiptKeys;
+  internal TaskOffer[] taskMenu;
+  internal TaskRecovery recovery;
   public ScreenFrame[] screens;
   public bool performanceV2;
   public readonly string Context,Prompt;
@@ -33,9 +41,11 @@ namespace Mori {
   CancellationTokenSource cancellation;
   ConversationTurn active;
   public IReadOnlyList<ConversationMessage> History=>history;
+  internal ConversationTurn Active=>active;
   public bool WaitingForReply=>active!=null&&!active.Test;
   public ModelStatus Status {get;private set;}
   public string RetryPrompt {get;private set;}
+  public int RetryInputCount {get;private set;}=1;
   public bool RetryAfterChoice {get;private set;}
 
   public void Configure(string endpoint) {
@@ -63,7 +73,7 @@ namespace Mori {
   }
 
   public void ClearContext() {Cancel();history.Clear();ForgetRetry();}
-  public void ForgetRetry() {RetryPrompt=null;RetryAfterChoice=false;}
+  public void ForgetRetry() {RetryPrompt=null;RetryAfterChoice=false;RetryInputCount=1;}
 
   public void AppendShare(string text) {
    if(active!=null||string.IsNullOrWhiteSpace(text))return;
@@ -90,7 +100,7 @@ namespace Mori {
    Status.phase=result.Error==null?"连接正常":"连接失败";
    Status.detail=result.Error??(turn.Test?"模型服务通过连接测试。":"收到了模型回复。");
    if(!turn.Test){
-    if(result.Error!=null){RetryPrompt=turn.Prompt;RetryAfterChoice=turn.AfterChoice;}
+    if(result.Error!=null){RetryPrompt=turn.Prompt;RetryAfterChoice=turn.AfterChoice;RetryInputCount=turn.inputCount;}
     else {history.Clear();if(result.History!=null)history.AddRange(result.History);}
    }
    return true;

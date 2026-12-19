@@ -2,8 +2,9 @@ using System;
 namespace Mori {
  [Serializable] public sealed class CoreEvent {
   public int version=1;
+  public string traceId,parentId;
   public string id,kind,context,persona,avatar,tone,state,text,selection,outcome,topicBridge,topicTicket;
-  public int affectRevision,bondRevision;
+  public int affectRevision,bondRevision,sequence;
   public DiaryEntry diaryEvent;public DiaryInsight review;
   public IdeaProposal proposal;
   public bool quiet,near,available,resting,recentEffort,recentSuccess;
@@ -15,11 +16,17 @@ namespace Mori {
  }
  // Optional activityLoop capability. Outer envelope remains v1.
  [Serializable] public sealed class ActivityEvent {
+  public string traceId,parentId;
   public string activityId,kind,phase,reason,grip,attention;
   public int sequence;
   public bool eligible;
  }
  [Serializable] public sealed class LifeInput {
+  // A temporary reference, never a transcript or a persistent user preference.
+  public string conversationRef;
+  public int conversationTurns;
+  public bool sharedCreation;
+  public bool displayReceipts;
   public bool ideas,canPlan,wishes,musicPermission,windowPermission;
   public long playbackProbe;
   public bool wonderEnabled,reflectEnabled,diaryReady,storyEnabled,topicsEnabled,allowTalkTopics;
@@ -37,10 +44,16 @@ namespace Mori {
   public string habitContext;
  }
  [Serializable] public sealed class LifeShare {
+  public string conversationRef,engagement;
   public string ticket,kind,reason,reviewId,topicSource,lens,bridge,theme;
   public bool personal;
  }
  [Serializable] public sealed class CoreDecision {
+  public bool displayReceipts;
+  // Optional hello policy. No new request kinds or implicit permissions.
+  public int delegationVersion,automaticSteps,readRetries,toolPlanVersion;
+  public int recoveryVersion,goalRecoveryVersion;
+  public int outcomeVersion;
   public bool lifeIdeas,episodic;public DiaryView diary;
   public IdeaOffer ideaOffer;
   public bool lifeLoop,lifeGrowth,lifeHabits,lifeGoals,lifeSharing,contactCues,affectiveState,bondLearning;
@@ -49,6 +62,8 @@ namespace Mori {
   public LifeView lifeView;
   public LifeChoice life;
   public bool activityLoop,performanceV2;
+  public int modelPipe;
+  public int attendMs;
   public string activityId;
   public int sequence;
   public int version=1;

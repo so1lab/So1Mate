@@ -19,6 +19,11 @@ namespace Mori {
  }
 
  [Serializable] public sealed class CapabilityRun {
+  public string observation;
+  public string executionRoute,replaces;
+  public string verification;
+  public int verificationAttempts;
+  public DelegationProgress delegation;
   public string id,toolId,provider,name,source,scope,status,detail,createdAt,updatedAt,requestKey,completionKey,grantId;
   public ResponseRecord response;
   internal CapabilityRun Copy(){return (CapabilityRun)MemberwiseClone();}

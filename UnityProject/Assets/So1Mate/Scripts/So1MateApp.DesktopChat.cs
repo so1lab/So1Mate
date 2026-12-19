@@ -40,7 +40,7 @@ namespace Mori {
   bool DesktopChatAvailable=>overlay&&desktop!=null&&desktop.Available;
   bool DesktopChatVisible=>DesktopChatAvailable&&desktopSession is not ("locked" or "suspended")&&!FocusEdgeHidesChat&&(!perched||Time.time>=seatStarted+seatDuration)&&!dragging&&!controlsVisible&&!planOpen&&mind.State!="Fall";
   bool DesktopEngaged=>desktopEditing||desktopExpanded||Time.unscaledTime<desktopEngagedUntil;
-  bool DesktopWaiting=>session.WaitingForReply||desktopLayoutOwner!=null;
+  bool DesktopWaiting=>session.WaitingForReply||pendingInput!=null||desktopLayoutOwner!=null;
   float ChatUnit=>desktopDpi/96f/Mathf.Max(.1f,Scale);
   float DesktopSoleLift=>pet.SoleLift*pet.Root.localScale.y*95f;
   float DesktopGround {
@@ -75,6 +75,7 @@ namespace Mori {
    desktopEngagedUntil=Time.unscaledTime+32;
    if(!desktopReplyAutoDismiss&&!string.IsNullOrEmpty(desktopReply))desktopReplyUntil=Time.unscaledTime+7;
    desktopReturnWindow=desktop.LastExternal.Handle;
+   LockEditorGuide();
    editorDictationRequested=startDictation&&MondayInputOpen;
    editorQuestionId=MondayInputOpen?null:pendingQuestion?.id;desktopEditorSession=Guid.NewGuid().ToString("N");desktopEditing=true;
    desktopEditorDeadline=Time.unscaledTime+4;
@@ -112,18 +113,25 @@ namespace Mori {
   DesktopInputState DesktopEditorRequest(ControlRequest request) {
    if(desktopEditorSession==null||request.id!=desktopEditorSession)return new DesktopInputState();
    string action=request.action;
+   ObserveVoice(request);
    bool dictate=editorDictationRequested&&action=="desktop_editor_open"&&MondayInputOpen;
    editorDictationRequested=false;
    if(request.editorHeightDip>0)desktopEditorHeight=Mathf.Clamp(request.editorHeightDip,88,420);
+   if(action=="desktop_editor_draft"&&!request.voiceCapturing&&string.IsNullOrEmpty(desktopDraft)&&!string.IsNullOrEmpty(request.text)){
+    if(hoveredGuide!=null)editorGuide=hoveredGuide;
+    if(cursorTrail.Count>0)draftMark=System.Linq.Enumerable.Last(cursorTrail);
+    else if(!Settings.disableScreenVision&&desktop.Available)draftMark=CurrentVisualPoint();
+   }
    if(action!="desktop_editor_open")desktopDraft=request.text??"";
    if(action=="desktop_editor_close") {
+    ClearGuideInput();
     var restoreWindow=request.flag&&desktopEditing;
     desktopEditing=false;desktopEditorSession=null;
     if(restoreWindow)desktopExpanded=false;
     return new DesktopInputState();
    }
    bool submitted=false;
-   if(action=="desktop_editor_send"&&desktopEditing&&DesktopChatVisible&&(!modelStatusLive.pending||DialogueInterruption.IsStop(desktopDraft))&&!string.IsNullOrWhiteSpace(desktopDraft)) {
+   if(action=="desktop_editor_send"&&desktopEditing&&DesktopChatVisible&&!string.IsNullOrWhiteSpace(desktopDraft)) {
     var submittedDraft=desktopDraft;
     desktopDraft="";
     try {
@@ -368,7 +376,7 @@ namespace Mori {
   }
 
   void UseDesktopSuggestion(string action) {
-   try {HandleControl(new ControlRequest{action=action});}
+   try {HandleControl(new ControlRequest{action=action,id=operationSuggestion?.receiptId});}
    catch(Exception error)when(error is ArgumentException or InvalidOperationException){SetDesktopReply(error.Message,"对话状态",6);}
   }
 
@@ -485,8 +493,9 @@ namespace Mori {
    var pageLines=new List<string>(4);
    gesturePageIndex=-1;
    if(latest&&pendingTurnCue?.Text==message) {
-    AddParagraphs(message[..pendingTurnCue.Split]);
-    FlushPage();
+    if(pendingTurnCue.Split>0){
+     AddParagraphs(message[..pendingTurnCue.Split]);FlushPage();
+    }
     gesturePageIndex=replyPages.Count;
     AddParagraphs(message[pendingTurnCue.Split..]);
    }else AddParagraphs(message);
@@ -548,10 +557,18 @@ namespace Mori {
 
   void ShowReplyPage(int page) {
    replyPageIndex=page;replyPageRevision++;
-   replyPageRemaining=Mathf.Clamp(3+replyPages[page].Length/7f,5,20);
+   replyPageRemaining=pendingTurnCue!=null&&page<gesturePageIndex?
+    Mathf.Clamp(.55f+replyPages[page].Length/9f,1.12f,12f):Mathf.Clamp(3+replyPages[page].Length/7f,5,20);
   }
 
   void AdvanceReplyPage(float elapsed) {
+   if(pendingTurnCue!=null&&Voicing(pendingTurnCue.Owner)&&pagedReply==pendingTurnCue.Text){
+    if(replyPageIndex==gesturePageIndex&&!speechPlayer.CueReady)return;
+    if(replyPageIndex<gesturePageIndex){
+     if(speechPlayer.CueReady){ShowReplyPage(gesturePageIndex);return;}
+     if(!speechPlayer.Audible||replyPageIndex+1==gesturePageIndex)return;
+    }
+   }
    replyPageRemaining-=elapsed;
    if(replyPageRemaining<=0&&replyPageIndex+1<replyPages.Count)ShowReplyPage(replyPageIndex+1);
   }
@@ -559,6 +576,17 @@ namespace Mori {
   void DrawReplyPage(ChatHud hud) {
    if(!hud.replyPage)return;
    GUI.Label(hud.replyText,replyPages[replyPageIndex],ReplyStyle(replyFontSize));
+   if(Event.current.type==EventType.Repaint&&pendingShareText!=null&&pagedDesktopReply&&
+      pagedReply==pendingShareText&&desktopReply==pendingShareText&&ShareDesktop())sharePainted=true;
+   if(Event.current.type==EventType.Repaint&&pagedDesktopReply&&pagedReply==desktopReply&&replyPageIndex==0){
+    var last=conversation.Count>0?conversation[conversation.Count-1]:null;
+    if(last?.role=="assistant"&&last.response!=null&&string.IsNullOrEmpty(last.response.firstPaintUtc)&&
+       (last.text==pagedReply||stage?.line==last&&stage.clock.Part.text==pagedReply)){
+     last.response.firstPaintUtc=System.DateTime.UtcNow.ToString("o");chatHistoryDirty=Settings.saveLocalConversation;
+    }
+   }
+   if(Event.current.type==EventType.Repaint&&pagedDesktopReply&&pagedReply==desktopReply&&hud.question==null)
+    ObservePaintedSegment();
    StagePainted();
    if(hud.pageNumber.width<=0)return;
    DrawChatText(hud.pageNumber,$"{replyPageIndex+1}/{replyPages.Count}",11,ChatMuted,false,TextAnchor.MiddleCenter);

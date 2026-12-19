@@ -38,6 +38,7 @@ namespace Mori {
    public GestureMemory.DialogueCue cue;
    public List<GestureHint> actions=new(),expressions=new(),unavailableActions=new(),unavailableExpressions=new();
    public List<DialogueWalkOption> moves;
+   public MotionOffer[] menu;
    public ToolHint[] visualEffects;
   }
 
@@ -247,7 +248,7 @@ namespace Mori {
    if(preferred?.requested==true)return preferred.id;
 
    bool rotate=RotateDialogueFace(tone);
-   float LastUsed(string id)=>recentDialogueFaces.TryGetValue(id,out float last)?last:float.NegativeInfinity;
+   float LastUsed(string id)=>LastExpression(id);
    var candidates=palette.Concat(plan.expressions.Where(item=>item.tones?.Contains(tone)==true).Select(item=>item.id)).Distinct()
     .Where(id=>{
      var face=pet.Expressions.Find(id);
@@ -277,10 +278,11 @@ namespace Mori {
    var face=pet.Expressions.Find(facialChoice?.id);
    if(face!=null&&ChatExpressionState(face,facialChoice.requested,plan.cue)=="ready"){
     float strength=facialChoice.requested?1:Mathf.Min(QuietCompany||plan.style=="subdued"?.3f:plan.style=="playful"?1f:.8f,memory.CurrentPersona.expressionStrength);
+    if(!facialChoice.requested)strength=Mathf.Min(memory.CurrentPersona.expressionStrength,FitExpression(face,strength));
     if(owner?.goal=="主动分享")
      expressionPlayback.Show(face.id,face.binary?1:strength,face.binary?1.65f:2.8f,false,.18f,.45f);
     else expressionPlayback.Show(face.id,face.binary?1:strength,GestureMemory.ExpressionDuration(face.id,facialChoice.requested),false);
-    if(!facialChoice.requested)recentDialogueFaces[face.id]=Time.time;
+    if(!facialChoice.requested)NoteExpression(face.id);
     if(response!=null)response.expressionResult="shown";
     result=true;
    }
@@ -290,7 +292,16 @@ namespace Mori {
 
   void SetGestureReceipt(ResponseRecord response,string status,string reason=null) {
    if(response==null)return;
-   if(response.actionResult=="interrupted"&&status!="interrupted")return;
+   if(response.actionResult is "interrupted" or "completed" or "failed")return;
+   var contract=response.pendingBody??response.plan?.body;
+   if(contract!=null&&contract.successCondition is ("perform_intent" or "play_asset" or "respond_freely")){
+    response.commitment=contract.requestedTarget??response.action;
+    response.commitmentState=status;
+   }
+   else if(response.action!=null){
+    response.commitment=response.plan?.actionIntent??response.action;
+    response.commitmentState=status;
+   }
    if(reason!=null)response.bodyReason=reason;
    response.actionResult=status;
    RecordTurnEffect(response,"action",response.plan?.actionIntent??response.action,status,response.bodyReason,

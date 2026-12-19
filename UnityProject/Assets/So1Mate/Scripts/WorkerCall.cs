@@ -16,7 +16,119 @@ namespace Mori {
     return File.Exists(current)||!File.Exists(legacy)?current:legacy;
    }
   }
-  internal static string Run(string executable,string mode,string payload,int timeout,CancellationToken cancellation=default){
+  const string Prefix="@so1-progress ";
+  // One exclusive lease per model process. Never queue behind a previous turn,
+  // and never replay a request after a pipe write (the provider may have billed it).
+  sealed class ModelPipe : IDisposable {
+   readonly Process child;
+   readonly string path,scope;
+   readonly DateTime stamp;
+   int stopped;
+   internal bool busy;
+   internal ModelPipe(string path,string scope,DateTime stamp){
+    this.path=path;this.scope=scope;this.stamp=stamp;
+    child=Process.Start(new ProcessStartInfo(path,"--model-pipe"){UseShellExecute=false,CreateNoWindow=true,
+     RedirectStandardInput=true,RedirectStandardOutput=true,StandardOutputEncoding=new UTF8Encoding(false,true)})
+     ??throw new IOException("无法启动模型组件。");
+   }
+   internal bool Matches(string file,string profile,DateTime modified)=>
+    path==file&&scope==profile&&stamp==modified&&Volatile.Read(ref stopped)==0&&!child.HasExited;
+   internal void Stop(){
+    if(Interlocked.Exchange(ref stopped,1)!=0)return;
+    try{if(!child.HasExited)child.Kill();}
+    catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
+   }
+   public void Dispose(){
+    Stop();
+    try{child.StandardInput.Close();}catch(IOException){}
+    try{child.StandardOutput.Close();}catch(IOException){}
+    child.Dispose();
+   }
+   internal string Exchange(string turn,string payload,int timeout,CancellationToken cancellation,Action<string> progress){
+    using var deadline=CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+    deadline.CancelAfter(timeout);
+    using var abort=deadline.Token.Register(Stop);
+    var input=child.StandardInput.BaseStream;
+    var bytes=Encoding.UTF8.GetBytes(payload+"\n");
+    input.Write(bytes,0,bytes.Length);input.Flush();
+    string final="@so1-final "+turn+" ";
+    int count=0;
+    while(true){
+     var line=child.StandardOutput.ReadLine();
+     cancellation.ThrowIfCancellationRequested();
+     if(deadline.IsCancellationRequested)throw new IOException("模型组件执行超时。");
+     if(Volatile.Read(ref stopped)!=0)throw new IOException("模型组件已关闭。");
+     if(line==null)throw new EndOfStreamException();
+     if(line.StartsWith(Prefix,StringComparison.Ordinal)&&line.Length<=1536&&++count<=8){
+      progress?.Invoke(line.Substring(Prefix.Length));continue;
+     }
+     if(!line.StartsWith(final,StringComparison.Ordinal)||line.Length<=final.Length||line[final.Length]!='{'||line[line.Length-1]!='}')
+      throw new InvalidDataException("模型组件返回了不匹配的轮次。");
+     return line.Substring(final.Length);
+    }
+   }
+  }
+  static readonly object pipeGate=new object();
+  static ModelPipe currentPipe;
+  static bool quitting;
+  static void RetirePipe(){
+   var old=currentPipe;currentPipe=null;
+   if(old==null)return;
+   if(old.busy)old.Stop();else old.Dispose();
+  }
+  internal static void DisposeModelPipe(){
+   lock(pipeGate){quitting=true;RetirePipe();}
+  }
+  // Prime only the local executable. Never send a request or displace
+  // an existing pipe. RunModel still checks scope and the binary timestamp.
+  internal static void PrimeModelPipe(string executable,string scope){
+   lock(pipeGate){
+    if(quitting||currentPipe!=null)return;
+    try{currentPipe=new ModelPipe(executable,scope,File.GetLastWriteTimeUtc(executable));}
+    catch(Exception){currentPipe=null;} // actual launch errors belong to a real turn
+   }
+  }
+  internal static string RunModel(string executable,string mode,string payload,int timeout,CancellationToken cancellation,
+    Action<string> progress,string scope,string turn){
+   cancellation.ThrowIfCancellationRequested();
+   var stamp=File.GetLastWriteTimeUtc(executable);
+   ModelPipe pipe=null;
+   lock(pipeGate){
+    cancellation.ThrowIfCancellationRequested();
+    if(quitting)throw new OperationCanceledException();
+    // A concurrent single-shot persona preview must not kill the foreground reply.
+    if(currentPipe!=null&&(turn!=null||!currentPipe.busy)&&!currentPipe.Matches(executable,scope,stamp))RetirePipe();
+    if(turn!=null&&mode=="--model"&&currentPipe?.busy!=true){
+     pipe=currentPipe??=new ModelPipe(executable,scope,stamp);
+     pipe.busy=true;
+    }
+   }
+   if(pipe==null)return Run(executable,mode,payload,timeout,cancellation,progress);
+   bool complete=false;
+   try{
+    var response=pipe.Exchange(turn,payload,timeout,cancellation,progress);
+    cancellation.ThrowIfCancellationRequested();
+    complete=true;return response;
+   }finally{
+    lock(pipeGate){
+     pipe.busy=false;
+     if(currentPipe!=pipe)pipe.Dispose();
+     else if(!complete)RetirePipe();
+    }
+   }
+  }
+  static async Task<string> ReadFrames(StreamReader reader,Action<string> progress){
+   var reply=new StringBuilder();
+   int count=0;
+   string line;
+   while((line=await reader.ReadLineAsync().ConfigureAwait(false))!=null){
+    if(line.StartsWith(Prefix,StringComparison.Ordinal)){
+     if(line.Length<=1536&&count++<8)progress(line.Substring(Prefix.Length));
+    }else reply.AppendLine(line);
+   }
+   return reply.ToString();
+  }
+  internal static string Run(string executable,string mode,string payload,int timeout,CancellationToken cancellation=default,Action<string> progress=null){
    cancellation.ThrowIfCancellationRequested();
    using var proc=new Process{StartInfo=new ProcessStartInfo(executable,mode){UseShellExecute=false,CreateNoWindow=true,
     RedirectStandardInput=true,RedirectStandardOutput=true,StandardOutputEncoding=new UTF8Encoding(false)}};
@@ -25,7 +137,7 @@ namespace Mori {
    void Stop(){try{if(!proc.HasExited)proc.Kill();}catch(InvalidOperationException){}}
    using var registration=cancellation.Register(Stop);
    try{
-    var output=proc.StandardOutput.ReadToEndAsync();
+    var output=progress==null?proc.StandardOutput.ReadToEndAsync():ReadFrames(proc.StandardOutput,progress);
     var input=Encoding.UTF8.GetBytes(payload+"\n");
     var write=proc.StandardInput.BaseStream.WriteAsync(input,0,input.Length);
     if(!write.Wait(timeout))throw new IOException("组件接收请求超时。");

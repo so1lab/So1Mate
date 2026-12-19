@@ -133,6 +133,11 @@ namespace Mori {
    public string observedUtc,selfName,selfRegion,state,peerId,peerName,peerWindowRegion;
    public int visibleWindows=-1;
   }
+  static bool SameDesktopPeer(DesktopPresence a,DesktopPresence b)=>
+   a!=null&&b!=null&&a.state==b.state&&a.visibleWindows==b.visibleWindows&&
+   // Unity round-trips null strings as empty. Unidentified windows have no comparable identity.
+   (a.state!="visible"||!string.IsNullOrWhiteSpace(a.peerId)&&a.peerId==b.peerId&&
+    (a.peerWindowRegion??"")== (b.peerWindowRegion??"")&&(a.peerName??"")== (b.peerName??""));
   DesktopPresence ObservePresence(){
    var sample=new DesktopPresence{observedUtc=DateTime.UtcNow.ToString("o"),selfName=memory.CurrentPersona.name,state="unknown"};
    if(!desktop.Available||!overlay)return sample;

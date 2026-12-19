@@ -25,7 +25,7 @@ namespace Mori {
    pagedReply=null;
    if(desktopEditing&&editorQuestionId==null)editorQuestionId=pendingQuestion.id;
    questionFiles=files;modelQuestion=fromModel;desktopExpanded=false;
-   AddChat(permission?"notice":"assistant",fullReply??prompt,permission?"全屏视觉 · 等你授权":"等你选择");
+   AddChat(permission?"notice":"assistant",fullReply??prompt,permission?(options[0]!="仅这次发送"?"视觉指认 · 等你授权":"全屏视觉 · 等你授权"):"等你选择");
   }
   void AnswerQuestion(string id,string option,string written=null){
    var q=pendingQuestion;

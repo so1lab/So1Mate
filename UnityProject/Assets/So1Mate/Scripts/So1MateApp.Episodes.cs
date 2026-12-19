@@ -10,6 +10,7 @@ namespace Mori {
   // No handles, window titles, prompts, or account data leave the host.
   [Serializable] sealed class HandlingEpisode {
    public int order;
+   [NonSerialized] internal string traceId;
    public string turnId,before,interruption,release,landing,recovery,reason,attention,reaction;
    [NonSerialized] internal string grip,greeting;
    [NonSerialized] internal float at;
@@ -73,6 +74,8 @@ namespace Mori {
    if(perched)return Time.time>=seatStarted+seatDuration?"坐在窗沿上":"正在靠近窗沿，还未坐稳";
    if(placedHigh)return "在桌面高处";
    if(mind.State=="Sleep")return "打盹";
+   if(conversationSeat!=null&&activeDesktopRest!=null)
+    return seatLeaving?"正在起身":motions.InSeatLoop?"坐在地上":"正在坐下，还没有坐稳";
    if(activeDesktopRest!=null)return memory.Action(activeDesktopRest)?.desktopRestRole=="lie"?"躺着休息":"地坐休息";
    if(mind.State=="Walk")return "正在行走";
    return Mathf.Abs(feet.y-Ground())<4?"站在桌面底部，脚已着地":BehaviorMind.Label(mind.State);
@@ -114,7 +117,8 @@ namespace Mori {
    }
    if(list.Count>=8)list.RemoveAt(0);
    if(living?.entry!=null&&Current(living.source))living.entry.interruptedBy=buffer.count+1;
-   list.Add(new HandlingEpisode{turnId=dialogueWalk?.response?.id??stage?.owner?.id??activeDialogueClip?.id??seatedGestureOwner?.id??dialogueNodOwner?.id,order=++buffer.count,grip=grip,at=Time.realtimeSinceStartup,
+   var interrupted=dialogueWalk?.response??stage?.owner??activeDialogueClip??seatedGestureOwner??dialogueNodOwner;
+   list.Add(new HandlingEpisode{traceId=interrupted?.traceId??interrupted?.id??living?.source.id??activity?.id??grip,turnId=interrupted?.id,order=++buffer.count,grip=grip,at=Time.realtimeSinceStartup,
     greeting=living?.choice.motive=="greet"?living.choice.goalId:null,
     before=living?.choice.motive=="greet"&&living.entry!=null?living.entry.action:PhysicalNow(),interruption="被用户提起，离开原处",recovery="尚未恢复",
     attention=pressPeer!=null&&pressPeer==stablePeer?"看向同伴":null});

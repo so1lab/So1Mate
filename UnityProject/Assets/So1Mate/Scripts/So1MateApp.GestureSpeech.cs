@@ -45,11 +45,23 @@ namespace Mori {
    } catch(RegexMatchTimeoutException){return null;}
   }
 
+  // An optional model span may suppress a stage direction, never authorize a gesture.
+  static string UncommittedLine(ConversationReply reply){
+   string text=reply.text.Trim(), span=reply.claimQuote?.Trim();
+   if(!string.IsNullOrEmpty(span)&&span.Length<=100&&text.Contains(span)&&
+      text.IndexOf(span,StringComparison.Ordinal)==text.LastIndexOf(span,StringComparison.Ordinal)){
+    var clean=text.Replace(span,"").Trim().TrimStart('，',',','、','—','；','。','！','!','？','?').TrimEnd('，',',','、','—','；');
+    if(clean.Length>=2)return clean;
+    if(span==text)return "";
+   }
+   return text;
+  }
+
   string SpokenActionId(GesturePlan plan,string kind)=>ResolveCatalogMotion(plan,kind)?.id;
 
   // A confirmation is optional. The main reply is always usable by itself.
   void DeliverModelLine(string text,string source,string actionId,string expression,GesturePlan plan,string scene,
-   bool describe, Action<string> show=null,PerformanceDraft draft=null,string legacyAnchor=null,int requestedSentence=0,string actionIntent=null,string prompt=null) {
+   bool describe, Action<string> show=null,PerformanceDraft draft=null,string legacyAnchor=null,int requestedSentence=0,string actionIntent=null,string prompt=null,bool syncCelebration=false) {
    var owner=currentResponse;
    if(scene=="greeting"&&string.IsNullOrEmpty(actionId)&&string.IsNullOrEmpty(expression)&&HasWelcomeRule()){
     Welcome(false);return;
@@ -65,10 +77,16 @@ namespace Mori {
      split+=segment.text.Length;
     }
     var turn=new TurnPlayback(owner,plan,text,split,prompt);
-    if(actionId!=null&&owner.plan.actionSegmentId!=null&&split>0){
+    bool audioStart=!describe&&(show==null||syncCelebration)&&owner.delivery!="quiet"&&speechPlayer?.options.speechEnabled==true&&
+     (speechPlayer.Error==null||speechPlayer.RetryDue)&&MaySpeak;
+    if(actionId!=null&&owner.plan.actionSegmentId!=null&&(split>0||requestedSentence!=0||audioStart)){
      if(TryQueueTurnCue(turn)){Publish(null);return;}
-     owner.plan.actionSegmentId=null;
+     if(split>0||requestedSentence!=0)owner.plan.actionSegmentId=null;
      if(requestedSentence!=0)owner.bodyReason="requested_page_unavailable";
+    }
+    if(actionId!=null&&owner.plan.actionSegmentId==null){
+     SetGestureReceipt(owner,"skipped",owner.bodyReason??"segment_unavailable");
+     actionId=null;
     }
     if(actionId!=null||expression!=null)DispatchTurnCue(turn);
     if(owner.plan.actionSegmentId==null)actionId=null;

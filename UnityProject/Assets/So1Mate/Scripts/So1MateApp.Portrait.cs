@@ -22,6 +22,18 @@ namespace Mori {
   string portraitId,portraitLoadingId,portraitFailedId,portraitRequestedId;
   float portraitUseUntil,portraitReadyAt,portraitRetryAt;
 
+  static void FrameFace(PetBody body,out Vector3 center,out float size){
+   var rig=body.Model.GetComponent<Animator>();
+   var left=rig.GetBoneTransform(HumanBodyBones.LeftEye);
+   var right=rig.GetBoneTransform(HumanBodyBones.RightEye);
+   float scale=body.Root.localScale.x;
+   center=body.HeadWorld+Vector3.up*(.18f*scale);
+   size=.53f*scale;
+   if(left==null||right==null)return;
+   center=(left.position+right.position)*.5f-Vector3.up*(.03f*scale);
+   size=Mathf.Clamp(Vector3.Distance(left.position,right.position)*2.1f,.28f*scale,.74f*scale);
+  }
+
   AvatarPreviewFrame PreviewAvatar(ControlRequest request){
    if(memory.Avatar(request.id)==null)return new AvatarPreviewFrame{notice="这个模型已不可用。"};
    portraitRequestedId=request.id;
@@ -47,7 +59,11 @@ namespace Mori {
    UpdatePortraitTrial(request);
    AnimatePortrait();
    portraitBody.Model.GetComponent<Vrm10Instance>().Runtime.Process();
-   if(request.closeUp){
+   if(request.faceAnalysis){
+    FrameFace(portraitBody,out var center,out var size);
+    portraitCamera.transform.position=new Vector3(center.x,center.y,PortraitOrigin.z-6);
+    portraitCamera.orthographicSize=size;
+   }else if(request.closeUp){
     float scale=portraitBody.Root.localScale.x;
     Vector3 head=portraitBody.HeadWorld;
     portraitCamera.transform.position=new Vector3(head.x,head.y+.22f*scale,PortraitOrigin.z-6);
@@ -61,10 +77,11 @@ namespace Mori {
     portraitCamera.Render();
     RenderTexture.active=portraitTarget;
     portraitImage.ReadPixels(new Rect(0,0,PortraitWidth,PortraitHeight),0,0,false);
-    return new AvatarPreviewFrame{image=Convert.ToBase64String(portraitImage.EncodeToJPG(90)),
+    var report=request.faceAnalysis?FaceStatus(request.id):null;
+    return new AvatarPreviewFrame{bodyFit=portraitBody.Fit.View(),analysis=report,image=Convert.ToBase64String(portraitImage.EncodeToJPG(90)),
      humanoid=true,tail=portraitBody.Tail!=null,trial=portraitTrialPlayed&&request.extra==portraitTrial?portraitTrial:null,notice=portraitTrialError,
      approvedActions=request.enabled?memory.Value.actions.Where(item=>MotionApproved(memory.Avatar(request.id),item.id)).Select(item=>item.id).ToArray():null,
-     expressions=request.flag?portraitBody.Expressions.Profiles:null};
+     expressions=request.flag||report!=null&&report.revision!=request.faceRevision?portraitBody.Expressions.Profiles:null};
    } finally {RenderTexture.active=previous;}
   }
 
@@ -80,14 +97,16 @@ namespace Mori {
     }
     portraitBody=new PetBody(portraitExpression,loaded?.gameObject);
     portraitId=avatarId;
+    portraitBody.Fit.Original=memory.Avatar(avatarId)?.originalMotion==true;
     memory.LoadSkills(avatarId,portraitBody.Expressions.Profiles);
+    PrepareFaces(avatarId,portraitBody.Expressions.Profiles);
     portraitBody.Root.position=PortraitOrigin;
     foreach(var part in portraitBody.Root.GetComponentsInChildren<Transform>(true))part.gameObject.layer=PortraitLayer;
     foreach(var hit in portraitBody.Root.GetComponentsInChildren<Collider>(true))hit.enabled=false;
     foreach(var renderer in portraitBody.Root.GetComponentsInChildren<SkinnedMeshRenderer>(true))renderer.updateWhenOffscreen=true;
     portraitBody.Model.GetComponent<Vrm10Instance>().UpdateType=Vrm10Instance.UpdateTypes.None;
     portraitBody.Root.localScale=Vector3.one*.55f;
-    portraitMotions=new DesktopMotions(portraitBody.Root,portraitBody.Model,portraitBody.Tail,portraitExpression,avatarId=="builtin"?null:memory.AssetPath(avatarId,".vrm"));
+    portraitMotions=new DesktopMotions(portraitBody.Root,portraitBody.Model,portraitBody.Tail,portraitExpression,portraitBody.Fit,avatarId=="builtin"?null:memory.AssetPath(avatarId,".vrm"));
     CreatePortraitStage();
     portraitReadyAt=Time.unscaledTime+.22f;
    } catch(Exception error) {

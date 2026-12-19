@@ -6,8 +6,16 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 
 internal sealed partial class DesktopInputForm {
+ long voiceStartedTicks,pendingVoiceStart;
+ bool pendingVoiceSync;
+ async void SyncVoiceCapture(){
+  if(closing||IsDisposed)return;
+  if(voiceActive)pendingVoiceStart=voiceStartedTicks;
+  pendingVoiceSync=true;
+  await Pulse();
+ }
  readonly Button voiceButton=new Button();
- readonly Timer voiceTick=new Timer{Interval=90};
+ readonly Timer voiceTick=new Timer{Interval=40};
  System.Threading.EventWaitHandle voiceSignal,holdSignal;
  VoiceOptions voiceSettings=VoiceOptions.Load();
  int voiceHoldKey,voiceRefresh;
@@ -21,15 +29,18 @@ internal sealed partial class DesktopInputForm {
  void CancelCountdown(){
   voiceCountdown=false;ShowVoiceNotice("可修改 · Enter 发送");
  }
+ bool CanAutoSend(){
+  return ContainsFocus&&failedPolls==0&&!state.waiting&&!editor.Composing&&editor.Text==voiceAccepted;
+ }
  void TickCountdown(int now){
   int elapsed=unchecked(now-countdownAt);
-  if(!ContainsFocus||state.waiting||editor.Composing||editor.Text!=voiceAccepted){
+  if(!CanAutoSend()){
    CancelCountdown();return;
   }
   int timeout=voiceSettings.delay*1000;
   if(elapsed>=timeout){
-   CancelCountdown();
-   if(elapsed<timeout+1200&&ResidentTray.AutoVoiceSend())Submit();
+   if(elapsed>=timeout+1200)CancelCountdown();
+   else if(!submitting)Submit(true);
    return;
   }
   string label=(voiceSettings.delay-elapsed/1000)+" 秒后发送 · Esc 取消";
@@ -58,7 +69,11 @@ internal sealed partial class DesktopInputForm {
    e.Handled=e.SuppressKeyPress=true;
    if(!voiceF8){voiceF8=true;ToggleVoice(voiceSettings.hold?(int)Keys.F8:0);}
   };
-  KeyUp+=(s,e)=>{if(e.KeyCode==Keys.F8)voiceF8=false;};
+  KeyUp+=(s,e)=>{
+   if(e.KeyCode!=Keys.F8)return;
+   voiceF8=false;
+   if(voiceHoldKey==(int)Keys.F8)StopVoice();
+  };
   voiceTick.Tick+=(s,e)=>VoiceTick();
  }
  void StartVoiceSignals(){
@@ -86,7 +101,8 @@ internal sealed partial class DesktopInputForm {
   keys.ForeColor=voiceActive?Color.FromArgb(156,56,34):Muted;
   keys.Text=voiceActive?(voiceStopping?"正在整理文字…":voiceReady?"正在听  ·  Esc 取消":"正在打开麦克风…"):
     voiceNotice??"Enter 发送 · Shift+Enter 换行";
-  hint.Text=!voiceActive?"想说点什么？":voiceReady?"请说话，停顿后自动结束":"正在准备语音输入…";
+  hint.Text=!voiceActive?"想说点什么？":voiceStopping?"正在整理文字…":!voiceReady?"正在准备语音输入…":
+    voiceHoldKey!=0?"请说话，松键结束":"请说话，停顿后自动结束";
  }
  void VoiceTick(){
   if(closing||IsDisposed)return;
@@ -122,6 +138,8 @@ internal sealed partial class DesktopInputForm {
   }
  }
  void ToggleVoice(int holdKey=0){
+  // A held shortcut only starts capture. Its release owns the stop transition.
+  if(holdKey!=0&&voiceActive&&voiceHoldKey!=0){if(voiceStopping)voiceAuto=false;return;}
   if(voiceActive){StopVoice();return;}
   if(voiceCountdown){CancelCountdown();return;}
   if(closing||submitting||editor.Composing)return;
@@ -163,6 +181,7 @@ internal sealed partial class DesktopInputForm {
      if(epoch!=voiceEpoch||!voiceActive||IsDisposed)return;
      if(line==null||line.Length>65536)break;
      if(line=="READY"){
+      if(voiceReady)continue;
       voiceReady=true;voiceStart=Environment.TickCount;UpdateControls();continue;
      }
      if(line.StartsWith("LEVEL ")){
@@ -201,7 +220,9 @@ internal sealed partial class DesktopInputForm {
   voiceOriginal=editor.Text;voiceCaret=editor.SelectionStart+editor.SelectionLength;
   voiceAuto=voiceOriginal.Length==0&&!state.waiting&&ResidentTray.AutoVoiceSend();
   voiceRejected=false;voiceCountdown=false;
+  voiceStartedTicks=DateTime.UtcNow.Ticks;
   voiceActive=true;voiceReady=voiceStopping=false;
+  SyncVoiceCapture();
   voiceStart=voiceLast=Environment.TickCount;
   voicePartial=voiceAccepted="";voiceNotice=null;voiceLevel=0;
   editor.ReadOnly=true;editor.BackColor=Paper;UpdateControls();
@@ -278,6 +299,7 @@ internal sealed partial class DesktopInputForm {
   voiceHoldKey=0;voiceActive=voiceStopping=voiceReady=false;voiceEpoch++;
   ReleaseRecognizer();
   editor.ReadOnly=false;voicePartial="";ShowTranscript();
+  SyncVoiceCapture();
   if(ContainsFocus)editor.Focus();
   if(notice==null&&voiceAuto&&!voiceRejected&&!string.IsNullOrWhiteSpace(voiceAccepted)&&ContainsFocus){
    voiceCountdown=true;countdownAt=Environment.TickCount;TickCountdown(countdownAt);return;

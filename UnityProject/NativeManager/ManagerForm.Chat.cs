@@ -7,17 +7,16 @@ using Mori;
 internal sealed partial class ManagerForm {
  int chatTab;
  string managementChatDraft="";
- RichTextBox chatFeed;
+ ChatTranscript chatFeed;
  Label chatMode,memoryCandidate,operationCandidate,modelDetail,modelUsage;
  Label modelTestFeedback;
  string shownModelTest;
  Button sendChat,stopChat,retryChat,acceptCandidate,ignoreCandidate,acceptOperation,ignoreOperation,checkConnection;
- int renderedChat=-1;
 
  void ClearChatControls() {
   composerLayout=refreshAttachments=null;chatFeed=null;chatMode=memoryCandidate=operationCandidate=modelDetail=modelUsage=null;
   modelTestFeedback=null;shownModelTest=null;
-  sendChat=stopChat=retryChat=acceptCandidate=ignoreCandidate=acceptOperation=ignoreOperation=checkConnection=null;renderedChat=-1;
+  sendChat=stopChat=retryChat=acceptCandidate=ignoreCandidate=acceptOperation=ignoreOperation=checkConnection=null;
  }
 
  void ChatPage() {
@@ -44,7 +43,7 @@ internal sealed partial class ManagerForm {
   };
   var history=Place(card,new PaperCard(Paper,0){Padding=new Padding(12,10,12,10)},20,76,card.Width-40,164);
   history.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
-  chatFeed=Place(history,new RichTextBox {ReadOnly=true,DetectUrls=false,BackColor=Paper,ForeColor=Ink,
+  chatFeed=Place(history,new ChatTranscript {ReadOnly=true,DetectUrls=false,BackColor=Paper,ForeColor=Ink,
    BorderStyle=BorderStyle.None,Font=Face(10),ScrollBars=RichTextBoxScrollBars.Vertical,HideSelection=false},20,76,card.Width-40,214);
   chatFeed.Dock=DockStyle.Fill;
   var input=Place(card,new TextBox{Multiline=true,MaxLength=int.MaxValue,Font=Face(10),ScrollBars=ScrollBars.Vertical,
@@ -57,12 +56,12 @@ internal sealed partial class ManagerForm {
     attentionPing=DateTime.UtcNow.AddSeconds(3);
     await Exchange(new ControlRequest{action="chat_attention",flag=true},false);
    }
-   if(state!=null)sendChat.Enabled=!readingFiles&&!sendingDraft&&(!state.connectionStatus.pending||DialogueInterruption.IsStop(input.Text));
+   if(state!=null)sendChat.Enabled=!readingFiles&&!sendingDraft&&(!state.connectionStatus.pending||draftFiles.Count==0);
   };
   string writingAnswer=null;
   Action send=async ()=>{
    var draft=input.Text;var text=draft.Trim();var files=draftFiles.ToArray();
-   if(sendingDraft||readingFiles||(text.Length==0&&files.Length==0)||state.connectionStatus.pending&&!DialogueInterruption.IsStop(text))return;
+   if(sendingDraft||readingFiles||(text.Length==0&&files.Length==0)||state.connectionStatus.pending&&files.Length>0)return;
    sendingDraft=true;
    try{
     string answerId=writingAnswer??(state.question==null?null:state.question.id);
@@ -112,6 +111,8 @@ internal sealed partial class ManagerForm {
   second=At(card,"",170,0,()=>{var id=secondDown??second.Tag as string;secondDown=null;Send("question_answer",id:id,extra:"second");},false,145);
   first.MouseDown+=(s,e)=>firstDown=first.Tag as string;second.MouseDown+=(s,e)=>secondDown=second.Tag as string;
   var own=At(card,"自己说",320,0,()=>{writingAnswer=first.Tag as string;input.Focus();},false,88);
+  Size laidOut=Size.Empty;
+  int layoutFlags=-1;
   composerLayout=()=>{
    if(card.IsDisposed)return;
    int w=card.Width;
@@ -120,12 +121,16 @@ internal sealed partial class ManagerForm {
    questionLine.Visible=first.Visible=second.Visible=own.Visible=asking;
    if(asking){questionLine.Text=q.prompt;first.Text=q.options[0];second.Text=q.options[1];first.Tag=second.Tag=q.id;}
    int rows=(acceptCandidate.Visible?1:0)+(acceptOperation.Visible?1:0)+(asking?2:0);
-   int h=Math.Max(397+rows*37,stack.ClientSize.Height-stack.Padding.Vertical-66);
+   var tabs=stack.Controls[0];
+   int h=Math.Max(397+rows*37,stack.ClientSize.Height-PageTopSpace-tabs.Height-tabs.Margin.Bottom-PageBottomSpace-6);
+   int flags=(asking?1:0)|(acceptCandidate.Visible?2:0)|(acceptOperation.Visible?4:0);
+   if(laidOut.Width==w&&laidOut.Height==h&&layoutFlags==flags)return;
+   laidOut=new Size(w,h);layoutFlags=flags;
    if(card.Height!=h)card.Height=h;
    int footer=h-55-rows*37;
    int editHeight=Math.Max(104,Math.Min(230,(h-rows*37)/4));
    int editorTop=footer-editHeight-6;
-   int fileTop=editorTop-36;
+   int fileTop=editorTop-41;
    history.SetBounds(20,69,w-40,fileTop-79);
    SetFieldBounds(input,20,editorTop,w-40,editHeight);
    attach.Location=new Point(20,fileTop);filesButton.Location=new Point(137,fileTop);
@@ -155,7 +160,7 @@ internal sealed partial class ManagerForm {
    hint.Visible=!filesButton.Visible;hint.Text=readingFiles?"正在读取文件…":"拖文件到这里，或直接输入消息";
   };
   card.SizeChanged+=(s,e)=>{if(composerLayout!=null)composerLayout();};
-  EnableFileDrop(card);refreshAttachments();composerLayout();
+  card.AccessibleName="拖放文件到聊天草稿";EnableFileDrop(card);refreshAttachments();composerLayout();
  }
 
  void AIPage() {
@@ -177,18 +182,20 @@ internal sealed partial class ManagerForm {
   FieldLabel(card,"模型 ID",20,101);
   var key=Input(card,"API 密钥",null,234,101,260,true);
   key.AccessibleName="API 密钥";
-  var keyHint=Place(card,TextLabel("",9,false,Muted),key.Left+1,key.Top,key.Width-2,key.Height);
-  keyHint.BringToFront();
+  // Keep the placeholder inside its own field so it follows the native edit bounds.
+  var keyHint=TextLabel("",9,false,Muted);
+  keyHint.Dock=DockStyle.Fill;
+  key.Controls.Add(keyHint);
   keyHint.BackColor=key.BackColor;
   keyHint.Cursor=Cursors.IBeam;
   keyHint.Click+=(_,__)=>key.Focus();
-  var keyNote=Description(card,"",158,22);
+  var keyNote=Description(card,"",162,22);
   keyNote.Left=234;
-  var deepSeekKey=Link(card,"申请 API 密钥",20,155,ModelEndpoint.KeyPage,113);
-  var docs=Link(card,"DeepSeek 文档",133,155,ModelEndpoint.Guide,112);
-  var ollamaDocs=Link(card,"查看 Ollama 兼容说明",20,155,ModelEndpoint.OllamaGuide,183);
-  var fangzhouConsole=Link(card,"获取方舟密钥",20,155,ModelEndpoint.FangzhouConsole,107);
-  var fangzhouDocs=Link(card,"方舟调用文档",133,155,ModelEndpoint.FangzhouGuide,105);
+  var deepSeekKey=Link(card,"申请 API 密钥",20,161,ModelEndpoint.KeyPage,92);
+  var docs=Link(card,"DeepSeek 文档",120,161,ModelEndpoint.Guide,106);
+  var ollamaDocs=Link(card,"查看 Ollama 兼容说明",20,161,ModelEndpoint.OllamaGuide,183);
+  var fangzhouConsole=Link(card,"获取方舟密钥",20,161,ModelEndpoint.FangzhouConsole,92);
+  var fangzhouDocs=Link(card,"方舟调用文档",120,161,ModelEndpoint.FangzhouGuide,105);
   var address=Input(card,"API Base URL",profile.baseUrl,20,188,card.Width-40);address.MaxLength=350;
   address.AccessibleName="API Base URL";
   address.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
@@ -299,7 +306,7 @@ internal sealed partial class ManagerForm {
   var recommendation=Card("算力推荐",100);
   var tag=Description(recommendation,"智算方舟 · 支持 DeepSeek、GLM 等模型",43,21);
   tag.Width=recommendation.Width-176;
-  var detail=Description(recommendation,"国企运营，价格便宜，大肥鱼用着不烧心。",66,22);
+  var detail=Description(recommendation,"国企运营，价格便宜，桌宠用着不烧心。",66,22);
   detail.Width=recommendation.Width-176;
   var offer=(PaperButton)At(recommendation,"查看套餐 ›",recommendation.Width-140,31,ShowFeedFromSettings,false,119);
   offer.MintAction=true;
@@ -336,7 +343,7 @@ internal sealed partial class ManagerForm {
   if(chatFeed==null)return;
   bool canUse=profile.enabled&&(profile.provider!="deepseek"||state.hasKey);
   chatMode.Text=state.desktopLayoutPending?"正在查看桌面…":status.pending?status.phase+"…":canUse?profile.model+"  ·  "+status.phase:"本地模式  ·  可查任务进度、切换专注和保存偏好";
-  sendChat.Enabled=(!status.pending||DialogueInterruption.IsStop(managementChatDraft))&&!readingFiles&&!sendingDraft;stopChat.Visible=stopChat.Enabled=status.pending||state.desktopLayoutPending;
+  sendChat.Text=status.pending?"补充":"发送";sendChat.Enabled=(!status.pending||draftFiles.Count==0)&&!readingFiles&&!sendingDraft;stopChat.Visible=stopChat.Enabled=status.pending||state.desktopLayoutPending;
   retryChat.Visible=state.canRetryChat;retryChat.Enabled=!status.pending;
   bool suggested=state.suggestion!=null&&!string.IsNullOrEmpty(state.suggestion.label);
   memoryCandidate.Text=suggested?"要记住「"+state.suggestion.label+"："+state.suggestion.content+"」吗？":"";
@@ -346,20 +353,6 @@ internal sealed partial class ManagerForm {
   operationCandidate.Visible=acceptOperation.Visible=ignoreOperation.Visible=offered;
   acceptOperation.Text=state.operation!=null&&state.operation.plan!=null?"查看计划":"执行一次";
   if(composerLayout!=null)composerLayout();
-  if(renderedChat==state.chatRevision)return;
-  renderedChat=state.chatRevision;
-  chatFeed.SuspendLayout();chatFeed.Clear();
-  if(state.conversation==null||state.conversation.Count==0) {
-   chatFeed.SelectionColor=Muted;
-   chatFeed.AppendText("\n  想聊点什么？也可以附上文件，让我帮你看看。\n");
-  } else foreach(var line in state.conversation) {
-   chatFeed.SelectionColor=line.role=="user"?LinkInk:Muted;
-   chatFeed.AppendText("  "+(line.role=="user"?"你":line.role=="notice"?"状态":state.settings.name)+"   "+line.time+
-    (line.role=="user"?"":"   "+line.source)+"\n");
-   chatFeed.SelectionColor=Ink;
-   chatFeed.AppendText("  "+line.text.Replace("\n","\n  ")+"\n\n");
-  }
-  chatFeed.SelectionStart=chatFeed.TextLength;chatFeed.ScrollToCaret();chatFeed.ResumeLayout();
+  chatFeed.Sync(state);
  }
 }
-

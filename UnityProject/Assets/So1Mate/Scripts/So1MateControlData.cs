@@ -10,12 +10,39 @@ namespace Mori {
   public static bool IsOnlyStop(string text){return Only.IsMatch(text??"");}
  }
 
+ // Local IPC only. Never include window handles or input values in a model job.
+ [Serializable] public sealed class ProbeRequest {
+  public long root;
+  public int x,y;
+  public bool windows,icons,desktop;
+  public string name;
+ }
+ [Serializable] public sealed class ProbeReading {
+  public long root;
+  public int l,t,r,b;
+  public string label,kind,status;
+  public bool icon,enabled;
+ }
+ [Serializable] public sealed class GuideWidget {
+  public string id;
+  public long handle;
+  public bool enabled;
+ }
+ [Serializable] public sealed class GuideWindow {
+  public long root;
+  public int change;
+  public string changed;
+  public GuideWidget[] widgets;
+ }
  [Serializable] public sealed class ControlRequest {
+  public GuideWindow guideWindow;
   public string action, id, text, extra, tone, expression, description, chatMode, catalogIntent;
   public float value, second, third;
   public float expressionWeight;
-  public int sinceChatRevision,editorHeightDip,bondRevision;
-  public bool flag, enabled, closeUp, restSequence, localMotion, hasLocalMotion;
+  public int sinceChatRevision,editorHeightDip,bondRevision,faceRevision;
+  public long voiceStartedTicks;
+  public bool voiceCapturing;
+  public bool flag, enabled, closeUp, faceAnalysis, restSequence, localMotion, hasLocalMotion;
   public ModelProfile connection;
   public ReactionProfile reaction;
   public AvatarLook look;
@@ -31,7 +58,14 @@ namespace Mori {
  [Serializable] public sealed class ChatAttachment {
   public string name,excerpt;public long size;public bool truncated;
  }
+ [Serializable] public sealed class FaceAnalysisView {
+  public int total,done,recognized,basic,review,revision;
+  public string phase,notice;
+  public bool busy;
+ }
  [Serializable] public sealed class AvatarPreviewFrame {
+  public FaceAnalysisView analysis;
+  public BodyFitView bodyFit;
   public string image,notice,trial;
   public bool humanoid,tail;
   public string[] approvedActions;
@@ -53,7 +87,15 @@ namespace Mori {
  }
 
  [Serializable] public sealed class ModelUsageEntry {
-  public string at,provider,model,kind,outcome;
+  public string at,provider,model,kind,outcome,traceId;
+  public string turnId,batchId,parentId,attemptId,route;
+  public int inputRevision,elapsedMs,requestBytes,contextBytes,catalogBytes,historyBytes,worldBytes,systemBytes;
+  // Milliseconds from request start. No prompt or response fragments in the usage ledger.
+  public int uploadMs,headersMs,firstContentMs,firstDraftMs;
+  public string reviewMode;
+  public bool draftChanged;
+  public int cacheHitTokens,cacheMissTokens;
+  public bool shortLead;
   public int input,output;
   public bool known;
  }
@@ -166,6 +208,9 @@ namespace Mori {
   public float energy,curiosity,boredom;
  }
  [Serializable] public sealed class ControlSnapshot {
+  public string speechPhase,speechDetail;
+  public int speechSeconds;
+  public string guideHighlight;
   public LifeView lifeView;
   public string lifeShareStatus,ideaStatus;
   public DiaryView diary;
@@ -181,7 +226,7 @@ namespace Mori {
   public PetQuestion question;
   public PersonaProfile persona;
   public RelationshipView relationship;
-  public int actionLibraryRequest,organizeReviewRequest;
+  public int handPageRequest,actionLibraryRequest,organizeReviewRequest;
   public float desktopX,desktopY;
   public string dialogueAttention;
   public CapabilityRun desktopTask;
@@ -210,9 +255,18 @@ namespace Mori {
   public CapabilityView[] capabilityTools;
   public CapabilityRun[] capabilityRuns;
   public DisplayRuntime displayRuntime;
+  public string handStatus;
+  public string handLearning,handLesson;
+  public bool handPreview,handPreviewReady,handImitation;
+  public string[] handDevices;
+  public float[] handTest;
  }
 
  [Serializable] public sealed class PetSettings {
+  public bool handEnabled;
+  public bool handRequireV;
+  public string handCamera;
+  public float handGrabClose,handGrabOpen,handFlickTouch,handFlickRelease;
   public bool disableScreenVision;
   public bool senseMusic,senseAudio,allowFullscreenActivity;
   public DesktopOperationSettings desktopOperations;
@@ -223,11 +277,12 @@ namespace Mori {
   public int ideaDay,ideaCount;
   public bool shareLife,shareAwaiting,disableTopicQuestions;
   public long shareNextUtc,questionNextUtc;
-  public int shareDay,shareCount;
+  public int shareDay,shareCount,shareAttemptDay,shareAttempts;
+  public long shareRetryUtc;
   public bool autonomous=true, focus, quietHours, rememberHistory=true;
   public bool saveLocalConversation=true;
   public int conversationHistorySchema;
-  public bool windows=true, icons, demoFiles=true, deepSeek, modelMemory;
+  public bool windows=true, icons, guideExternal, demoFiles=true, deepSeek, modelMemory;
   public float initiative=.60f;
   public ReactionProfile reaction=new ReactionProfile();
   public List<ReactionProfile> reactions;
@@ -239,6 +294,8 @@ namespace Mori {
 
  [Serializable] public sealed class DesktopOperationSettings {
   public bool media,app,folder,appsMigrated;
+  public bool playback;
+  public string playbackGrant;
   public string appPath,folderPath,mediaGrant,appGrant,folderGrant;
   public List<DesktopAppAuthorization> apps;
  }
@@ -299,16 +356,16 @@ namespace Mori {
   public bool pending;
  }
 
- [Serializable] public sealed class TurnSegment {public string id,text;}
+ [Serializable] public sealed class TurnSegment {public string id,text,paintedUtc;public int firstPage;}
  [Serializable] public sealed class BodyContract {
   public string successCondition,requestedTarget,substitution,basis;
  }
  [Serializable] public sealed class PerformanceBeat {
-  public string id,segment,when,gesture,tone,gaze,pause,cue,actionId,expression;
+  public string id,segment,when,gesture,tone,gaze,pause,cue,actionId,expression,focusQuote;
  }
  [Serializable] public sealed class TurnPlan {
   public BodyContract body;
-  public string performanceIntent;
+  public string performanceIntent,pace;
   public PerformanceBeat[] beats;
   public int version;
   public TurnSegment[] segments;
@@ -316,10 +373,32 @@ namespace Mori {
   public bool stayStill;
  }
  [Serializable] public sealed class TurnEffect {
+  public string traceId,parentId;
   public string id,channel,target,variantId,segmentId,state,detail,startedUtc,endedUtc;
+  public string preparedUtc,accentUtc,releasedUtc;
+ }
+ // Only the host advances these records. A snapshot carries no authority to execute.
+ [Serializable] public sealed class DelegationProgress {
+  public string id,goal,phase,reason;
+  public int step,revision,readRetries;
+  public bool verified;
+ }
+ [Serializable] public sealed class SpeechReceipt {
+  public int expected,submitted,completed,playedMs;
+  public bool filtered;
+  public string state,reason;
  }
  [Serializable] public sealed class ResponseRecord {
+  public SpeechReceipt speech;
+  public string listenOp,postureOp,viewOp,viewKey,choiceQuote,reactionCue;
+  public string modelReturnedUtc,interruptSource,interruptUtc,interruptReceivedUtc;
+  public DelegationProgress delegation;
   [NonSerialized] public BodyContract pendingBody;
+  [NonSerialized] public bool interruptedLine;
+  public string traceId,parentId,threadId,threadOp,commitment,commitmentState;
+  // id stays the turn key. traceId is the legacy lineage and may change on resume.
+  public string turnId,batchId,submittedUtc,replyReadyUtc,firstPaintUtc;
+  public int inputRevision;
   public string presentationReason;
   public string bodyReason;
   public TurnPlan plan;
@@ -349,10 +428,15 @@ namespace Mori {
  }
 
  [Serializable] public sealed class OperationSuggestion {
-  public string id,label,receiptId,plan;
+  public string id,label,receiptId,plan,reviewId;
  }
 
+ [Serializable] public sealed class BodyFitView {
+  public bool original,builtin;
+  public float weight,armRatio,legRatio,stride,armDegrees;
+ }
  [Serializable] public sealed class AvatarProfile {
+  public bool originalMotion;
   public string personaId;
   public List<SceneGesture> gestures;
   public List<MotionApproval> motionApprovals;
@@ -431,6 +515,10 @@ namespace Mori {
 
  [Serializable] public sealed class ExpressionProfile {
   public string id,name,label,category,description,chatMode,recipeTone;
+  public string visualFamily,faceNote,faceScene,faceConfidence,faceEvidence;
+  public string[] faceCues;
+  public float faceContrast;
+  public bool faceFlat,faceEdited;
   public bool binary;
  }
 

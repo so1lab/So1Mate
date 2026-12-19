@@ -49,11 +49,11 @@ namespace Mori {
      owner.goal="执行用户请求的身体动作";
      var contract=owner.pendingBody;
      var required=contract?.successCondition=="perform_intent"?contract.requestedTarget:null;
-     var hint=plan.actions.Find(h=>h.id==reply.actionId&&(string.IsNullOrEmpty(required)||h.variant?.intent==required||h.role==required));
-     if(hint==null)hint=ResolveCatalogMotion(plan,required??reply.actionIntent,null,true);
+     var hint=plan.actions.Find(h=>h.id==reply.actionId&&(string.IsNullOrEmpty(required)||h.variant?.intent==required));
+     if(hint==null)hint=ResolveCatalogMotion(plan,required??reply.actionIntent,null,required==null);
      if(hint==null&&reply.actionId!=null){
       var requested=plan.unavailableActions.Find(h=>h.id==reply.actionId&&h.variant?.posture==CatalogPosture);
-      if(requested!=null&&requested.state!="excluded_by_user"&&(string.IsNullOrEmpty(required)||requested.variant.intent==required||requested.role==required)&&!plan.still&&CatalogState(requested.variant,true,memory.Avatar(Settings.avatarId))=="ready"){
+      if(requested!=null&&requested.state!="excluded_by_user"&&(string.IsNullOrEmpty(required)||requested.variant.intent==required)&&!plan.still&&CatalogState(requested.variant,true,memory.Avatar(Settings.avatarId))=="ready"){
        requested.requested=true;plan.actions.Add(requested);hint=requested;
       }
      }

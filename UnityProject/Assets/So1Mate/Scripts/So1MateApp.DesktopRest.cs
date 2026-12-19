@@ -28,6 +28,7 @@ namespace Mori {
   }
 
   void TickDesktopRest(){
+   TickConversationSeat();
    if(ambientDesktopRest&&(mind.Quiet||TaskBusy))
     InterruptDesktopRest("让出桌宠交互");
    if(Time.unscaledTime<groundSitScheduledAt)return;
@@ -48,6 +49,7 @@ namespace Mori {
    var reason=role=="lie"?"在桌面躺一小会儿。":"在桌面坐一小会儿。";
    if(!TryPlay(action.id,reason,ActionPlayback.Once,result=>{
     if(activity?.clip==action.id&&activity.phase=="running")EndActivity(result,result=="completed");
+    FinishConversationSeat(result);
     activeDesktopRest=null;ambientDesktopRest=false;
     if(mind.State=="Rest")mind.Set("Idle",result=="completed"?"休息好了。":"结束休息。",3);
    },()=>motions.ResumeRest(resumeProgress))||!motions.ManualBusy)return false;

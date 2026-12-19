@@ -20,13 +20,20 @@ namespace Mori {
   }
 
   sealed class CapabilityJob {
+   public TaskSequence recovery;
    public CapabilityRun run;
    public DateTime deadline;
    public string lease,workerId;
    public Task<FolderCapability.Result> scan;
    public CancellationTokenSource cancellation;
    public DesktopFileOperations.Plan organization;
+   public string confirmedReview,persona;
+   public Delegation workflow;
+   public Task<DesktopFileOperations.Outcome> organizing;
    public Task<DesktopOperationResult> desktopTask;
+   public DesktopOperationResult evidence;
+   public string decision;
+   public bool checkingMusic;
   }
 
   CapabilityJournal capabilityJournal;
@@ -88,20 +95,22 @@ namespace Mori {
      return "已发起「"+run.name+"」，可在执行记录里查看进度。";
     case "capability_cancel":
      var job=capabilityJobs.Find(item=>item.run.id==request.id)??throw new InvalidOperationException("这次执行已结束。");
+     if(CancelRunningOrganization(job))return "已请求停止整理，正在核对实际移动数量。";
+     if(job.run.toolId==FolderCapability.Id||job.run.toolId==MailUnreadTool)return StopQuery(job);
      FinishCapability(job,"cancelled","用户取消了执行。");
      return "已取消这次执行。";
     default:throw new ArgumentException("无法识别这项能力操作。");
    }
   }
 
-  CapabilityRun StartCapability(string id,string source,bool ask,string requestKey=null,string offeredGrant=null) {
+  CapabilityRun StartCapability(string id,string source,bool ask,string requestKey=null,string offeredGrant=null,string replaces=null,bool grouped=false) {
    if(capabilityJournal?.Available!=true)throw new InvalidOperationException(capabilityJournal?.Notice??"能力档案尚未就绪。");
    var tool=FindCapability(id);
    if(!string.IsNullOrEmpty(requestKey)){
     ExtensionCatalog.ValidateText(requestKey,64,true);
     var replay=capabilityJournal.Runs.FirstOrDefault(run=>run.source==source&&run.requestKey==requestKey);
     if(replay!=null){
-     if(replay.toolId!=id||replay.grantId!=tool?.grantId)
+     if(replay.toolId!=id||replay.grantId!=tool?.grantId||replay.replaces!=replaces)
       throw new ArgumentException("请求键已用于不同能力或授权范围，请发起新请求。");
      return replay;
     }
@@ -120,13 +129,24 @@ namespace Mori {
     source=source,scope=tool.scope??(id==FolderCapability.Id?Path.GetFileName(capabilityJournal.Folder.path):extensions.Find(tool.view.provider)?.manifest.name),
     grantId=tool.grantId,requestKey=requestKey??Guid.NewGuid().ToString("N"),createdAt=now.ToString("o"),updatedAt=now.ToString("o"),
     status=ask?"awaiting_confirmation":organization!=null?"succeeded":"queued",detail=organization?.Display()??(ask?"等待用户确认。":"等待能力执行。")};
+   if(replaces!=null){
+    run.replaces=replaces;
+    run.executionRoute=grouped?(id==FolderCapability.Id?"goal_inspect":id==PlayTool?"goal_play":"goal_app"):id==FolderCapability.Id?"local_scan":"alternate_app";
+    if(run.executionRoute=="local_scan")run.name="本机只读清点";
+   }
+   var flow=organization==null?null:new Delegation(run.id,"organize",AdaptiveSteps);
+   run.delegation=flow?.state;
+   if(organization!=null&&!ask)Delegation.End(run.delegation,"empty","no_candidates");
    if(source is "model" or "chat"&&currentResponse!=null){
-    run.response=currentResponse;run.response.operationId=run.id;run.response.goal=id;run.response.status=run.status;
+    run.response=currentResponse;
+    if(flow!=null)run.response.delegation=run.delegation;
+    if((QuietCompany||holdDialoguePose)&&OwnQuery(run))Silence(run);
+    run.response.operationId=run.id;run.response.goal=id;run.response.status=run.status;
     RecordTurnEffect(run.response,"operation",run.id,run.status,run.detail);
    }
    capabilityJournal.Record(run);
    ShowMailTask(run);
-   if(CapabilityJournal.Pending(run))capabilityJobs.Add(new CapabilityJob{run=run,organization=organization,deadline=now.AddSeconds(ask?(organization==null?90:240):35)});
+   if(CapabilityJournal.Pending(run))capabilityJobs.Add(new CapabilityJob{run=run,organization=organization,workflow=flow,persona=memory.CurrentPersonaId,deadline=now.AddSeconds(ask?(organization==null?90:240):35)});
    return run;
   }
 
@@ -135,10 +155,14 @@ namespace Mori {
    return tool!=null&&tool.view.approved&&tool.grantId==run.grantId&&(!requireAvailable||tool.view.available);
   }
 
-  void ConfirmCapability(string id) {
+  void ConfirmCapability(string id,string reviewId=null) {
    var job=capabilityJobs.Find(item=>item.run.id==id&&item.run.status=="awaiting_confirmation");
-   if(job==null||!IsCapabilityAuthorized(job.run,true))
+   if(job==null||job.deadline<=DateTime.UtcNow||!SameOwner(job)||!IsCapabilityAuthorized(job.run,true))
     throw new InvalidOperationException("这项能力的提议已过期、离线或撤销授权。");
+   if(job.organization!=null){
+    if(reviewId!=ReviewKey(job.run))throw new InvalidOperationException("整理计划已变化，请重新核对当前清单。");
+    job.confirmedReview=reviewId;job.workflow.state.phase="confirmed";job.workflow.state.reason=null;
+   }
    UpdateCapability(job,"queued","用户已确认，等待执行。");
    job.deadline=DateTime.UtcNow.AddSeconds(35);
   }
@@ -160,7 +184,7 @@ namespace Mori {
     next.response.status=status;next.response.detail=detail;chatHistoryDirty=Settings.saveLocalConversation;chatRevision++;
     if(!CapabilityJournal.Pending(next)){
      next.response.completionPosture=DialoguePosture;
-     if(next.response.delivery=="quiet"&&next.response.actionResult=="none")next.response.actionResult="kept_pose";
+     // Silent delivery does not prove a pose was held.
     }
    }
    capabilityJournal.Record(next,baseline);
@@ -169,7 +193,8 @@ namespace Mori {
   }
 
   void FinishCapability(CapabilityJob job,string status,string detail,string[] baseline=null,string completionKey=null){
-   try {UpdateCapability(job,status,detail,baseline,completionKey);}
+   if(job.workflow!=null)Delegation.End(job.workflow.state,status,status=="succeeded"?null:status,status=="succeeded");
+   try {UpdateCapability(job,status,detail,baseline,completionKey);PromoteFailure(job);}
    finally {
     job.cancellation?.Cancel();
     job.cancellation?.Dispose();
@@ -180,6 +205,7 @@ namespace Mori {
 
   void CancelCapabilityJobs(Predicate<CapabilityJob> match,string detail) {
    foreach(var job in capabilityJobs.FindAll(match)){
+    if(CancelRunningOrganization(job))continue;
     try{FinishCapability(job,"cancelled",detail);}
     catch(IOException){UnityEngine.Debug.LogWarning("Capability receipt storage unavailable.");}
    }
@@ -203,6 +229,8 @@ namespace Mori {
    for(int i=capabilityJobs.Count-1;i>=0;i--){
     var job=capabilityJobs[i];
     try {
+     if(job.organizing!=null){PollOrganization(job,now);continue;}
+      if((job.organization!=null||IsSequenceRun(job.run))&&!SameOwner(job)){FinishCapability(job,"cancelled","角色已切换，原任务已失效。");continue;}
      if(!capabilityJournal.Available){FinishCapability(job,"failed","记录存储不可用。");continue;}
      if(job.deadline<=now){FinishCapability(job,"timed_out","等待确认或执行超时。");continue;}
      if(job.run.provider==DesktopToolsProvider){TickDesktopTool(job);continue;}
@@ -215,16 +243,25 @@ namespace Mori {
       var token=job.cancellation.Token;
       string path=Path.Combine(Path.GetDirectoryName(ManagerPath),"So1MateCapability.exe");
       string payload=JsonConvert.SerializeObject(scope);
-      folderWorker=job.scan=Task.Run(()=>JsonConvert.DeserializeObject<FolderCapability.Result>(WorkerCall.Run(path,"",payload,30000,token)),token);
+      if(job.run.executionRoute=="local_scan"){
+       folderWorker=job.scan=Task.Run(()=>FolderCapability.Scan(scope,token),token);
+      }else if(!File.Exists(path)){
+       job.run.observation="reader_unavailable";
+       FinishCapability(job,"failed","独立检查组件不可用。");continue;
+      }else folderWorker=job.scan=Task.Run(()=>JsonConvert.DeserializeObject<FolderCapability.Result>(WorkerCall.Run(path,"",payload,30000,token)),token);
      }else if(job.scan?.IsCompleted==true){
       if(job.scan.Status!=TaskStatus.RanToCompletion){
        _=job.scan.Exception;
+       if(job.scan.IsFaulted&&job.run.executionRoute==null&&!job.cancellation.IsCancellationRequested)
+        job.run.observation="reader_unavailable";
        FinishCapability(job,"failed","本机检查未完成。");continue;
       }
       var result=job.scan.Result;
+      if(result==null){FinishCapability(job,"failed","检查结果不完整。");continue;}
       if(result.error!=null){FinishCapability(job,"failed",result.error);ReportCapability(job.run,result.error,false);continue;}
       string detail=result.first?"已建立检查基线，共 "+result.total+" 个文件。":
        result.added>0?"新增 "+result.added+" 个文件，共 "+result.total+" 个。":"没有新增文件，共 "+result.total+" 个。";
+      job.run.observation=result.first?"baseline":result.added>0?"added":"unchanged";
       FinishCapability(job,"succeeded",detail,result.baseline);
       ReportCapability(job.run,detail,result.added>0);
      }
@@ -235,8 +272,9 @@ namespace Mori {
   }
 
   void ReportCapability(CapabilityRun run,string detail,bool highlight) {
+   if(IsSequenceRun(run))return;
    if(run.source is "chat" or "model"){
-    AddChat("assistant",detail,"能力结果 · "+run.name,run.response,run.response?.delivery=="quiet"||run.response!=null&&run.response.personaId!=memory.CurrentPersonaId);
+    DeferOrReport(run);
    }else if(highlight&&run.source=="focus"){
     QueuePresentation(run.provider,"专注后检查","attentive",null,null,detail,true);
    }

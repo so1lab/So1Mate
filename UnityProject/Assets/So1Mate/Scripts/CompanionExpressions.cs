@@ -7,6 +7,7 @@ using UnityEngine;
 
 namespace Mori {
  internal sealed class ExpressionPlayback {
+  internal readonly SpeechMouth Mouth=new SpeechMouth();
   internal string Id {get;private set;}
   internal float Weight=>strength*
    (fadeIn>0?Mathf.SmoothStep(0,1,(Time.time-startedAt)/fadeIn):1)*
@@ -27,6 +28,8 @@ namespace Mori {
  internal sealed partial class CompanionExpressions {
   sealed class Entry {
    public ExpressionKey Key;
+   public ExpressionOverrideType MouthOverride;
+   public bool OverridesEyes;
    public ExpressionProfile Profile;
    public Dictionary<Entry,float> Parts;
    public Entry GazePart;
@@ -55,7 +58,8 @@ namespace Mori {
      category=Category(key),label=Label(key),binary=clip.IsBinary
     };
     if(byId.ContainsKey(profile.id))continue;
-    var entry=new Entry{Key=key,Profile=profile};
+    var entry=new Entry{Key=key,Profile=profile,MouthOverride=clip.OverrideMouth,
+     OverridesEyes=clip.OverrideLookAt!=ExpressionOverrideType.none||clip.OverrideBlink!=ExpressionOverrideType.none};
     entries.Add(entry);byId.Add(profile.id,entry);Profiles.Add(profile);
    }
    AddRecipes();
@@ -67,22 +71,38 @@ namespace Mori {
    return Profiles.FirstOrDefault(p=>p.label==value||p.name==value);
   }
 
-  internal void ApplyIdle(ExpressionPlayback playback,float blink,float happy,float relaxed,float surprised,string cue=null,float strength=0) {
+  // The eyes recenter partway as the head catches up. Keep the eyelids clear
+  // through that transfer, including a softer seated delivery.
+  internal static float SpokenUpWeight(Vector2 eyes)=>Mathf.SmoothStep(0,1,eyes.y/.27f);
+  // A lateral or downward glance also needs the pupils to remain visible.
+  // The smile and speech shapes still play. Only the conflicting eyelid and
+  // look-at channels yield, fading back as the pupils return to centre.
+  internal static float SpokenEyeWeight(Vector2 eyes)=>Mathf.SmoothStep(0,1,eyes.magnitude/.27f);
+
+  internal void ApplyIdle(ExpressionPlayback playback,float blink,float happy,float relaxed,float surprised,string cue=null,float strength=0,Vector2 eyes=default) {
    var expression=avatar.Runtime.Expression;
    if(Active(playback,out var selected)) {
-    foreach(var entry in entries)expression.SetWeight(entry.Key,ChannelWeight(selected,entry,playback.Weight));
+    foreach(var entry in entries)expression.SetWeight(entry.Key,MixSpeech(playback,entry,ChannelWeight(selected,entry,playback.Weight)));
     avatar.Runtime.LookAt.LookAtInput=Gaze(selected,playback.Weight);
    } else {
+    float attention=SpokenEyeWeight(eyes);
     foreach(var entry in entries) {
      float weight=entry.Key.Preset switch {
       ExpressionPreset.blink=>blink, ExpressionPreset.happy=>happy,
       ExpressionPreset.relaxed=>relaxed, ExpressionPreset.surprised=>surprised, _=>0
      };
      if(cue!=null&&byId.TryGetValue(cue,out var contact))
-       weight=weight*(1-strength)+ChannelWeight(contact,entry,strength);
-      expression.SetWeight(entry.Key,weight);
+      weight=weight*(1-strength)+ChannelWeight(contact,entry,strength);
+     if(attention>0){
+      // Fade only competing channels of a recipe. An intentional blink is
+      // passed in separately and must still reach the eyelids during speech.
+      if(entry.Key.IsBlink)weight=Mathf.Lerp(weight,entry.Key.Preset==ExpressionPreset.blink?blink:0,attention);
+      else if(entry.Key.IsLookAt||entry.OverridesEyes)weight*=1-attention;
+      else if(entry.Key.Preset is ExpressionPreset.happy or ExpressionPreset.relaxed)weight*=1-.45f*attention;
+     }
+     expression.SetWeight(entry.Key,MixSpeech(playback,entry,weight));
     }
-    avatar.Runtime.LookAt.LookAtInput=NeutralGaze;
+    avatar.Runtime.LookAt.LookAtInput=eyes.sqrMagnitude>.00001f?SpokenLook(eyes):NeutralGaze;
    }
   }
 
@@ -103,6 +123,24 @@ namespace Mori {
   internal IVrm10Animation WithPlayback(IVrm10Animation source,ExpressionPlayback playback)
    =>new AnimatedFace(this,source,playback);
 
+  LookAtInput SpokenLook(Vector2 aim){
+   // Work in fractions of this avatar's eye calibration rather than assuming
+   // that all bone and blend-shape rigs interpret the same angles equally.
+   var look=avatar.Vrm.LookAt;
+   float x=Mathf.Min(look.HorizontalOuter.CurveXRangeDegree,look.HorizontalInner.CurveXRangeDegree);
+   float y=aim.y<0?look.VerticalDown.CurveXRangeDegree:look.VerticalUp.CurveXRangeDegree;
+   float Angle(float input,float output)=>Mathf.Min(Mathf.Clamp(input,0,90)*.56f,7f*input/Mathf.Max(1,output));
+   float yaw=Angle(x,Mathf.Max(look.HorizontalOuter.CurveYRangeDegree,look.HorizontalInner.CurveYRangeDegree));
+   float pitch=aim.y*Angle(y,look.VerticalDown.CurveYRangeDegree);
+   if(aim.y>0){
+    // UniVRM maps the input range to degrees on bones and to a weight on
+    // expression rigs. Ease toward the limit while preserving eye lead.
+    float u=Mathf.Clamp01(aim.y);
+    float limit=gazeUsesExpressions?.85f:11f;
+    pitch=u*(2-u)*Mathf.Clamp(y,0,90)*Mathf.Min(.96f,limit/Mathf.Max(1,look.VerticalUp.CurveYRangeDegree));
+   }
+   return new LookAtInput{YawPitch=new LookAtEyeDirection(-aim.x*yaw,pitch)};
+  }
   static LookAtInput NeutralGaze => new LookAtInput{YawPitch=new LookAtEyeDirection(0,0)};
 
   LookAtInput Gaze(Entry entry,float weight) {
@@ -139,7 +177,7 @@ namespace Mori {
     var weights=new Dictionary<ExpressionKey,Func<float>>();
     foreach(var entry in model.entries) {
      source.ExpressionMap.TryGetValue(entry.Key,out var original);
-     weights.Add(entry.Key,()=>model.Active(playback,out var active)?ChannelWeight(active,entry,playback.Weight):original?.Invoke()??0);
+     weights.Add(entry.Key,()=>model.MixSpeech(playback,entry,model.Active(playback,out var active)?ChannelWeight(active,entry,playback.Weight):original?.Invoke()??0));
     }
     ExpressionMap=weights;
    }

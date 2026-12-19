@@ -141,6 +141,7 @@ namespace Mori {
   ResponseRecord activeDialogueClip;
   bool StartCatalogClip(GestureHint hint,ResponseRecord response){
    SetGestureReceipt(response,"loading");
+   activeDialogueClip=response; // Loading also owns the channel and can be interrupted.
    bool started=TryPlay(hint.id,"对话回应",ActionPlayback.Once,
     finished:status=>{if(activeDialogueClip==response)activeDialogueClip=null;SetGestureReceipt(response,status);},
     started:()=>{
@@ -150,7 +151,7 @@ namespace Mori {
      lastChatMotion=hint.id;nextChatMotion=UnityEngine.Time.time+(grouped?2.4f:5);lastChatMotionUntil=UnityEngine.Time.time+15;
      if(grouped)recentRoleMotions[hint.id]=UnityEngine.Time.time+35;
     });
-   if(!started)SetGestureReceipt(response,"skipped");
+   if(!started){if(activeDialogueClip==response)activeDialogueClip=null;SetGestureReceipt(response,"skipped");}
    return started;
   }
  }

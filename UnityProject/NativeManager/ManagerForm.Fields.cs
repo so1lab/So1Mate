@@ -34,9 +34,17 @@ internal sealed partial class ManagerForm {
   EventHandler refresh=(s,e)=>{
    if(c.IsDisposed||c.Parent==null)return;
    c.BackColor=FieldColor(c);
-   c.Parent.Invalidate(FieldBox(c));c.Invalidate();
+   c.Parent.Invalidate(Rectangle.Inflate(FieldBox(c),2,2));c.Invalidate();
   };
   var parent=c.Parent;
+  var previous=FieldBox(c);
+  EventHandler moved=(s,e)=>{
+   if(parent.IsDisposed||c.IsDisposed)return;
+   var current=FieldBox(c);
+   parent.Invalidate(Rectangle.Inflate(Rectangle.Union(previous,current),2,2));
+   previous=current;
+  };
+  c.SizeChanged+=moved;c.LocationChanged+=moved;c.VisibleChanged+=moved;
   MouseEventHandler hit=(s,e)=>{
    if(e.Button!=MouseButtons.Left||!c.Visible||!c.Enabled||!FieldBox(c).Contains(e.Location))return;
    c.Focus();var combo=c as ComboBox;if(combo!=null)combo.DroppedDown=true;
@@ -73,7 +81,7 @@ internal sealed partial class ManagerForm {
     int w=SystemInformation.VerticalScrollBarWidth+2;
     using(var brush=new SolidBrush(BackColor)){
      g.FillRectangle(brush,Width-w,0,w,Height);
-     using(var pen=new Pen(BackColor,2))g.DrawRectangle(pen,0,0,Width-1,Height-1);
+     using(var pen=new Pen(BackColor,1))g.DrawRectangle(pen,0,0,Width-1,Height-1);
     }
     Chevron(g,Width-w/2,Height/2,DroppedDown,Enabled?FieldFocus:Muted,4);
    }

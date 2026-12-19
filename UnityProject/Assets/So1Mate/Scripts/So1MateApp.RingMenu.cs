@@ -12,12 +12,12 @@ namespace Mori {
   bool extensionMenu=>ringPage==RingPage.Extensions;
   bool motionMenu=>ringPage==RingPage.Actions;
   bool funMenu=>ringPage==RingPage.Fun;
-  const int RingFunIndex=2,RingExitIndex=5,RingFeedIndex=6,RingFeedbackIndex=7;
+  const int RingFunIndex=2,RingExitIndex=5,RingFeedIndex=6,RingFeedbackIndex=7,RingHandIndex=8;
   const int FunNear=0,FunEncore=1,FunProtest=2,FunSeat=3,FunRoom=4,FunMonday=5,FunBack=6;
   static readonly string[] FunNames={"凑近说","没听清","弹窗试演","坐窗边","小房间","我养你啊","返回"};
   static readonly string[] FunIcons={"\uE71E","\uEB51","\uE7BA","\uE718","\uE80F","\uEB91","\uE72B"};
-  static readonly string[] MainNames={"动作库","聊天","趣味交互","专注","管理","退出","投喂","体验反馈"};
-  static readonly string[] MainIcons={"\uE768","\uE8BD","\uE899","\uE708","\uE713","\uE8BB","\uEB51","\uE939"};
+  static readonly string[] MainNames={"动作库","聊天","趣味交互","专注","管理","退出","投喂","体验反馈","手势交互"};
+  static readonly string[] MainIcons={"\uE768","\uE8BD","\uE899","\uE708","\uE713","\uE8BB","\uEB51","\uE939","\uE815"};
   static readonly string[] ActionIcons={"\uE823","\uE76C","\uE74B","\uE8BD","\uE8BD","\uE74A",
    "\uE895","\uE896","\uE76C","\uE76B","\uE823","\uE7BA",
    "\uE708","\uE722","\uE8BD","\uE713","\uE70B","\uE8B0","\uE8D6"};
@@ -90,7 +90,7 @@ namespace Mori {
     bool primary=main&&i==0;
     bool chatEntry=main&&i==1;
     bool danger=main&&i==RingExitIndex||CanStopRingMotion&&(motionMenu?i==VisibleActions+3:main&&i==MainNames.Length);
-    Color face=primary?RingCoral:chatEntry?RingMint:main&&i==RingFunIndex?RingBlue:RingPaper;
+    Color face=primary?RingCoral:chatEntry?RingMint:main&&(i==RingFunIndex||i==RingHandIndex)?RingBlue:RingPaper;
     if(hover)face=Color.Lerp(face,primary||chatEntry?Color.white:RingTint,primary||chatEntry?.22f:.95f);
     if(pressed)face=Color.Lerp(face,RingInk,.08f);
     Color icon=motionMenu&&i<VisibleActions?RingBlue:RingTint;

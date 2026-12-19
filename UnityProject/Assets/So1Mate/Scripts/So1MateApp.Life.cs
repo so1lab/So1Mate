@@ -89,7 +89,7 @@ namespace Mori {
   bool LifeEnabled=>allowLife&&ActivityEnabled&&emotionCore.LifeLoop&&loopMode!="observe";
   bool LifeEngaged=>DesktopEngaged||DesktopWaiting||TaskBusy||pendingQuestion!=null||controlsVisible||
    modelStatusLive.pending||Time.unscaledTime<desktopReplyUntil||Time.time<watchReportUntil;
-  bool LifeQuiet=>!LifeEnabled||!mind.Autonomous||mind.Quiet||QuietCompany||Settings.focus||DesktopObservationQuiet||
+  bool LifeQuiet=>imitating||!LifeEnabled||!mind.Autonomous||mind.Quiet||QuietCompany||Settings.focus||DesktopObservationQuiet||
    holdDialoguePose||avatarLoading||FocusEdgeHidesChat;
   bool CanChooseLife=>!sharingNow&&!LifeQuiet&&!LifeEngaged&&living==null&&activity==null&&FreeToRoam&&
    !dragging&&Time.time>=landingUntil&&Time.unscaledTime>=lifeAfter&&mind.State is "Idle" or "Look" or "Wave" or "Celebrate";
@@ -108,8 +108,10 @@ namespace Mori {
   bool HeardMusic=>Settings.senseMusic&&desktopObservation?.playback=="playing";
   LifeInput PerceiveLife(bool near,bool allowed){
    bool edge=Settings.windows&&(allowed||emotionCore.LifeHabits)&&LifeSeat(out _);
-   return new LifeInput{
-   enabled=true,allowTalkTopics=AllowTalkTopics,topicsEnabled=TopicsEnabled&&ShareBudget&&Settings.questionNextUtc<=DateTime.UtcNow.Ticks,storyEnabled=StoryEnabled&&ShareBudget,diaryReady=Diary?.status=="ok",reflectEnabled=ReflectionEnabled,wonderEnabled=InquiriesEnabled,playbackProbe=mediaProbe==null?0:System.Threading.Interlocked.Read(ref mediaProbe.received),allowFullscreen=Settings.allowFullscreenActivity,attend=!Settings.disableAttention,held=dragging&&moved,task=TaskBusy,responding=modelStatusLive.pending,audioPermission=Settings.senseAudio,
+   var candidate=EligibleConversation();
+   return new LifeInput{conversationRef=candidate?.turn.id,conversationTurns=candidate?.thread.discussions??0,
+   sharedCreation=candidate?.thread.relation=="create",
+   enabled=true,displayReceipts=emotionCore.DisplayReceipts,allowTalkTopics=AllowTalkTopics,topicsEnabled=TopicsEnabled&&ShareBudget&&Settings.questionNextUtc<=DateTime.UtcNow.Ticks,storyEnabled=StoryEnabled&&ShareBudget,diaryReady=Diary?.status=="ok",reflectEnabled=ReflectionEnabled,wonderEnabled=InquiriesEnabled,playbackProbe=mediaProbe==null?0:System.Threading.Interlocked.Read(ref mediaProbe.received),allowFullscreen=Settings.allowFullscreenActivity,attend=!Settings.disableAttention,held=dragging&&moved,task=TaskBusy,responding=modelStatusLive.pending,audioPermission=Settings.senseAudio,
    wishes=WishesEnabled,musicPermission=Settings.senseMusic,windowPermission=Settings.windows,ideas=IdeasEnabled,canPlan=allowed&&CanPlanNow,sharing=ShareEnabled,canShare=allowed&&ShareEligible,goals=emotionCore.LifeGoals,suppressed=LifeQuiet,description=emotionCore.LifeGrowth?memory.CurrentPersona.SelfDescription():null,engaged=LifeEngaged,window=allowed&&edge,sit=allowed&&CanLifeSit(),
    game=emotionCore.LifeHabits&&Settings.windows&&!LifeQuiet&&desktop.ForegroundIsMarkedGame(DesktopOperations.apps),
    ledgeNearby=emotionCore.LifeHabits&&Settings.windows&&(perched||edge),
@@ -260,6 +262,8 @@ namespace Mori {
   void FinishLife(string outcome,string result){
    var a=living;if(a==null)return;
    living=null;
+   // Leaving for a scene ends this attempt. It is not feedback on the activity.
+   if(outcome=="interrupted")outcome="finished";
    if(a.ambientClip)motions.Stop("陪伴动作结束");
    if(a.entry!=null){
     a.entry.result=result;

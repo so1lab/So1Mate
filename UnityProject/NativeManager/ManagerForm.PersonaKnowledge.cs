@@ -23,7 +23,7 @@ internal sealed partial class ManagerForm {
   var self=Place(card,new TextBox{Multiline=true,ScrollBars=ScrollBars.Vertical,WordWrap=true,Font=Face(10),
    AccessibleName="角色自述",Text=persona.SelfDescription(),MaxLength=PersonaProfile.SelfDescriptionLimit},20,144,card.Width-40,104);
   self.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
-  var status=Description(card,"保存后，名字和自述从下一轮对话生效。",263);
+  var status=Description(card,"保存后，名字和自述从下一轮对话生效。",261,21);
   Button save=null;
   save=At(card,"保存性格",20,288,async ()=>{
    await SaveFrom(save,status,new ControlRequest{action="persona_profile",id=persona.id,text=name.Text,description=self.Text});
@@ -39,7 +39,7 @@ internal sealed partial class ManagerForm {
   var line=Input(trial,"想对她说什么","再跳第三遍",20,43,trial.Width-175);
   line.AccessibleName="试镜台词";line.MaxLength=280;
   line.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
-  personaTrialButton=At(trial,"试一句",trial.Width-128,64,async ()=>{
+  personaTrialButton=AtRight(trial,"试一句",128,64,async ()=>{
    var result=await Exchange(new ControlRequest{action="persona_trial",id=persona.id,text=name.Text,description=self.Text,extra=line.Text},false);
    if(result!=null&&!result.ok&&!trial.IsDisposed)personaTrialLabel.Text=result.notice;
   },true,108);
@@ -58,12 +58,12 @@ internal sealed partial class ManagerForm {
  }
 
  void KnowledgeMemoryPage(){
-  var intro=Card("查找记忆和资料",164,true);
+  var intro=Card("查找记忆和资料",179,true);
   var search=Input(intro,"搜索",knowledgeSearch,20,43,285);
   At(intro,"查找",320,65,()=>{knowledgeSearch=search.Text.Trim();memoryId=null;diaryPage=0;Render();},false,85);
   At(intro,"添加记忆",420,65,()=>{knowledgeSearch="";knowledgeFilter=0;memoryId=null;Render();},false,102);
-  At(intro,"导入资料",20,108,ImportKnowledgeFile,true,107);
-  var filter=Choice(intro,"显示",148,95,179,new[]{"关于我","相处约定","知识库"},null);
+  At(intro,"导入资料",20,130,ImportKnowledgeFile,true,107);
+  var filter=Choice(intro,"显示",148,109,179,new[]{"关于我","相处约定","知识库"},null);
   filter.SelectedIndex=knowledgeFilter;
   filter.SelectionChangeCommitted+=(_,__)=>{knowledgeFilter=filter.SelectedIndex;knowledgeSearch=search.Text.Trim();memoryId=null;diaryPage=0;Render();};
 
@@ -113,32 +113,32 @@ internal sealed partial class ManagerForm {
    cloud.CheckedChanged+=(_,__)=>edit("cloud",cloud.Checked,null);
    Description(summary,"本机保存 "+all.Length+" / 160 条    ·    珍藏 "+all.Count(x=>x.pinned)+" / 12 条    ·    "+(allow.Checked?"正在记录":"已暂停，旧手记保留")+
     "\n开启「使用相关记忆」并允许模型回忆后，模型可收到候选摘要。",86,49);
-   At(summary,"清空手记",summary.Width-126,14,()=>{
+   AtRight(summary,"清空手记",126,14,()=>{
     if(MessageBox.Show(this,"永久清空当前角色的手记、珍藏及成长依据？聊天记录与任务不受影响。","清空手记",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes)edit("reset",false,null);
    },false,103);
    var topics=book.conversationTopics??new DiaryTrait[0];
    foreach(var t in topics.Take(5)){
     var card=Card("最近好奇    ·    "+t.title,139);
     Description(card,t.description,45,40);
-    Description(card,"来自 "+t.days+" 天的经历",92,28);
-    At(card,"看依据",card.Width-240,86,()=>inspect(t.title,t.evidence),true,94);
-    At(card,"重新学习",card.Width-136,86,()=>retire(t.topic),false,112);
+    Description(card,"来自 "+t.days+" 天的经历",92,28).Width=card.Width-276;
+    AtRight(card,"看依据",240,86,()=>inspect(t.title,t.evidence),true,94);
+    AtRight(card,"重新学习",136,86,()=>retire(t.topic),false,112);
    }
    if(traits.Length==0&&hints.Length==0&&topics.Length==0)
     Description(Card("正在慢慢了解自己",103),"不同日子里反复让她感到满足的活动，会在这里留下变化。你写的性格设定始终保留。",46,49);
    foreach(var t in traits){
     var card=Card("慢慢养成    ·    "+t.title,146);
     Strong(card,t.description,48);
-    Description(card,"有收获的日子   "+t.days+" / "+t.observed+" 天",98,30);
-    At(card,"看依据",card.Width-240,91,()=>inspect(t.title,t.evidence),true,94);
-    At(card,"重新学习",card.Width-136,91,()=>retire(t.topic),false,112);
+    Description(card,"有收获的日子   "+t.days+" / "+t.observed+" 天",98,30).Width=card.Width-276;
+    AtRight(card,"看依据",240,91,()=>inspect(t.title,t.evidence),true,94);
+    AtRight(card,"重新学习",136,91,()=>retire(t.topic),false,112);
    }
    foreach(var h in hints.Where(x=>!traits.Any(t=>t.topic==x.topic))){
     var card=Card(h.judgment=="support"?"最近的反思":h.judgment=="hold"?"暂时搁置":"最近的观察",128);
     Description(card,h.description,44,33);
-    Description(card,h.evidence.Length+" 次独立经历",85);
-    At(card,"看依据",card.Width-240,78,()=>inspect("反思",h.evidence),false,94);
-    At(card,"重新学习",card.Width-136,78,()=>retire(h.topic),false,112);
+    Description(card,h.evidence.Length+" 次独立经历",85).Width=card.Width-276;
+    AtRight(card,"看依据",240,78,()=>inspect("反思",h.evidence),false,94);
+    AtRight(card,"重新学习",136,78,()=>retire(h.topic),false,112);
    }
    var tools=Card("经历时间线",118);
    var search=Input(tools,"日期、名字或内容",diarySearch,20,44,232);
@@ -151,8 +151,8 @@ internal sealed partial class ManagerForm {
    At(tools,"重置",520,65,()=>{diarySearch="";diaryFilter=diaryPage=0;Render();},false,80);
   }else{
    var back=Card("查看依据    ·    "+diaryFocus,94,true);
-   Description(back,"这些经历曾参与判断。删除依据后会重新计算。",47,33);
-   At(back,"返回手记",back.Width-128,26,()=>inspect(null,null),true,104);
+   Description(back,"这些经历曾参与判断。删除依据后会重新计算。",47,33).Width=back.Width-170;
+   AtRight(back,"返回手记",128,26,()=>inspect(null,null),true,104);
   }
   var rows=all.Where(x=>diaryEvidence!=null?diaryEvidence.Contains(x.id):
     (x.date+x.actor+x.fact+x.emotion+x.appearance).IndexOf(diarySearch,StringComparison.OrdinalIgnoreCase)>=0&&
@@ -164,24 +164,27 @@ internal sealed partial class ManagerForm {
   if(rows.Length==0)Description(Card("暂无经历",88),"没有符合条件的手记。",43);
   if(last>0){
    var pages=Card("第 "+(diaryPage+1)+" / "+(last+1)+" 页   ·   "+rows.Length+" 条",60);
-   if(diaryPage>0)At(pages,"上一页",pages.Width-217,12,()=>{diaryPage--;Render();},false,91);
-   if(diaryPage<last)At(pages,"下一页",pages.Width-116,12,()=>{diaryPage++;Render();},false,91);
+   if(diaryPage>0)AtRight(pages,"上一页",217,12,()=>{diaryPage--;Render();},false,91);
+   if(diaryPage<last)AtRight(pages,"下一页",116,12,()=>{diaryPage++;Render();},false,91);
   }
   foreach(var group in rows.Skip(diaryPage*8).Take(8).GroupBy(x=>x.date.Substring(0,10))){
    string day=group.Key==DateTime.Today.ToString("yyyy-MM-dd")?"今天":group.Key==DateTime.Today.AddDays(-1).ToString("yyyy-MM-dd")?"昨天":group.Key;
    var card=Card(day,60);
    int y=49;
    foreach(var x in group){
-    if(y>49){Place(card,new Panel{BackColor=Line},20,y-7,card.Width-40,1);y+=4;}
+    if(y>49){Place(card,new Panel{BackColor=Line},20,y-7,card.Width-40,1).Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;y+=4;}
     string heading=x.date.Substring(11)+"    "+DiaryKind(x.category)+(x.count>1?"   × "+x.count:"")+(x.retired?"    已停止学习":"");
-    var label=Strong(card,heading,y);label.Width=card.Width-274;label.Anchor=AnchorStyles.Top|AnchorStyles.Left;
-    At(card,x.pinned?"取消珍藏":"珍藏",card.Width-207,y-3,()=>edit(x.pinned?"unpin":"pin",false,x.id),x.pinned,97);
-    At(card,"忘记",card.Width-100,y-3,()=>{
+    var label=Strong(card,heading,y);label.Width=card.Width-248;
+    AtRight(card,x.pinned?"取消珍藏":"珍藏",207,y-3,()=>edit(x.pinned?"unpin":"pin",false,x.id),x.pinned,97);
+    AtRight(card,"忘记",100,y-3,()=>{
      if(MessageBox.Show(this,"忘记这条手记并重新计算相关倾向？","忘记经历",MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes)edit("delete",false,x.id);
     },false,78);
     string body=string.Join("  ",new[]{x.actor,x.appearance,x.fact,x.category=="activity"?null:x.emotion}.Where(s=>!string.IsNullOrWhiteSpace(s)));
-    int height=32+body.Length/38*21;
-    Description(card,body,y+36,height);y+=height+51;
+    // Measure at the narrowest card width so wrapping still fits after a resize.
+    var entry=Description(card,body,y+36);
+    entry.Height=Math.Max(32,TextRenderer.MeasureText(body,entry.Font,new System.Drawing.Size(571,int.MaxValue),
+     TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix).Height+6);
+    y+=entry.Height+51;
    }
    card.Height=y+2;
   }
@@ -223,7 +226,7 @@ internal sealed partial class ManagerForm {
  }
 
  async void ImportKnowledgeFile(){
-  using(var picker=new OpenFileDialog{Title="导入大肥鱼的学习资料",Filter="学习资料 (*.txt;*.md;*.docx)|*.txt;*.md;*.docx",Multiselect=false}){
+  using(var picker=new OpenFileDialog{Title="导入桌宠的学习资料",Filter="学习资料 (*.txt;*.md;*.docx)|*.txt;*.md;*.docx",Multiselect=false}){
    if(picker.ShowDialog(this)==DialogResult.OK)await ImportKnowledgePath(picker.FileName);
   }
  }

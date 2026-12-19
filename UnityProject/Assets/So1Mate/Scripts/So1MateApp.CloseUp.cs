@@ -86,6 +86,7 @@ namespace Mori {
   }
   void EndCloseUp(bool interrupted){
    var scene=nearScene;
+   if(interrupted)StopSpeech();
    RemoveCloseCamera();nearScene=null;
    ClearEncore();
    if(scene==null)return;
@@ -101,7 +102,7 @@ namespace Mori {
   }
   void RetreatCloseUp(){
    var sc=nearScene;if(sc==null||sc.retreat>=0)return;
-   sc.retreat=CloseNow;sc.from=sc.zoom;
+   StopSpeech();sc.retreat=CloseNow;sc.from=sc.zoom;
   }
 
   static float ClosePulse(float t,float start,float peak,float finish)=>
@@ -130,6 +131,7 @@ namespace Mori {
    bool cut=sc.retreat>=0;
    // Cancel from the pose on screen, even mid-retreat.
    float poseTime=cut?sc.retreat-sc.started:age;
+   if(!cut&&sc.spoke&&speechPlayer?.Busy==true&&encore==null)sc.depart=Mathf.Max(sc.depart,poseTime+.38f);
    float back=Mathf.Max(0,poseTime-sc.depart);
    float exit=cut?CloseEase(0,.36f,CloseNow-sc.retreat):CloseEase(.08f,1.32f,back);
    if(exit>=1){EndCloseUp(cut);return false;}
@@ -191,7 +193,7 @@ namespace Mori {
    sc.zoom=(cut?sc.from:enter)*(1-exit);
    if(!sc.spoke&&!cut&&voiceTime>=0){
     sc.spoke=true;
-    if(encore!=null)EncoreLine(sc.line);
+    if(encore!=null)EncoreLine(sc.line);else SpeakReply(sc.line,sc.turn);
     if(sc.turn!=null){
      if(!sc.automatic&&encore==null)AddChat("assistant",sc.line,"本机 · 近景",sc.turn,silent:true);
      RecordTurnEffect(sc.turn,"visual",sc.effect,"shown","凑近屏幕说话。");
@@ -200,6 +202,8 @@ namespace Mori {
    if(encore!=null&&encore.part is EncorePart.Caught or EncorePart.Whisper)
     voiceTime=EncoreAge-(encore.part==EncorePart.Caught?.49f:0);
    if(encore?.monday==true)voiceTime=MondayVoice(voiceTime);
+   if(sc.spoke&&encore==null&&!speechPreview&&speechPlayer?.Busy==true)
+    voiceTime=speechPlayer.Audible?speechPlayer.SpokenSeconds:0;
    float talk=sc.spoke?CloseEase(0,.12f,voiceTime)*(1-CloseEase(sc.line.Length*.13f,sc.line.Length*.13f+.28f,voiceTime)):0;
    float syllable=Mathf.Abs(Mathf.Sin(voiceTime*11)*Mathf.Cos(voiceTime*3.2f));
    float emphasis=ClosePulse(voiceTime,.14f,.39f,.72f)-.62f*ClosePulse(voiceTime,.79f,1.11f,1.51f);
@@ -214,7 +218,7 @@ namespace Mori {
     knee=stepDip+anticipation*.04f+lean*.02f+press*.048f,
     lean=lean,bend=travel*5+lean*(12+1.6f*emphasis)+press*4-push*6,
     twist=-load*3+shift*62*sc.side,braceLeft=sc.side>0?braceA:braceB,braceRight=sc.side>0?braceB:braceA,
-    mouth=lean*(.07f+talk*(.16f+.46f*syllable))
+    mouth=speechPlayer?.options.speechEnabled==true?0:lean*(.07f+talk*(.16f+.46f*syllable))
    };
    float tilt=sc.side*(lean*(4.3f+6.3f*curiosity+1.1f*emphasis)-press*2.2f-anticipation*2);
    float pitch=-body.bend*.92f+press*4+lean*(3.3f*emphasis+talk*.65f*syllable)-anticipation*4;
@@ -230,7 +234,7 @@ namespace Mori {
    if(encore!=null)EncoreAct(ref pose,ref body,ref gaze,ref tilt,ref pitch,lean);
    pet.Animate(Time.time,perched?"Perch":"Approach",new Vector2(gaze,.05f),turn,false,0,
     nod:pitch,perchProgress:perched?1:0,headTilt:tilt,upperBodyTurn:sc.side*(braceA-braceB)*8+shift*95*sc.side,contact:pose,screen:body);
-   emotionCore.Pump();TickPortrait();TickExtensions();TickDisplay(mouse,true);
+   TickPortrait();TickExtensions();TickDisplay(mouse,true);
    return true;
   }
 

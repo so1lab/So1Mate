@@ -25,6 +25,9 @@ namespace Mori {
   GameObject source;
   Transform facing;
   MotionAuditSampler auditSampler;
+  WalkSleeveClearance sleeveClearance;
+  FittedMotion fitted;
+  readonly BodyFit fit;
   MotionTailDriver tailDriver;
   SeatedPosture seatedPosture;
   TailFloorClearance tailFloor;
@@ -36,6 +39,36 @@ namespace Mori {
   Action<string> finished;
   bool automatic,loopingPreview;
   internal AnimationState Playback {get;private set;}
+  // Keep the authored seated idle alive, then use the clip's own exit transition.
+  float seatSpeed,seatTime;
+  internal bool InSeatLoop {get;private set;}
+  internal void PauseSeat(){
+   if(!InSeatLoop||Playback==null)return;
+   seatTime+=Time.deltaTime;
+   endsAt=Time.time+Playback.length;
+   seatedPosture.Attend(false,null);
+  }
+  internal void KeepSeat(bool on,string reaction=null){
+   if(seatedPosture==null||Playback==null)return;
+   if(!on){
+    if(InSeatLoop){
+     Playback.speed=seatSpeed;
+     endsAt=Time.time+Playback.length*(1-Playback.normalizedTime)/Mathf.Max(.01f,Playback.speed);
+    }
+    InSeatLoop=false;
+    seatedPosture.Attend(false,null);
+    return;
+   }
+   if(Playback.normalizedTime>=.34f&&Playback.normalizedTime<.70f){
+    if(!InSeatLoop){
+     seatSpeed=Playback.speed;seatTime=Time.time;Playback.speed=0;InSeatLoop=true;
+    }
+    // Sample a continuous part of the idle without cutting across two unrelated frames.
+    Playback.normalizedTime=.34f+.135f*(1-Mathf.Cos((Time.time-seatTime)*1.05f));
+    endsAt=Time.time+Playback.length;
+   }
+   seatedPosture.Attend(true,reaction);
+  }
   internal void ResumeRest(float progress){
    if(progress<=0||Playback==null)return;
    Playback.normalizedTime=progress;
@@ -46,7 +79,8 @@ namespace Mori {
   public bool Walking=>automatic&&Playback!=null;
   internal bool LoopingPreview=>Busy&&loopingPreview;
 
-  internal DesktopMotions(Transform root,Transform normal,CompanionTail tail,ExpressionPlayback expressionPlayback,string modelPath=null){
+  internal DesktopMotions(Transform root,Transform normal,CompanionTail tail,ExpressionPlayback expressionPlayback,BodyFit fit,string modelPath=null){
+   this.fit=fit;
    this.root=root;
    this.normal=normal;
    this.modelPath=modelPath;
@@ -57,33 +91,35 @@ namespace Mori {
 
   bool MotionVisible=>facing!=null&&facing.gameObject.activeSelf;
   public bool Blending=>transition.Active;
+  internal CompanionExpressions MotionFace=>MotionVisible?expressions:null;
   internal UniHumanoid.Humanoid VisibleHumanoid=>MotionVisible?avatar.Humanoid:normal.GetComponent<Vrm10Instance>().Humanoid;
   internal CompanionTail VisibleTail=>MotionVisible?motionRig.Tail:normalRig.Tail;
-  public void PrepareFrame(){transition.RestoreTargetPose();seatedPosture?.RestoreHead();}
+  public void PrepareFrame(){transition.RestoreTargetPose();fitted?.Restore();seatedPosture?.RestoreHead();}
 
-  public async void Play(int index,Action<string> notice,string auditDirectory=null,bool automaticWalk=false,
-      string customPath=null,float speed=1,int repetitionsOverride=0,bool danceTail=false,bool loopPreview=false,Action<string> onFinish=null,bool restSequence=false,bool softSeat=false,Action onStarted=null){
-   var previous=finished;finished=onFinish;previous?.Invoke("interrupted");
-   int request=++generation;
-   Playback=null;
-   finishPreviewWhenCurrent=null;
-   Busy=true;
-   automatic=automaticWalk;
-   loopingPreview=loopPreview;
-   endsAt=nextPreviewLoop=float.PositiveInfinity;
-   try{
-    string clipId=index>=0?Files[index]:Path.GetFileNameWithoutExtension(customPath);
-    string clipPath=customPath??Path.Combine(Application.streamingAssetsPath,"So1MateMotions","VRMA_"+clipId+".vrma");
+  // Only construct the hidden animation rig. Never start a clip or claim a channel.
+  internal async void PrepareDialogueRig(){
+   if(Busy||avatar!=null||root==null)return;
+   try{await EnsureRig(generation);}
+   catch(Exception ex){Debug.LogWarning("Rig preparation deferred: "+ex.GetType().Name);}
+  }
+  async System.Threading.Tasks.Task EnsureRig(int request){
     if(avatar==null){
      var loaded=await Vrm10.LoadPathAsync(modelPath??Path.Combine(Application.streamingAssetsPath,"MoriMotionAvatar.vrm"),canLoadVrm0X:true,awaitCaller:new ImmediateCaller());
-     if(request!=generation){UnityEngine.Object.Destroy(loaded.gameObject);return;}
+     if(request!=generation||root==null||avatar!=null){UnityEngine.Object.Destroy(loaded.gameObject);return;}
      CompanionRig.ApplyDesktopMaterials(loaded.transform,ownsMaterials:true);
      auditSampler=loaded.gameObject.AddComponent<MotionAuditSampler>();
 
+     sleeveClearance=loaded.gameObject.AddComponent<WalkSleeveClearance>();
+     if(modelPath==null)sleeveClearance.Bind(loaded.Humanoid);
+     sleeveClearance.enabled=false;
      var tail=CompanionTail.Bind(loaded);
      motionRig=new MotionTransition.Rig(loaded.Humanoid,tail);
      seatedPosture=loaded.gameObject.AddComponent<SeatedPosture>();
-     seatedPosture.Bind(loaded.Humanoid,loaded.transform);
+     seatedPosture.Bind(loaded.Humanoid,loaded.transform,fit);
+     if(modelPath!=null){
+      fitted=loaded.gameObject.AddComponent<FittedMotion>();
+      fitted.Bind(loaded.Humanoid,fit);
+     }
      runtime=loaded.Runtime;
      expressions=new CompanionExpressions(loaded);
      facing=CompanionRig.CreateFacingPivot(loaded.transform,null);
@@ -104,6 +140,23 @@ namespace Mori {
      facing.gameObject.SetActive(false);
      avatar=loaded;
     }
+  }
+
+  public async void Play(int index,Action<string> notice,string auditDirectory=null,bool automaticWalk=false,
+      string customPath=null,float speed=1,int repetitionsOverride=0,bool danceTail=false,bool loopPreview=false,Action<string> onFinish=null,bool restSequence=false,bool softSeat=false,Action onStarted=null,string label=null,string intent=null){
+   var previous=finished;finished=onFinish;previous?.Invoke("interrupted");
+   int request=++generation;
+   Playback=null;
+   finishPreviewWhenCurrent=null;
+   Busy=true;
+   automatic=automaticWalk;
+   loopingPreview=loopPreview;
+   endsAt=nextPreviewLoop=float.PositiveInfinity;
+   try{
+    string clipId=index>=0?Files[index]:Path.GetFileNameWithoutExtension(customPath);
+    string clipPath=customPath??Path.Combine(Application.streamingAssetsPath,"So1MateMotions","VRMA_"+clipId+".vrma");
+    if(avatar==null)await EnsureRig(request);
+    if(request!=generation||avatar==null)return;
     using var data=new AutoGltfFileParser(clipPath).Parse();
     using var importer=new VrmAnimationImporter(data);
     var instance=await importer.LoadAsync(new ImmediateCaller());
@@ -117,6 +170,7 @@ namespace Mori {
     var motion=source.GetComponent<Vrm10AnimationInstance>();
     motion.BoxMan.enabled=false;
     runtime.VrmAnimation=expressions.WithPlayback(motion,expressionPlayback);
+    sleeveClearance.enabled=index==1&&modelPath==null;
 
     auditSampler.Started=Time.time;
     normal.gameObject.SetActive(false);
@@ -135,6 +189,7 @@ namespace Mori {
     state.speed=speed;
     state.wrapMode=automaticWalk||loopPreview&&authoredLoop||!loopPreview&&repetitions>1?WrapMode.Loop:WrapMode.ClampForever;
     Playback=state;
+    fitted?.Begin(index,label,intent,automaticWalk,restSequence||softSeat||danceTail||index==18,state);
     if(softSeat)seatedPosture.Play(state);
     if(holdAndBlend){
      previewCycleSeconds=animation.clip.length/speed+hold;
@@ -163,7 +218,7 @@ namespace Mori {
   float facingDegrees;
 
   public void UpdateWalkSpeed(float speed,float referenceSpeed=54){
-   if(Walking)Playback.speed=Mathf.Clamp(speed/referenceSpeed,0,1.5f);
+   if(Walking)Playback.speed=Mathf.Clamp(speed/(referenceSpeed*fit.Stride),0,1.5f);
   }
 
   public void StopAutomatic(){if(automatic)Stop();}
@@ -195,6 +250,7 @@ namespace Mori {
    Busy=false;
    automatic=false;
    loopingPreview=false;
+   InSeatLoop=false;
    Playback=null;nextPreviewLoop=float.PositiveInfinity;
    var lastVisible=MotionVisible?new MotionTransition.Pose(motionRig):null;
    ClearClip();
@@ -206,9 +262,11 @@ namespace Mori {
 
   void ClearClip(){
    if(runtime!=null)runtime.VrmAnimation=null;
+   fitted?.Stop();
    tailDriver?.Stop();
    seatedPosture?.Stop();
    if(tailFloor!=null)tailFloor.enabled=false;
+   if(sleeveClearance!=null)sleeveClearance.enabled=false;
    if(auditSampler!=null){auditSampler.Audit?.Close();auditSampler.Audit=null;}
    if(source!=null)UnityEngine.Object.Destroy(source);
    source=null;

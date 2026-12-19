@@ -22,6 +22,8 @@ namespace Mori {
 
   bool HandleDialogueInterruption(string prompt){
    if(!DialogueInterruption.IsStop(prompt))return false;
+   bool preserveSeat=seatReached&&!seatLeaving&&conversationSeat!=null;
+   if(!preserveSeat)EndListeningSession();
    SignalGoal("stop");
    FinishLife("rejected","用户叫停");
    InterruptMotionPreviewForChat();
@@ -32,9 +34,9 @@ namespace Mori {
     if(activity.phase=="returning"&&perched)ReturnGround();
     EndActivity("user_stop");
    }
-   if(activeDesktopRest!=null)InterruptDesktopRest("用户要求停下动作");
+   if(!preserveSeat&&activeDesktopRest!=null)InterruptDesktopRest("用户要求停下动作");
    if(mind.State=="Sleep")mind.Set("Idle","按你的意思先停住。",4);
-   QuietRunningMail();
+   QuietQueries();
    InterruptBodyChannels("user_stop");
    dialogueNodUntil=0;
    dialogueNodOwner=null;
@@ -62,9 +64,28 @@ namespace Mori {
    previewMotionId=null;
   }
 
+  float attendStarted,attendUntil;
+  string waitingPose;
+  void BeginAttention(){
+   waitingPose=null;
+   attendStarted=Time.unscaledTime;
+   attendUntil=attendStarted+(emotionCore?.Ready==true?emotionCore.AttendMs:0)*.001f;
+  }
+  bool LiveAttention=>attendUntil>attendStarted&&!Settings.focus&&!QuietCompany&&!holdDialoguePose&&
+   !carrying&&!avatarLoading&&stage==null&&nearScene==null&&CanNod;
+  float WaitingAttention(){
+   if(!LiveAttention)return 1;
+   float elapsed=Time.unscaledTime-attendUntil;
+   if(elapsed<0)return -1;
+   float returnToUser=Mathf.SmoothStep(0,1,Mathf.Clamp01((elapsed-1.06f)/.43f));
+   if(waitingPose=="soft")return -.62f;
+   if(waitingPose=="ready")return -.73f;
+   float consider=waitingPose=="consider"?.74f:.52f;
+   return Mathf.Lerp(consider,-.38f,returnToUser);
+  }
   string DialogueAttentionPhase=>holdDialoguePose?"still":
    !CanNod||seatedGesture!=SeatedGesture.None||dialogueNodUntil>Time.time?"idle":
-   DesktopWaiting?"thinking":desktopEditing||Time.unscaledTime<chatAttentionUntil?"listening":"idle";
+   ListeningNow?"listening":DesktopWaiting?"thinking":desktopEditing||Time.unscaledTime<chatAttentionUntil?"listening":"idle";
 
   void UpdateDialoguePerformance(){
    if(seatedGesture!=SeatedGesture.None){
@@ -72,8 +93,9 @@ namespace Mori {
     else if(Time.time>=SeatedGestureEnd)
      EndSeatedGesture(seatedGestureOwner?.actionResult=="started"?"completed":"skipped");
    }
-   float target=DialogueAttentionPhase switch{"thinking"=>1,"listening"=>-1,_=>0};
-   dialogueAttention=holdDialoguePose?0:Mathf.MoveTowards(dialogueAttention,target,Time.unscaledDeltaTime*6);
+   float target=DialogueAttentionPhase switch{"thinking"=>WaitingAttention(),"listening"=>-1,_=>0};
+   if(LiveAttention&&Time.unscaledTime<attendUntil&&!ListeningNow&&DesktopWaiting)target=-1;
+   dialogueAttention=holdDialoguePose?0:Mathf.MoveTowards(dialogueAttention,target,Time.unscaledDeltaTime*(target<0?7f:4.8f));
    if(pendingTurnCue!=null&&(pendingTurnCue.Owner!=currentResponse||holdDialoguePose||
      pendingTurnCue.Candidates.avatarRevision!=gestureAvatarRevision||pendingTurnCue.Text!=desktopReply||
      Time.unscaledTime>=desktopReplyUntil))
@@ -111,7 +133,8 @@ namespace Mori {
    return (seatedGesture,elapsed/seatedGestureDuration);
   }
 
-  void InterruptBodyChannels(string reason){
+  void InterruptBodyChannels(string reason,long started=0){
+   MarkInterruption(stage?.owner??pendingTurnCue?.Owner??activeDialogueClip??seatedGestureOwner??dialogueNodOwner??dialogueWalk?.response??(session.WaitingForReply?currentResponse:null),reason,started);
    bodyEpoch++;
    CancelAnchoredGesture(reason);
    if(activeDialogueClip!=null)SetGestureReceipt(activeDialogueClip,"interrupted",reason);
@@ -124,7 +147,7 @@ namespace Mori {
   void CancelAnchoredGesture(string reason="cue_expired"){
    CancelStage(reason);
    if(pendingTurnCue==null)return;
-   SetGestureReceipt(pendingTurnCue.Owner,"interrupted",reason);
+   SetGestureReceipt(pendingTurnCue.Owner,"skipped",reason);
    pendingTurnCue=null;
   }
 
@@ -135,11 +158,33 @@ namespace Mori {
   }
 
   static int RequestedActionSentence(string prompt){
-   var m=System.Text.RegularExpressions.Regex.Match(prompt??"",@"最后一句|第\s*([一二两三四五六七八九1-9])\s*句");
-   if(!m.Success)return 0;
+   var clauses=Regex.Matches(prompt??"",@"最后一句|第\s*([一二两三四五六七八九1-9])\s*句");
+   if(clauses.Count==0)return 0;
+   // Attach the ordinal to the gesture clause, not to an earlier spoken instruction.
+   var m=clauses[clauses.Count-1];
+   for(int i=0;i<clauses.Count;i++){
+    int start=clauses[i].Index+clauses[i].Length;
+    int end=i+1<clauses.Count?clauses[i+1].Index:prompt.Length;
+    string clause=prompt.Substring(start,end-start).TrimStart(' ','再','才','时','候','，',',','：',':');
+    if(RequestedSpokenAction(clause)!=null){m=clauses[i];break;}
+   }
    if(!m.Groups[1].Success)return -1;
    char n=m.Groups[1].Value[0];
    return n=='两'?2:n>='1'&&n<='9'?n-'0':"一二三四五六七八九".IndexOf(n)+1;
+  }
+  // A model may deliver two short independent beats separated by a comma.
+  // Promote a safe clause boundary, preserving all words. Never split decimals or quoted material.
+  static string AlignDialogueClauses(string text,int sentence){
+   if(string.IsNullOrEmpty(text)||sentence!=2||SentenceActionStart(text,2)>=0||text.Length>88||
+      text.IndexOfAny(new[]{'“','”','"','「','」','《','》','（','）','(',')'})>=0)return text;
+   int seam=-1;
+   for(int i=1;i<text.Length-1;i++){
+    if("，；;,".IndexOf(text[i])<0)continue;
+    if(seam>=0||char.IsDigit(text[i-1])&&char.IsDigit(text[i+1]))return text;
+    seam=i;
+   }
+   if(seam<2||text[..seam].Trim().Length<2||text[(seam+1)..].Trim(' ','。','！','？','!','?').Length<2)return text;
+   return text[..seam]+"。"+text[(seam+1)..];
   }
   static int SentenceActionStart(string text,int sentence){
    if(sentence==1)return 0;
@@ -152,7 +197,7 @@ namespace Mori {
     start=next;number++;i=next-1;
     if(number==sentence)return start;
    }
-   return sentence<0?start:-1;
+   return sentence<0?(start<0&&text.Length>0?0:start):-1;
   }
 
  }

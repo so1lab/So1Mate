@@ -1,0 +1,1 @@
+{"name":"uLipSync.Runtime","references":["Unity.Burst","Unity.Mathematics"],"allowUnsafeCode":true}

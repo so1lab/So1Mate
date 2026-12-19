@@ -79,6 +79,7 @@ namespace Mori {
   }
 
   internal static bool AutomaticFace(ExpressionProfile face,DialogueCue cue){
+   if(face.faceFlat&&face.id.StartsWith("custom:",StringComparison.Ordinal)&&!face.faceEdited)return false;
    if(face.id=="preset:blink")return true;
    if(face.id is "preset:lookUp" or "preset:lookDown" or "preset:lookLeft" or "preset:lookRight")
     return Match(face,cue)>0;

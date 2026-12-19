@@ -69,12 +69,12 @@ internal sealed partial class ManagerForm {
     address.Text="http://127.0.0.1:1/qa-"+Guid.NewGuid().ToString("N");
     model.Text="key-status-fixture";
     try{
-     await Until(()=>RoleControls().Any(c=>c.Visible&&c.Text=="未填写 API 密钥"),"Empty key state");
+     await Until(()=>keyField.Controls.OfType<Label>().Any(c=>c.Visible&&c.Text=="未填写 API 密钥"),"Empty key state");
      keyField.Text=Guid.NewGuid().ToString("N");
      if(!keyField.UseSystemPasswordChar||keyField.AccessibleDescription!="新密钥尚未保存")
       throw new InvalidOperationException("Credential draft state is missing.");
      ClickOnPage("保存设置");
-     await Until(()=>state.hasKey&&keyField.TextLength==0&&RoleControls().Any(c=>c.Visible&&c.Text=="●●●●  已保存"),"Saved key indicator");
+     await Until(()=>state.hasKey&&keyField.TextLength==0&&keyField.Controls.OfType<Label>().Any(c=>c.Visible&&c.Text=="●●●●  已保存"),"Saved key indicator");
      CaptureManagerClient(path,"api-key-status.png");
      ClickOnPage("Ollama 本机");ClickOnPage("自定义兼容服务");
      await Until(()=>keyField.AccessibleDescription=="已保存 · 输入新密钥可替换","Key state after switching provider");
@@ -117,8 +117,8 @@ internal sealed partial class ManagerForm {
     CaptureManagerClient(path,"ai-recommendation.png");
     for(int i=0;i<2;i++){
      BeginInvoke(new Action(()=>ClickOnPage("查看套餐 ›")));
-     await Until(()=>OwnedForms.Any(form=>form.Visible&&form.Text=="投喂大肥鱼"),"Feed popup has the settings window as owner");
-     var popup=OwnedForms.Single(form=>form.Visible&&form.Text=="投喂大肥鱼");
+     await Until(()=>OwnedForms.Any(form=>form.Visible&&form.Text=="投喂桌宠"),"Feed popup has the settings window as owner");
+     var popup=OwnedForms.Single(form=>form.Visible&&form.Text=="投喂桌宠");
      if(i==0)((Button)popup.CancelButton).PerformClick();else popup.Close();
      await Until(()=>Visible&&Enabled&&OwnedForms.All(form=>!form.Visible),"Settings stays open after closing the popup");
      if(page!="AI 与连接"||model.IsDisposed||model.Text!="draft-for-feed-test")
@@ -128,9 +128,9 @@ internal sealed partial class ManagerForm {
     Close();return;
    }
    if(Environment.GetEnvironmentVariable("MORI_SOURCE_DROP_QA")=="1"){
-    capabilityTab=0;OpenPage(AbilitiesPage);Size=MinimumSize;
+    chatTab=0;OpenPage("聊天");Size=MinimumSize;
     await Task.Delay(350);VerifyPageFits();
-    var target=RoleControls().Single(control=>control.AccessibleName=="拖放文件到聊天草稿");
+    var target=stack.Controls.Cast<Control>().Single(control=>control.AccessibleName=="拖放文件到聊天草稿");
     var fixture=Path.Combine(path,"投递测试.txt");File.WriteAllText(fixture,"守一桌伴感知测试。");
     var data=new DataObject(DataFormats.FileDrop,new[]{fixture});
     var args=new DragEventArgs(data,0,0,0,DragDropEffects.Copy,DragDropEffects.Copy);
@@ -161,26 +161,86 @@ internal sealed partial class ManagerForm {
     await Until(()=>chatFeed.Text.Contains("周五要讨论尾巴动作")&&draftFiles.Count==0,"Attachment was delivered to local reader");
     File.WriteAllText(report,"PASS: dropped Markdown content, retained attachment across tabs, responsive input, send and local preview.");Close();return;
    }
-   if(Environment.GetEnvironmentVariable("MORI_FIELDS_QA")=="1"){
+   string fields=Environment.GetEnvironmentVariable("MORI_FIELDS_QA");
+   if(fields=="1"||fields=="offscreen"){
     int views=0;
-    foreach(var size in new[]{Size,MinimumSize}){
+    foreach(var size in new[]{Size,MinimumSize,new Size(1280,850)}){
      Size=size;
      foreach(var target in Pages){
-      int count=target==RolePage?5:target=="扩展"?4:target==MemoryPage?3:target=="动作与行为"?3:target=="聊天"||target==AbilitiesPage?2:1;
+      int count=target==RolePage?5:target==MemoryPage?4:target==AbilitiesPage?4:target=="动作与行为"?3:target=="聊天"||target=="AI 与连接"?2:1;
       for(int index=0;index<count;index++){
        if(target==RolePage)roleTab=index;
        if(target==MemoryPage)memoryTab=index;
-       if(target=="扩展")extensionTab=index;
        if(target=="聊天")chatTab=index;
        if(target=="动作与行为")actionTab=index;
        if(target==AbilitiesPage)capabilityTab=index;
-       page=target;stack.AutoScrollPosition=Point.Empty;Render();
-       await Task.Delay(100);VerifyNavigationFits();VerifyPageFits();
-       CaptureManagerClient(path,Width+"-"+target+"-"+index+".png");views++;
+       if(target=="AI 与连接")aiTab=index;
+       int variants=target==AbilitiesPage&&index==1?4:target==AbilitiesPage&&index==0?10:1;
+       for(int sub=0;sub<variants;sub++){
+        hubDetail=target==AbilitiesPage&&index==0?sub-1:-1;
+        if(hubDetail==7)continue; // Voice has its own tab.
+        extensionTab=index==1?sub:0;
+        page=target;stack.AutoScrollPosition=Point.Empty;Render();
+        await Task.Delay(100);VerifyNavigationFits();VerifyPageFits();
+        foreach(Control card in stack.Controls)VerifyCardLayout(card);
+        string name=Width+"-"+target+"-"+index+(sub>0?"-"+sub:"");
+        CaptureManagerClient(path,name+".png");views++;
+        await VerifyPageBottom(path,name);
+        if(target=="聊天"&&index==0)VerifyChatRefresh();
+       }
       }
      }
     }
-    File.WriteAllText(report,"PASS: "+views+" page and tab layouts at normal and minimum sizes.");Close();return;
+    Size=MinimumSize;OpenComputerAbilities();
+    await Task.Delay(120);
+    if(stack.VerticalScroll.Visible)throw new InvalidOperationException("Hub not visible in one screen");
+    for(int i=0;i<8;i++){
+     ClickOnPage(hubNames[i]);await Task.Delay(45);
+     if(i==7){
+      if(!InVoice)throw new InvalidOperationException("Voice tile");
+      var volume=RoleControls().OfType<ComboBox>().Single(c=>c.AccessibleName=="音量");
+      foreach(var option in volume.Items)
+       if(TextRenderer.MeasureText(option.ToString(),volume.Font).Width+SystemInformation.VerticalScrollBarWidth+16>volume.Width)
+        throw new InvalidOperationException("Volume text clipped");
+      hubTabs[0].PerformClick();continue;
+     }
+     if(hubDetail!=i||!hubBack.Visible)throw new InvalidOperationException("Tile "+i);
+     if(i==5){ClickOnPage("打开演示");hubBack.PerformClick();if(hubDetail!=5)throw new InvalidOperationException("Demo return");}
+     stack.AutoScrollPosition=new Point(0,stack.DisplayRectangle.Height);
+     hubBack.PerformClick();
+     if(hubDetail!=-1||stack.AutoScrollPosition.Y!=0)throw new InvalidOperationException("Back "+i);
+    }
+    hubTabs[3].PerformClick();
+    var manage=RoleControls().OfType<Button>().Single(c=>c.AccessibleName=="管理文件管理");
+    manage.PerformClick();hubBack.PerformClick();
+    if(capabilityTab!=3)throw new InvalidOperationException("Permission return");
+    // Test synthetic data in the view only. Never persist it or start a device.
+    var previousOperations=state.settings.desktopOperations;
+    var previousFolder=state.capabilityFolder;
+    var longPath="N:\\示例目录\\"+new string('长',112);
+    try{
+     state.settings.desktopOperations=new Mori.DesktopOperationSettings{
+      folderPath=longPath,apps=new System.Collections.Generic.List<Mori.DesktopAppAuthorization>{
+       new Mori.DesktopAppAuthorization{id="sample",name="我的示例应用",path=longPath},new Mori.DesktopAppAuthorization{id="sample2",name="第二个应用",path="sample.exe",enabled=true}}};
+     state.capabilityFolder=new Mori.CapabilityFolder{path=longPath};
+     foreach(int item in new[]{5,6}){
+      ShowHub(0,item);VerifyPageFits();
+      foreach(Control panel in stack.Controls)VerifyCardLayout(panel);
+      if(!RoleControls().Any(c=>feedbackTip.GetToolTip(c)==longPath))throw new InvalidOperationException("Missing path tooltip");
+      CaptureManagerClient(path,"long-path-"+item+".png");
+      if(item==6){
+       var appList=RoleControls().OfType<ListBox>().Single(c=>c.AccessibleName=="已添加的应用");
+       appList.SelectedIndex=1;
+       if(!RoleControls().Any(c=>feedbackTip.GetToolTip(c)=="sample.exe"))throw new InvalidOperationException("App selection");
+      }
+     }
+    }finally{state.settings.desktopOperations=previousOperations;state.capabilityFolder=previousFolder;}
+    hubTabs[0].PerformClick();ClickOnPage("屏幕视觉");
+    string saved=managementChatDraft;
+    managementChatDraft="保留草稿";ClickOnPage("看全屏");
+    if(page!="聊天"||!managementChatDraft.StartsWith("保留草稿")||!managementChatDraft.Contains("看全屏"))throw new InvalidOperationException("Draft");
+    managementChatDraft=saved;
+    File.WriteAllText(report,"PASS: "+views+" layouts at three sizes, bottom clearance, hub tiles, returns, permissions, volume, long paths, application selection and draft.");Close();return;
    }
    if(Environment.GetEnvironmentVariable("MORI_MANAGER_PERSONA_QA")=="1"){
     Size=MinimumSize;
@@ -393,7 +453,7 @@ internal sealed partial class ManagerForm {
   CaptureManagerClient(path,"role.png");
   OpenPage("概览");ClickOnPage("去桌面对话");
   await Until(()=>WindowState==FormWindowState.Minimized&&
-    FindWindow(null,"大肥鱼 · 桌面输入")!=IntPtr.Zero,
+    FindWindow(null,"桌宠 · 桌面输入")!=IntPtr.Zero,
     "Desktop input handoff");
  }
 
@@ -503,7 +563,73 @@ internal sealed partial class ManagerForm {
  }
 
  void VerifyNavigationFits(){
-  if(nav.Last().Bottom>profileName.Parent.Top)throw new InvalidOperationException("The sidebar overlaps the avatar footer.");
+  if(profileName.Parent.Visible&&nav.Last().Bottom>profileName.Parent.Top)throw new InvalidOperationException("The sidebar overlaps the avatar footer.");
+ }
+
+ // The visible frame is painted by the parent and extends past the Win32 child.
+ // Check the frame as well as empty labels, which still paint their background.
+ void VerifyCardLayout(Control parent){
+  var controls=parent.Controls.Cast<Control>().Where(c=>c.Visible).ToArray();
+  for(int i=0;i<controls.Length;i++){
+   var c=controls[i];
+   Rectangle box=IsField(c)?FieldBox(c):c.Bounds;
+   if(!parent.ClientRectangle.Contains(box))
+    throw new InvalidOperationException(page+" 越界 "+(c.AccessibleName??c.GetType().Name)+" "+box+" / "+parent.ClientSize);
+   for(int j=0;j<i;j++){
+    var other=controls[j];
+    Rectangle b=IsField(other)?FieldBox(other):other.Bounds;
+    if(!box.IntersectsWith(b))continue;
+    throw new InvalidOperationException(page+" 重叠 "+(c.AccessibleName??c.GetType().Name)+" "+box+
+     " / "+(other.AccessibleName??other.GetType().Name)+" "+b);
+   }
+   if(c is Panel)VerifyCardLayout(c);
+  }
+ }
+
+ // Synthetic content only. Exercise the native transcript without sending
+ // messages, changing the live snapshot, or writing conversation history.
+ void VerifyChatRefresh(){
+  var sample=new Mori.ControlSnapshot{settings=state.settings,chatRevision=-100,
+   conversation=Enumerable.Range(0,300).Select(i=>new Mori.ChatLine{
+    role=i%2==0?"user":"assistant",text="第 "+i+" 条记录\n测试 {文本} \\ 和换行",time="12:00",source="测试"
+   }).ToList()};
+  int changes=0;
+  EventHandler count=(s,e)=>changes++;
+  chatFeed.TextChanged+=count;
+  try{
+   chatFeed.Sync(sample);
+   if(changes!=1||chatFeed.GetPositionFromCharIndex(chatFeed.TextLength-4).Y>=chatFeed.ClientSize.Height)
+    throw new InvalidOperationException("Chat did not open at the latest message in one write.");
+   changes=0;
+   sample.chatRevision++;chatFeed.Sync(sample);
+   if(changes!=0)throw new InvalidOperationException("Status-only updates rewrote the conversation.");
+   const string marker="第 20 条记录";
+   chatFeed.Select(chatFeed.Text.IndexOf(marker,StringComparison.Ordinal),marker.Length);
+   chatFeed.ScrollToCaret();
+   int y=chatFeed.GetPositionFromCharIndex(chatFeed.SelectionStart).Y;
+   sample.conversation.RemoveAt(0);
+   sample.conversation.Add(new Mori.ChatLine{role="assistant",text="最新回复"});
+   sample.chatRevision++;chatFeed.Sync(sample);
+   if(chatFeed.SelectedText!=marker||Math.Abs(chatFeed.GetPositionFromCharIndex(chatFeed.SelectionStart).Y-y)>1||
+      !chatFeed.Text.Contains("最新回复")||chatFeed.Text.Contains("第 0 条记录"))
+    throw new InvalidOperationException("Chat history rollover lost text or moved the reader.");
+  }finally{
+   chatFeed.TextChanged-=count;
+   chatFeed.Sync(state);
+  }
+ }
+
+ async Task VerifyPageBottom(string path,string name){
+  // Child bounds alone cannot tell if the last card is reachable in the viewport.
+  stack.AutoScrollPosition=new Point(0,stack.DisplayRectangle.Height);
+  await Task.Delay(50);
+  var last=stack.Controls.Cast<Control>().Last(c=>c.Visible);
+  int bottom=stack.RectangleToScreen(stack.ClientRectangle).Bottom;
+  int gap=bottom-last.RectangleToScreen(last.ClientRectangle).Bottom;
+  if(stack.VerticalScroll.Visible||gap<PageBottomSpace)CaptureManagerClient(path,name+"-bottom.png");
+  stack.AutoScrollPosition=Point.Empty;
+  if(gap<PageBottomSpace)
+   throw new InvalidOperationException(name+" 滚到底部后末卡片的下方空间不足，实际 "+gap+"，预期至少 "+PageBottomSpace);
  }
 
  void VerifyPageFits(){

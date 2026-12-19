@@ -105,7 +105,10 @@ namespace Mori {
 
   void SetDialogueWalkReceipt(ResponseRecord response,string id,string result,float from,float to){
    if(response==null||string.IsNullOrEmpty(id))return;
+   if(id==PeerMove&&result is ("arrived" or "interrupted" or "skipped"))
+    Delegation.End(response.delegation,result,response.movementReason,result=="arrived");
    RecordTurnEffect(response,"movement",id,result,response.movementReason);
+   response.commitment=id;response.commitmentState=result;
    response.movement=id;response.movementResult=result;response.moveFromX=from;response.moveToX=to;
    chatHistoryDirty=Settings.saveLocalConversation;chatRevision++;
   }
@@ -113,7 +116,7 @@ namespace Mori {
   void TickDialogueWalk(){
    var trip=dialogueWalk;
    if(dragging&&!moved)return;
-   if(trip?.option.id==PeerMove){if(!CanTravelToActor||mind.State!="Walk")FinishDialogueWalk(false,"body_unavailable");return;}
+   if(trip?.option.id==PeerMove){if(Time.unscaledTime>=trip.deadline){FinishDialogueWalk(false,"timed_out");return;}if(!CanTravelToActor||mind.State!="Walk")FinishDialogueWalk(false,"body_unavailable");return;}
    if(trip!=null&&(mind.State!="Walk"||!CanDialogueWalk()||Time.unscaledTime>=trip.deadline||
       trip.option.icon!=null&&!Settings.icons))FinishDialogueWalk(false);
   }
@@ -125,6 +128,7 @@ namespace Mori {
    if(trip.option.id==PeerMove){trip.response.moveToY=feet.y;placedHigh=Mathf.Abs(Ground()-feet.y)>5;}
    trip.response.movementReason=arrived?null:reason;
    dialogueWalk=null;
+   if(!arrived&&trip.option.id==GuideMove&&reason!="next_step")EndGuide(reason??"interrupted");
    if(mind.State=="Walk")mind.Set("Idle",arrived?"走到了，停一会儿。":"停下脚步。",4);
    SetDialogueWalkReceipt(trip.response,trip.option.id,arrived?"arrived":"interrupted",trip.from,feet.x);
    if(arrived&&trip.option.icon!=null){

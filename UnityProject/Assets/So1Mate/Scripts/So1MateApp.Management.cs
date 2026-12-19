@@ -58,6 +58,7 @@ namespace Mori {
    }
    memory.RestoreCheck();
    memory.LoadSkills("builtin",pet.Expressions.Profiles);
+   if(Settings.avatarId=="builtin")PrepareFaces("builtin",pet.Expressions.Profiles);
    managerNotice=memory.LoadNotice??managerNotice;
    InitializeChat();
    RestoreConversation();
@@ -117,12 +118,14 @@ namespace Mori {
     if(feedProcess!=null)desktop.AllowInputFocus(feedProcess.Id);
    }catch(System.ComponentModel.Win32Exception){Say("投喂窗口暂时打不开。");}
   }
-  int actionLibraryRequest;
-  void OpenManagement(bool showActions=false) {
+  int actionLibraryRequest,handPageRequest;
+  void OpenManagement(bool showActions=false,bool showHand=false) {
    if(!desktop.Available||!File.Exists(ManagerPath)){Say("管理程序不可用，请从完整 Windows 构建启动。",6);return;}
    controlsVisible=false;ringPage=RingPage.Main;speechUntil=0;
    SuspendDesktopEditor();
-   if(showActions)actionLibraryRequest++;
+   if(showActions){actionLibraryRequest++;handPageRequest=0;}
+   else if(showHand){handPageRequest++;actionLibraryRequest=0;}
+   else if(managementProcess==null||managementProcess.HasExited){handPageRequest=actionLibraryRequest=0;}
    if(managementProcess!=null&&!managementProcess.HasExited){desktop.FocusWindow(managementProcess.MainWindowHandle);return;}
    managementProcess?.Dispose();
    management??=new ManagementPipe();
@@ -166,8 +169,18 @@ namespace Mori {
      if(request.action?.StartsWith("connector_",StringComparison.Ordinal)==true){
       message.Response=JsonUtility.ToJson(ConnectorRequest(request));message.Ready.Set();continue;
      }
+     ReadGuide(request.guideWindow);
      omitConversation=request.action=="snapshot"&&request.flag&&request.sinceChatRevision==chatRevision;
-     if(request.action!="snapshot") { notice=HandleControl(request);managerNotice=notice; }
+     if(request.action!="snapshot") {
+      notice=HandleControl(request);
+      if(request.action=="hand_imitate"){
+       if(imitating!=request.flag){
+        handLocalWarning=notice;handLocalUntil=Time.unscaledTime+3;
+       }else handLocalUntil=0;
+       notice="";
+      }
+      managerNotice=notice;
+     }
     } catch(ArgumentException e){ok=false;notice=e.Message;}
       catch(InvalidOperationException e){ok=false;notice=e.Message;}
       catch(Exception e){Debug.LogWarning("Management request: "+e.GetType().Name);ok=false;notice="这项操作没有完成，请检查文件或重新打开管理。";}
@@ -175,7 +188,9 @@ namespace Mori {
    }
   }
 
-  ControlSnapshot Snapshot(bool ok,string notice,bool omitConversation=false)=>new ControlSnapshot {diary=Diary,ideaStatus=IdeaStatus(),lifeShareStatus=ShareStatus(),lifeView=CurrentLifeView,appVersion=Application.version,knowledge=KnowledgeIndex(),personaTrial=personaTrial,desktopObservation=desktopObservation,desktopMonitors=desktopMonitors,folderWatchStatus=folderWatchStatus,folderWatchChanges=folderWatchChanges,folderWatchChangedAt=folderWatchChangedAt,importTicket=memory.ImportTicket,actionLibraryRequest=actionLibraryRequest,organizeReviewRequest=organizeReviewRequest,desktopX=feet.x,desktopY=feet.y,dialogueAttention=DialogueAttentionPhase,question=pendingQuestion,persona=memory.CurrentPersona,relationship=Relation(),desktopTask=LatestMailTask(),ok=ok,notice=notice,status=BehaviorMind.Label(mind.State),reason=mind.Reason,
+  ControlSnapshot Snapshot(bool ok,string notice,bool omitConversation=false)=>new ControlSnapshot {
+   speechPhase=SpeechPhase,speechDetail=SpeechDetail(),speechSeconds=speechPlayer?.Elapsed??0,
+   guideHighlight=guidance?.step,diary=Diary,ideaStatus=IdeaStatus(),lifeShareStatus=ShareStatus(),lifeView=CurrentLifeView,appVersion=Application.version,knowledge=KnowledgeIndex(),personaTrial=personaTrial,desktopObservation=desktopObservation,desktopMonitors=desktopMonitors,folderWatchStatus=folderWatchStatus,folderWatchChanges=folderWatchChanges,folderWatchChangedAt=folderWatchChangedAt,importTicket=memory.ImportTicket,actionLibraryRequest=actionLibraryRequest,handPageRequest=handPageRequest,organizeReviewRequest=organizeReviewRequest,desktopX=feet.x,desktopY=feet.y,dialogueAttention=DialogueAttentionPhase,question=pendingQuestion,persona=memory.CurrentPersona,relationship=Relation(),desktopTask=LatestMailTask(),ok=ok,notice=notice,status=BehaviorMind.Label(mind.State),reason=mind.Reason,
    lastResult=lastAction,settings=Settings,avatars=memory.Value.avatars,actions=memory.Value.actions,memories=memory.Value.memories,
    expressions=pet.Expressions.Profiles,previewExpression=expressionPlayback.Manual?expressionPlayback.ActiveId:null,
    previewMotionId=motions.ManualBusy&&motions.Playback!=null?previewMotionId:null,
@@ -184,6 +199,10 @@ namespace Mori {
    suggestion=memorySuggestion,operation=operationSuggestion,desktopIcons=desktopIcons,chatRevision=chatRevision,
    extensions=ExtensionList(),extensionActivity=extensionLog.ToArray(),extensionNotice=extensions?.Notice,extensionApiStatus=ExtensionApiStatus,
    displayRuntime=CurrentDisplay(),capabilityNotice=capabilityJournal?.Notice,
+   handStatus=Time.unscaledTime<handLocalUntil?handLocalWarning:previewFault?"预览启动失败，可重试。"+handStatus:handStatus,handDevices=handDevices,
+   handPreview=previewActive,handPreviewReady=handPipe?.ready==true,handImitation=imitating,
+   handLearning=lessonKind,handLesson=LessonText,
+   handTest=desktop.IsolatedContact&&pet!=null?HandTest():null,
    capabilityFolder=capabilityJournal==null?null:new CapabilityFolder{path=capabilityJournal.Folder.path,afterFocus=capabilityJournal.Folder.afterFocus},
    capabilityTools=CapabilityCatalog().Select(item=>item.view).ToArray(),
    capabilityRuns=capabilityJournal?.Runs.Take(60).ToArray()};
@@ -192,21 +211,30 @@ namespace Mori {
    if(encore!=null&&request.action is ("chat_retry" or "appearance" or "models_use" or "expression" or "bottom" or "watch" or "focus" or "desktop_toggle_focus" or "desktop_task_open" or "motion_play" or "models_import" or "perch" or "extension_test"))CancelEncore();
    if(room!=null&&request.action is ("desktop_open_chat" or "chat" or "chat_retry" or "appearance" or "models_use" or "expression" or "bottom" or "watch" or "focus" or "desktop_toggle_focus" or "desktop_task_open" or "motion_play" or "models_import" or "perch" or "extension_test"))LeaveRoom();
    switch(request.action) {
+    case "speech_reload":ReloadSpeech(false);return null;
+    case "speech_preview":ReloadSpeech(true);return null;
+    case "speech_stop":StopSpeech(true);return null;
     case "desktop_fullscreen_quiet":
      Settings.allowFullscreenActivity=!request.flag;memory.Save();return null;
     case "desktop_media":
-     if(request.id=="music")Settings.senseMusic=request.flag;
+     if(request.id=="music"){
+      Settings.senseMusic=request.flag;
+      if(!request.flag)CancelCapabilityJobs(j=>j.run.toolId==PlayTool||j.checkingMusic,"音乐播放感知已关闭，停止后续操作。");
+     }
      else if(request.id=="audio")Settings.senseAudio=request.flag;
      else throw new ArgumentException("未知的桌面设备来源。");
      memory.Save();StopMediaProbe();nextDesktopObservation=0;return null;
     case "desktop_operation_settings":return ConfigureDesktopTool(request);
+    case "hand_imitate":return SetImitation(request.flag);
+    case "hand_calibrate":return imitating?"请先结束镜像模仿":ConfigureLesson(request);
+    case "hand_devices":case "hand_control":case "hand_guard":case "hand_preview":return ConfigureHands(request);
     case "desktop_app_game":case "desktop_app_add":case "desktop_app_toggle":case "desktop_app_name":case "desktop_app_remove":return ConfigureDesktopApp(request);
     case "desktop_folder_watch":
      ConfigureFolderWatch(request.flag);return null;
     case "desktop_session_event":
      if(request.text is not ("locked" or "unlocked" or "suspended" or "resumed"))throw new ArgumentException("未知的会话事件。");
      desktopSession=request.text;nextDesktopObservation=0;return null;
-    case "desktop_recall":RecallDesktop();if(!overlay)throw new InvalidOperationException("当前未能恢复桌宠窗口。");return "桌宠已回到桌面。";
+    case "desktop_recall":RecallDesktop();if(!overlay)throw new InvalidOperationException("当前未能恢复桌宠窗口。");return "大肥鱼已回到桌面。";
     case "desktop_open_chat":
      if(string.IsNullOrWhiteSpace(desktopDraft)&&!desktopEditing&&!string.IsNullOrWhiteSpace(request.text))desktopDraft=Limit(request.text,120);
      OpenDesktopEditor();
@@ -257,7 +285,7 @@ namespace Mori {
      try{memory.Save();}catch{Settings.looks.Insert(position,removed);throw;}
      return "已移除外观方案。";
     case "models_import":
-     if(!CanPerform)throw new InvalidOperationException("等桌宠站稳或结束任务后再导入模型。");
+     if(!CanPerform)throw new InvalidOperationException("等肥鱼站稳或结束任务后再导入模型。");
      CheckAssetFile(request.text,".vrm",120);ImportAvatar(request.text,request.flag);return "正在验证 VRM…";
     case "models_delete":
      if(!CanPerform||avatarLoading)throw new InvalidOperationException("请等当前操作完成再删除模型。");
@@ -269,7 +297,7 @@ namespace Mori {
     case "models_discard": DiscardStagedModel(request.id);return "已取消待应用的导入。";
     case "desktop_task_open": OpenDesktopTask(request.id);return "已在桌宠旁打开任务。";
     case "models_use":
-     if(!CanPerform)throw new InvalidOperationException("等桌宠站稳或结束任务后再切换模型。");
+     if(!CanPerform)throw new InvalidOperationException("等肥鱼站稳或结束任务后再切换模型。");
      var avatar=memory.Avatar(request.id)??throw new ArgumentException("找不到这个模型。");
      SwitchAvatar(avatar,look:request.look,personaId:request.extra);return "正在切换模型…";
     case "avatar_notes_save":
@@ -281,7 +309,7 @@ namespace Mori {
      return memory.Action(request.id).restSequence?"正在桌面播放一次完整动作。":"正在桌面循环试播，点「停止」结束。";
     case "expression":
      if(request.extra!=null&&request.extra!=Settings.avatarId)throw new InvalidOperationException("桌面角色已切换，请重新选择表情。");
-     if(!CanPerform)throw new InvalidOperationException("请在桌宠站稳后试播表情。");
+     if(!CanPerform)throw new InvalidOperationException("请在大肥鱼站稳后试播表情。");
      var face=pet.Expressions.Find(request.id??request.text)??throw new ArgumentException("当前模型没有这个表情。");
      expressionPlayback.Show(face.id,face.binary||request.id==null?1:Bound(request.value,.01f,1),
       request.flag?float.PositiveInfinity:3,true);
@@ -289,13 +317,24 @@ namespace Mori {
     case "expression_reset":
      if(request.extra!=null&&request.extra!=Settings.avatarId)throw new InvalidOperationException("桌面角色已切换，请重新选择表情。");
      expressionPlayback.Clear();return "已恢复平时的表情。";
+    case "body_fit":
+     var targetBody=memory.Avatar(request.id);
+     if(targetBody==null||avatarLoading)throw new InvalidOperationException("请等待角色加载完成。");
+     bool beforeFit=targetBody.originalMotion;
+     targetBody.originalMotion=!request.enabled&&targetBody.id!="builtin";
+     try{memory.Save();}catch{targetBody.originalMotion=beforeFit;throw;}
+     if(Settings.avatarId==targetBody.id)pet.Fit.Original=targetBody.originalMotion;
+     if(portraitId==targetBody.id&&portraitBody!=null)portraitBody.Fit.Original=targetBody.originalMotion;
+     return targetBody.id=="builtin"?"工装版沿用原有专属校准。":targetBody.originalMotion?"已还原此角色的原始动作设置。":"已按此角色的骨架与衣袖自动适配。";
+    case "expression_reanalyze":
+     return ReanalyzeFaces(request.id);
     case "expression_save":
      var visibleFace=portraitId==request.extra?portraitBody?.Expressions.Profiles.Find(p=>p.id==request.id):null;
      var editableFace=request.extra==Settings.avatarId?pet.Expressions.Profiles.Find(p=>p.id==request.id):visibleFace;
      if(editableFace==null||memory.Avatar(request.extra)==null)throw new ArgumentException("该模型的表情尚未就绪，请重新选择。");
      if(!GestureMemory.Valid(request.chatMode))throw new ArgumentException("请为表情选择对话用法。");
      memory.SaveExpression(request.extra,editableFace,Required(request.description,220,"技能描述"),request.chatMode);
-     if(visibleFace!=null&&visibleFace!=editableFace){visibleFace.description=editableFace.description;visibleFace.chatMode=editableFace.chatMode;}
+     if(visibleFace!=null&&visibleFace!=editableFace){visibleFace.faceEdited=true;visibleFace.description=editableFace.description;visibleFace.chatMode=editableFace.chatMode;}
      return "已保存表情的技能记忆。";
     case "motion_preference":SaveMotionPreference(request);return request.flag?"已设为该角色在此姿态的优先版本。":"已恢复自动挑选。";
     case "motion_save":
@@ -392,6 +431,7 @@ namespace Mori {
     case "model_test":BeginModelRequest("用一句中文回答：连接正常。",true);return "正在测试模型对话接口…";
     case "question_answer":AnswerQuestion(request.id,request.extra,request.text);return "已回答。";
     case "qa_peer_left":case "qa_peer_right":case "qa_peer_absent":
+    case "qa_interaction_state":
     case "qa_scene_frame":
     case "qa_body_lift":
     case "qa_body_release":
@@ -399,13 +439,13 @@ namespace Mori {
     case "qa_dialogue_performance":return DialoguePerformanceTest(request.action);
     case "chat_attention":chatAttentionUntil=request.flag?Time.unscaledTime+6:0;return null;
     case "chat":if(request.attachments?.Length>0)BeginAttachmentChat(request.text,request.attachments);else BeginChat(request.text);return "已收到。";
-    case "chat_cancel":if(!CancelDesktopLayout(true))CancelModelRequest();return "已停止等待当前回复。";
+    case "chat_cancel":StopSpeech();if(!CancelDesktopLayout(true))CancelModelRequest();return "已停止等待当前回复。";
     case "chat_retry":RetryModelChat();return "正在重试上一条消息。";
     case "chat_history_setting":SetLocalConversation(request.flag);return request.flag?"已开启本地对话记录。":"已关闭并清除保存的对话记录。";
     case "chat_new":ResetChat();return "已开启新对话。";
     case "chat_remember":AcceptMemorySuggestion();return "已保存到关于你的记忆。";
     case "chat_forget_suggestion":memorySuggestion=null;chatRevision++;return "已忽略这条记忆建议。";
-    case "chat_take_operation":RunSuggestedOperation(request.id);return "已发起这次操作。";
+    case "chat_take_operation":RunSuggestedOperation(request.id,request.extra);return "已发起这次操作。";
     case "chat_decline_operation":DismissCapabilitySuggestion();chatRevision++;return "已收起操作建议。";
     default:throw new ArgumentException("无法识别这项操作。");
    }
@@ -454,6 +494,7 @@ namespace Mori {
      profile.staged=true;
      memory.Value.avatars.Add(profile);
      try{memory.Save();}catch{memory.Value.avatars.Remove(profile);throw;}
+     PrepareFaces(profile.id,body.Expressions.Profiles);
      modelStatus=managerNotice="模型已导入工作台，请先试播，再应用到桌面。";
     }else await LoadAvatar(profile,path,true);
    }
@@ -482,7 +523,8 @@ namespace Mori {
      if(loaded==null)throw new InvalidOperationException("无效 VRM。");
     }
     replacement=new PetBody(expressionPlayback,loaded?.gameObject);
-    var replacementMotions=new DesktopMotions(replacement.Root,replacement.Model,replacement.Tail,expressionPlayback,path);
+    replacement.Fit.Original=profile.originalMotion;
+    var replacementMotions=new DesktopMotions(replacement.Root,replacement.Model,replacement.Tail,expressionPlayback,replacement.Fit,path);
     var previousId=Settings.avatarId;var oldPersonaName=memory.CurrentPersona.name;
     var previousLook=CopyLook(profile);
     var previousPersona=profile.personaId;
@@ -501,8 +543,9 @@ namespace Mori {
     catch {Settings.avatarId=previousId;SetLook(profile,previousLook);profile.staged=wasStaged;profile.personaId=previousPersona;if(add)memory.Value.avatars.Remove(profile);throw;}
     replacement.Root.position=pet.Root.position;replacement.Root.rotation=pet.Root.rotation;
     expressionPlayback.Clear();motions.Stop("切换角色");Destroy(pet.Root.gameObject);pet=replacement;motions=replacementMotions;requestedWalk=requestedFocusJog=false;
-    gestureAvatarRevision++;
+    gestureAvatarRevision++;recentDialogueFaces.Clear();shownFamilies.Clear();
     memory.LoadSkills(profile.id,pet.Expressions.Profiles);
+    PrepareFaces(profile.id,pet.Expressions.Profiles);
     ApplyAvatar(profile);ApplyPersonality();modelStatus=managerNotice="已载入 "+profile.name;AddEvent(modelStatus);
     if(previousId!=profile.id){previousLookName=memory.Avatar(previousId)?.name;previousPersonaName=oldPersonaName;CancelDesktopLayout();InvalidateModelContext();EmitExtensionEvent("avatar.changed");}
    } catch {
@@ -552,7 +595,7 @@ namespace Mori {
    motions.Play(index,message=>{if(!ambient)Say(message);},customPath:index<0?memory.AssetPath(id,".vrma"):null,
     speed:motion.speed,repetitionsOverride:mode==ActionPlayback.Once?1:motion.repetitions,danceTail:motion.danceTail,
     loopPreview:mode==ActionPlayback.Loop,onFinish:finished,restSequence:motion.restSequence,
-    softSeat:motion.restSequence&&(motion.desktopRestRole??PetMemory.DesktopRestRole(motion.label))=="sit",onStarted:started);
+    softSeat:motion.restSequence&&(motion.desktopRestRole??PetMemory.DesktopRestRole(motion.label))=="sit",onStarted:started,label:motion.label,intent:motion.catalogIntent);
    previewMotionId=mode==ActionPlayback.Loop?id:null;
    if(mode==ActionPlayback.Loop)RememberQuickAction(id);
    return true;
@@ -581,15 +624,18 @@ namespace Mori {
 
   void SetCapability(string id,bool enabled) {
    switch(id) {
-    case "windows":Settings.windows=enabled;if(!enabled){observedCompanions=null;lastActorScene=null;}if(!enabled&&perched)ReturnGround();break;
+    case "guide_external":Settings.guideExternal=enabled;if(!enabled)DisableExternal();break;
+    case "windows":if(!enabled)DisableExternal();Settings.windows=enabled;if(!enabled){observedCompanions=null;lastActorScene=null;}if(!enabled&&perched)ReturnGround();break;
     case "screen_vision":
      Settings.disableScreenVision=!enabled;
      if(!enabled){
+      pendingLocalFollow=null;
+      if(guidance?.picture!=null)EndGuide("permission_changed");
       if(visionConsent!=null)ClearQuestion();
       if(visionTurn!=null&&!visionTurn.Cancellation.IsCancellationRequested)CancelModelRequest(false);
      }
      break;
-    case "icons":Settings.icons=enabled;if(!enabled){CancelDesktopLayout(true);pointAtUntil=0;desktopIcons.Clear();}break;
+    case "icons":if(!enabled)DisableExternal();Settings.icons=enabled;if(!enabled){CancelDesktopLayout(true);pointAtUntil=0;desktopIcons.Clear();}break;
     case "files":Settings.demoFiles=enabled;if(!enabled){if(TaskBusy)Cancel();memory.CancelCheck();}break;
     default:throw new ArgumentException("该能力尚不可用。");
    }
@@ -666,7 +712,7 @@ namespace Mori {
 
   void ScanDesktopIcons(bool look=true,string target=null) {
    if(!Settings.icons)throw new InvalidOperationException("先开启桌面图标能力。");
-   if(iconScanning||!CanPerform)throw new InvalidOperationException("等桌宠站稳或结束任务后再查看图标。");
+   if(iconScanning||!CanPerform)throw new InvalidOperationException("等肥鱼站稳或结束任务后再查看图标。");
    StartCoroutine(ReadDesktopIcons(look,target));
   }
 
@@ -711,6 +757,7 @@ namespace Mori {
   }
 
   void DrawIconNudge() {
+   if(guidance!=null){DrawGuide();return;}
    if(Time.time>=pointAtUntil||!CanPerform)return;
    float size=24+13*Mathf.Sin((pointAtUntil-Time.time)*3)*Mathf.Sin((pointAtUntil-Time.time)*3);
    var box=new Rect(iconPoint.x-size*.5f,iconPoint.y-size*.5f,size,size);

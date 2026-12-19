@@ -11,12 +11,26 @@ using Mori;
 [assembly: System.Reflection.AssemblyProduct("守一桌伴 / So1Mate")]
 internal static class Program {
  [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+ [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+ static void ConfigureDpi(string[] args){
+  // Only the fixed-grid Forms UI uses logical 96-DPI units. Keep probes, tray and
+  // the desktop composer in physical screen coordinates shared with Unity.
+  if(args.Length>0&&(args[0]=="--feed"||!args[0].StartsWith("--",StringComparison.Ordinal))){
+   try{
+    const int unawareGdiScaled=-5,unaware=-1;
+    if(SetProcessDpiAwarenessContext(new IntPtr(unawareGdiScaled))||
+       SetProcessDpiAwarenessContext(new IntPtr(unaware)))return;
+   }catch(EntryPointNotFoundException){return;}
+  }
+  SetProcessDPIAware();
+ }
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent,IntPtr after,string className,string title);
  [DllImport("user32.dll")] static extern bool EnumWindows(WindowVisitor visitor,IntPtr state);
  delegate bool WindowVisitor(IntPtr window,IntPtr state);
 
  [STAThread] static void Main(string[] args) {
-  SetProcessDPIAware();
+  ConfigureDpi(args);
+  if(args.Length==1&&args[0]=="--guide-probe"){GuideProbe.Run();return;}
   int x,y;
   if(args.Length==3&&args[0]=="--qa-layer-window"&&!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MORI_MANAGER_QA"))&&
      int.TryParse(args[1],out x)&&int.TryParse(args[2],out y)) {

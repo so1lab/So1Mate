@@ -56,7 +56,7 @@ namespace Mori {
    ["clap"]="celebrate",["thanks"]="grateful",["startle"]="startle",["social"]="explain",["shrug"]="deadpan"
   };
   static readonly Dictionary<string,string> Tones=new(){
-   ["tease"]="shared_joke",["sour"]="playful_decline",["proud"]="shared_joke",["caught"]="embarrassment",
+   ["promise"]="gratitude",["expect"]="gratitude",["tease"]="shared_joke",["sour"]="playful_decline",["proud"]="shared_joke",["caught"]="embarrassment",
    ["shy"]="embarrassment",["deadpan"]="playful_decline",["blank"]="surprise",["laugh"]="contained_laughter",
    ["comfort"]="comfort",["listen"]="thinking",["hesitate"]="thinking",["compare"]="thinking",["idea"]="surprise",
    ["celebrate"]="shared_joke",["decline"]="playful_decline",["startle"]="surprise",["grateful"]="gratitude",["relief"]="gratitude"
@@ -76,7 +76,10 @@ namespace Mori {
    if(label!=null&&map.TryGetValue(label,out var words))return words.Split(' ');
    return fallback!=null&&Roles.TryGetValue(fallback,out var role)?new[]{role}:Array.Empty<string>();
   }
-  internal static string[] Face(ExpressionProfile face)=>Tags(face.label,face.description,Faces);
+  internal static string[] Face(ExpressionProfile face){
+   var tags=Tags(face.label,face.description,Faces);
+   return tags.Length>0?tags:face.faceCues??Array.Empty<string>();
+  }
   internal static string BaseLabel(string label)=>(label??"").Split('·')[0].Trim();
   internal static bool Authored(MotionCapabilityView h)=>Actions.ContainsKey(BaseLabel(h.label))||h.description?.Contains("[cue:")==true;
   internal static string[] Move(MotionCapabilityView h)=>Tags(BaseLabel(h.label),h.description,Actions,h.intent);
@@ -105,23 +108,72 @@ namespace Mori {
   };
   static bool Calm(GesturePlan p)=>p.style=="subdued";
   static bool SoftCue(string cue)=>cue is "comfort" or "listen" or "relief" or "grateful" or "sleepy" or "hug";
+  string FaceFamily(string id){
+   var face=pet.Expressions.Find(id);
+   return face?.visualFamily??(face==null?id:RoleVocabulary.BaseLabel(face.label));
+  }
+  readonly List<string> shownFamilies=new();
+  void NoteExpression(string id){
+   recentDialogueFaces[id]=Time.time;
+   var family=FaceFamily(id);
+   shownFamilies.Insert(0,family);
+   if(shownFamilies.Count>4)shownFamilies.RemoveAt(4);
+  }
+  float LastExpression(string id){
+   string family=FaceFamily(id);
+   float last=float.NegativeInfinity;
+   foreach(var item in recentDialogueFaces)
+    if(item.Key==id||FaceFamily(item.Key)==family)last=Mathf.Max(last,item.Value);
+   return last;
+  }
+  static float FitExpression(ExpressionProfile face,float requested){
+   if(face==null||face.binary||face.faceNote==null||face.faceFlat)return requested;
+   return Mathf.Min(1,requested*(face.faceContrast>13?.86f:face.faceContrast<5?1.13f:1f));
+  }
+  // Coarse tone labels overlap, e.g. delight about news and joking. Prefer
+  // an authored cue or an adjacent one before falling back to legacy tone.
+  static bool NeighborFace(GestureHint h,string cue){
+   string adjacent=cue switch {
+    "tease"=>"laugh proud deadpan","laugh"=>"tease proud","proud"=>"tease laugh",
+    "sour"=>"decline deadpan","decline"=>"sour deadpan","deadpan"=>"blank decline",
+    "celebrate"=>"expect laugh","expect"=>"idea startle","idea"=>"expect startle",
+    "listen"=>"comfort relief","comfort"=>"listen relief","relief"=>"comfort grateful",
+    "grateful"=>"shy relief","shy"=>"grateful caught","caught"=>"shy blank",
+    "promise"=>"relief grateful listen","explain"=>"listen compare","hug"=>"comfort relief",
+    "hush"=>"listen comfort","self"=>"proud tease","sleepy"=>"relief listen",
+    "compare"=>"hesitate listen","hesitate"=>"compare listen","startle"=>"blank caught",
+    _=>null
+   };
+   return adjacent!=null&&adjacent.Split(' ').Any(t=>HasCue(h,t));
+  }
   string PickFace(GesturePlan plan,string cue,string palette,string preferred=null,string avoid=null){
    if(!CanStyleFace||memory.CurrentPersona.expressionStrength<=0)return null;
    var chosen=Lookup(plan.expressions,preferred);
    var options=plan.expressions.Where(h=>!h.requested&&h.state=="ready"&&pet.Expressions.Find(h.id)!=null);
    bool Eligible(GestureHint h)=>!Calm(plan)||h.cues==null||h.cues.Length==0||h.cues.Any(SoftCue)||h.id is "preset:neutral" or "preset:sad";
    var legacy=GestureMemory.ExpressionsForTone(palette)??Array.Empty<string>();
-   var used=RecentShows().SelectMany(PlayedChannels).ToArray();
    int Score(GestureHint h){
     bool exact=HasCue(h,cue);
     bool similar=palette!=null&&(legacy.Contains(h.id)||h.tones?.Contains(palette)==true);
-    bool wanted=h==chosen&&(cue==null||exact||similar||h.cues==null||h.cues.Length==0);
-    if(!Eligible(h)||(!exact&&!similar&&!wanted))return -1000;
-    int score=(exact?80:0)+(similar?12:0)+(wanted?105:0)+(CueOf(h)==cue&&cue!=null?6:0);
+    var face=pet.Expressions.Find(h.id);
+    bool annotated=face.faceNote!=null&&h.cues?.Length>0;
+    // Built-in expressions can carry curated semantic tags without a generated
+    // faceNote. Only the live ready, non-manual options above are eligible.
+    bool near=!exact&&h.cues?.Length>0&&NeighborFace(h,cue);
+    bool wanted=h==chosen&&(cue==null||exact||near||similar||h.cues==null||h.cues.Length==0);
+    if(!Eligible(h)||(!exact&&!near&&!similar&&!wanted))return -1000;
+    int score=(exact?100:near?46:0)+(similar?12:0)+(wanted?(exact||!annotated?105:24):0)+(CueOf(h)==cue&&cue!=null?6:0);
+    if(annotated&&!exact&&!near&&cue!=null)score-=75;
     if(exact&&h.id.StartsWith("custom:",StringComparison.Ordinal))score+=14;
-    if(h.id==avoid)score-=70;
-    if(recentDialogueFaces.TryGetValue(h.id,out float last)&&Time.time-last<24)score-=125;
-    return score-28*used.Count(s=>s=="expression="+h.id);
+    var family=FaceFamily(h.id);
+    if(avoid!=null&&family==FaceFamily(avoid))score-=90;
+    int gap=shownFamilies.IndexOf(family);
+    if(Time.time-LastExpression(h.id)<24||gap==0)score-=128;
+    else if(gap>0)score-=Math.Max(12,88-gap*20);
+    if(exact&&h.cues.Length==1)score+=5;
+    if(face.faceFlat)score-=55;
+    if(face.faceContrast>13&&SoftCue(cue))score-=12;
+    return score-24*shownFamilies.Count(x=>x==family);
    }
    return options.Select(h=>(h,score:Score(h))).Where(t=>t.score> -500).OrderByDescending(t=>t.score).Select(t=>t.h.id).FirstOrDefault();
   }
@@ -140,6 +192,72 @@ namespace Mori {
    foreach(string word in new[]{"点头","摇头","讲解","拍手","鼓掌","比划","挥手","摊手","挥别","欢呼","换重心","抱臂","举臂","打哈欠"})
     if(key.Contains(word))return word=="鼓掌"?"拍手":word=="比划"?"讲解":word;
    return key;
+  }
+  // Slot identifiers are meaningful only inside the same turn and model snapshot.
+  [Serializable] sealed class MotionOffer {
+   public string slot,label;
+   public string[] cues;
+   [NonSerialized] public GestureHint source;
+  }
+  MotionOffer[] OfferMotions(GesturePlan plan){
+   if(plan.menu!=null)return plan.menu;
+   if(plan.still||DialoguePosture!="standing"||plan.actions.Any(h=>h.requested))return Array.Empty<MotionOffer>();
+   var ready=plan.actions.Where(h=>!h.requested&&h.state=="ready"&&h.variant?.adapter=="vrma"&&
+    h.cues?.Any(RoleVocabulary.Known)==true&&memory.Action(h.id) is {restSequence:false})
+    .OrderByDescending(h=>h.variant.preferred).ThenBy(h=>DailyPenalty(h.id)).ThenByDescending(h=>RoleVocabulary.Authored(h.variant)).ToArray();
+   var menu=new List<MotionOffer>();
+   var families=new HashSet<string>();
+   foreach(var pass in new[]{0,1}){
+    foreach(string cue in RoleVocabulary.Cues.Split('|')){
+     if(menu.Count>=36||menu.Count(m=>m.cues.Contains(cue))>pass)continue;
+     var h=ready.FirstOrDefault(x=>HasCue(x,cue)&&!families.Contains(MotionFamily(x.label)));
+     if(h==null)continue;
+     families.Add(MotionFamily(h.label));
+     menu.Add(new MotionOffer{source=h,slot="m"+(menu.Count+1).ToString("D2"),
+       label=Limit(h.label,21),cues=h.cues.Where(RoleVocabulary.Known).Take(4).ToArray()});
+    }
+   }
+   return plan.menu=menu.ToArray();
+  }
+  static readonly string[] MicroNames={"tilt","nod","blink","lean_forward","small_laugh","shake","shrug"};
+  static string MicroFor(string cue)=>cue switch{
+   "laugh" or "tease"=>"small_laugh","hesitate" or "compare" or "idea" or "blank"=>"tilt",
+   "listen" or "comfort" or "hug" or "expect"=>"lean_forward","deadpan" or "sour"=>"shrug",
+   "decline"=>"shake","caught" or "startle" or "shy"=>"blink",_=>"nod"
+  };
+  // Resolve a proposal only against the ready items of this turn. No fuzzy
+  // matching of imported IDs, paths or user commands. Preserve the raw arc.
+  DialogueArc ResolveSpokenArc(DialogueArc a,GesturePlan plan,bool light,out string preferred){
+   preferred=null;
+   if(a!=null&&!RoleVocabulary.Known(a.accent)&&ToneCue(a.accent) is string alias)
+    a=new DialogueArc{intent=a.intent,accent=alias,setup=a.setup,pivot=a.pivot,gesture=a.gesture,
+     gaze=a.gaze,focusQuote=a.focusQuote,pace=a.pace,when=a.when};
+   if(a==null||EmptyCue(a.gesture)||!RoleVocabulary.Known(a.accent))return a;
+   string raw=a.gesture.Trim(),key=raw.ToLowerInvariant().Replace('-','_').Replace(' ','_');
+   var offer=plan.menu?.FirstOrDefault(o=>o.slot==key);
+   var chosen=offer?.source;
+   if(chosen==null&&key!="clip"&&!MicroNames.Contains(key))chosen=Lookup(plan.actions,raw);
+   bool micro=MicroNames.Contains(key);
+   if(!micro&&key!="clip"&&chosen==null){
+    // Repair a unique one-character typo only in the closed micro vocabulary.
+    var near=MicroNames.Where(m=>m.Length>=4&&Math.Abs(key.Length-m.Length)<=1&&
+     (m.Length==key.Length?Enumerable.Range(0,m.Length).Count(i=>m[i]!=key[i])==1:
+      Enumerable.Range(0,Math.Max(m.Length,key.Length)).Any(i=>m.Length>key.Length?m.Remove(i,1)==key:key.Remove(i,1)==m))).ToArray();
+    if(near.Length==1){key=near[0];micro=true;}
+   }
+   bool soft=light||Calm(plan)||a.intent=="comfort";
+   if(!micro){
+    bool directional=a.gaze is "left" or "right" or "up" or "down" or "self" or "aside";
+    if(soft||directional||DialoguePosture!="standing")key=MicroFor(a.accent);
+    else{
+     var picked=PickMove(plan,a.accent,HasCue(chosen,a.accent)?chosen.id:null,clipsOnly:true);
+     if(picked!=null&&HasCue(picked,a.accent)){preferred=picked.id;key="clip";}
+     else key=MicroFor(a.accent);
+    }
+   }
+   if(soft&&key is not ("tilt" or "nod" or "lean_forward" or "blink"))key="tilt";
+   return new DialogueArc{gesture=key,gaze=a.gaze,focusQuote=a.focusQuote,pace=a.pace,when=a.when,
+    intent=a.intent,accent=a.accent,setup=a.setup,pivot=a.pivot};
   }
   GestureHint PickMove(GesturePlan plan,string cue,string preferred=null,string face=null,string intent=null,string avoid=null,bool clipsOnly=false){
    if(plan==null||plan.still||plan.epoch!=bodyEpoch||plan.avatarRevision!=gestureAvatarRevision||holdDialoguePose)return null;

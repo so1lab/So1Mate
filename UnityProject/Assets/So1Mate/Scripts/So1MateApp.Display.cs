@@ -42,7 +42,7 @@ namespace Mori {
    var settings=Settings.display;
    if(settings.idleFps>0){
     bool interactive=overInteractiveSurface||(mouse-new Vector2(feet.x,feet.y-120)).sqrMagnitude<150*150;
-    bool active=!overlay||interactive||controlsVisible||dragging||TaskBusy||avatarLoading||
+    bool active=!overlay||interactive||hintVisible||imitating||Flicking||controlsVisible||dragging||TaskBusy||avatarLoading||
        DesktopEngaged||DesktopWaiting||Time.unscaledTime<desktopReplyUntil||Time.time<speechUntil||
        motions.Busy||motions.Blending||expressionPlayback.Manual||mind.State is not ("Idle" or "Sleep");
     if(active)displayIdleAfter=now+2;

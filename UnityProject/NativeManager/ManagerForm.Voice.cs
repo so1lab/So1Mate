@@ -11,6 +11,74 @@ internal sealed partial class ManagerForm {
  CancellationTokenSource voiceTransfer;
  Process meter;
  Label voiceProgress;
+ SpeechStrip speechStrip;
+ Button previewSpeech,stopSpeech;
+ bool speechSaveError;
+ // Only repaint the status line, never rebuild the form on each elapsed second.
+ sealed class SpeechStrip : Control {
+  static readonly Font TitleFont=Face(9,true),BodyFont=Face(9);
+  string title,detail,elapsed;
+  Color fill,accent;
+  internal SpeechStrip(){
+   SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer,true);
+   BackColor=Paper;TabStop=false;AccessibleRole=AccessibleRole.StatusBar;
+  }
+  internal void Display(string name,string note,string clock,int mode){
+   if(title==name&&detail==note&&elapsed==clock)return;
+   title=name;detail=note;elapsed=clock;
+   fill=mode==1?MintPaper:mode==2?Tint:mode==3?Color.FromArgb(255,230,221):RailPaper;
+   accent=mode==1?Color.FromArgb(38,111,84):mode==2?Color.FromArgb(150,78,24):mode==3?Alert:Muted;
+   AccessibleName=title+" "+detail+" "+elapsed;Invalidate();
+  }
+  protected override void OnPaint(PaintEventArgs e){
+   if(Width<60||title==null)return;
+   var g=e.Graphics;g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+   using(var path=Rounded(new RectangleF(0,0,Width-1,Height-1),9))
+   using(var brush=new SolidBrush(fill))g.FillPath(brush,path);
+   using(var dot=new SolidBrush(accent))g.FillEllipse(dot,14,(Height-8)/2,8,8);
+   int divider=34+TextRenderer.MeasureText(title,TitleFont).Width;
+   int reserve=string.IsNullOrEmpty(elapsed)?12:TextRenderer.MeasureText(elapsed,BodyFont).Width+18;
+   TextRenderer.DrawText(g,title,TitleFont,new Rectangle(28,0,divider-28,Height),accent,PaintedText);
+   TextRenderer.DrawText(g,detail,BodyFont,new Rectangle(divider+6,0,Math.Max(0,Width-reserve-divider-6),Height),Muted,PaintedText);
+   if(elapsed!="")TextRenderer.DrawText(g,elapsed,BodyFont,new Rectangle(Width-reserve,0,reserve-12,Height),accent,PaintedText|TextFormatFlags.Right);
+  }
+ }
+ void UpdateSpeechStatus(){
+  if(!InVoice||speechStrip==null||speechStrip.IsDisposed)return;
+  string phase=speechSaveError?"error":state.speechPhase;
+  string title,detail,clock="";int mode=0;
+  bool loading=phase=="starting"||phase=="model"||phase=="alignment"||phase=="priming";
+  bool busy=phase=="warmup"||phase=="synthesis"||phase=="buffering"||phase=="preview"||phase=="playing";
+  switch(phase){
+   case "starting":title="启动中";detail="正在准备本地语音引擎";mode=2;break;
+   case "model":title="加载中";detail=state.speechSeconds>=25?"正在加载模型，首次读取较慢，请稍候":"正在加载 Qwen3-TTS 模型";mode=2;break;
+   case "alignment":title="定位中";detail="正在准备语音和动作同步";mode=2;break;
+   case "priming":title="后台预热";detail="正在准备声线，预热不会播放声音";mode=2;break;
+   case "warmup":title="预热中";detail="正在准备首次发声";mode=2;break;
+   case "synthesis":title="合成中";detail="正在生成声音";mode=2;break;
+   case "buffering":title="缓冲中";detail="正在准备下一段声音";mode=2;break;
+   case "preview":title="试听中";detail="正在播放所选声线";mode=1;break;
+   case "playing":title="说话中";detail=(string.IsNullOrEmpty(state.speechDetail)?"正在播放回复":state.speechDetail)+" · 按听写键可打断";mode=1;break;
+   case "finished":title="试听结束";detail="可以切换声线再听一次";mode=1;break;
+   case "stopped":title="已停止";detail="可以重新试听";break;
+   case "listening":title="听写中";detail="请先结束听写，再试听";mode=2;break;
+   case "ready":title="已就绪";detail="语音模型已就绪，可以试听";mode=1;break;
+   case "standby":title="待机中";detail="下次说话时自动加载模型";break;
+   case "off":title="已关闭";detail="仍可单独试听声音";break;
+   case "error":title="语音不可用";detail=speechSaveError?"设置保存失败，请检查本机目录。":state.speechDetail;mode=3;break;
+   default:title="等待连接";detail="正在获取语音状态";break;
+  }
+  if(loading||phase=="warmup"||phase=="synthesis"||phase=="buffering")clock="已等待 "+state.speechSeconds+" 秒";
+  speechStrip.Display(title,detail??"",clock,mode);
+  previewSpeech.Enabled=!busy&&phase!="listening";
+  stopSpeech.Enabled=busy||loading;
+ }
+ void SaveSpeech(Action<VoiceOptions> change){
+  try{
+   var o=VoiceOptions.Load();change(o);o.Save();voiceStamp=VoiceStamp();
+   speechSaveError=false;Send("speech_reload");
+  }catch(Exception){speechSaveError=true;UpdateSpeechStatus();}
+ }
  string voiceMessage="";
  long voiceStamp;
  static long VoiceStamp(){
@@ -21,7 +89,7 @@ internal sealed partial class ManagerForm {
  }
  bool InVoice {get{return !IsDisposed&&page==AbilitiesPage&&capabilityTab==2;}}
  void CloseVoiceView(){
-  voiceProgress=null;
+  voiceProgress=null;speechStrip=null;previewSpeech=stopSpeech=null;speechSaveError=false;
   var running=meter;meter=null;
   if(running!=null)try{running.StandardInput.Close();}catch(Exception){}
  }
@@ -68,6 +136,37 @@ internal sealed partial class ManagerForm {
   test=At(top,"测试音量",top.Width-122,99,()=>TestVoiceMic(test,windows?"":VoiceOptions.Load().mic),false,98);
   test.Anchor=AnchorStyles.Top|AnchorStyles.Right;
   test.Enabled=o.enabled&&File.Exists(VoiceEngine.Worker);
+  var output=Card("语音输出",266);
+  var speak=Toggle(output,"回复时开口",o.speechEnabled,output.Width-140,12,118);
+  speak.Anchor=AnchorStyles.Top|AnchorStyles.Right;
+  speak.CheckedChanged+=(s,e)=>{SaveSpeech(x=>x.speechEnabled=speak.Checked);};
+  Description(output,"Qwen3-TTS 1.7B  ·  本地合成，口型跟随声音。首次加载需等待，按听写键可打断。",45,28);
+  var ids=new[]{"Spark","Mochi","Soda","Vivian","Serena"};
+  var tones=new[]{"小星 · 元气少女","糯米 · 软甜少女","汽水 · 俏皮少女","Vivian · 明快","Serena · 柔和"};
+  int index=Array.IndexOf(ids,o.speechSpeaker);
+  var voice=Choice(output,"角色声音",20,80,190,tones,tones[index<0?0:index]);
+  voice.SelectedIndexChanged+=(s,e)=>{
+   if(voice.SelectedIndex<0)return;
+   SaveSpeech(x=>x.speechSpeaker=ids[voice.SelectedIndex]);
+  };
+  var levels=new[]{"25%","45%","65%","85%","100%"};
+  var volume=Choice(output,"音量",225,80,110,levels,o.speechVolume+"%");
+  volume.SelectedIndexChanged+=(s,e)=>{if(volume.SelectedIndex>=0){SaveSpeech(x=>x.speechVolume=int.Parse(volume.Text.TrimEnd('%')));}};
+  var modes=new[]{"smart","resident","eco"};
+  var labels=new[]{"智能释放","始终常驻","节省显存"};
+  var notes=new[]{"启动时预热。空闲 15 分钟或显存紧张时释放。","启动时预热。开启语音期间持续占用显存，关闭语音即可释放。","需要说话时才加载。空闲 30 秒后释放，再次开口需要等待。"};
+  int selected=Math.Max(0,Array.IndexOf(modes,o.speechResidency));
+  var mode=Choice(output,"模型驻留",351,80,160,labels,labels[selected]);
+  var note=Description(output,notes[selected],143,24);
+  mode.SelectedIndexChanged+=(s,e)=>{
+   if(mode.SelectedIndex<0)return;
+   note.Text=notes[mode.SelectedIndex];
+   SaveSpeech(x=>x.speechResidency=modes[mode.SelectedIndex]);
+  };
+  previewSpeech=At(output,"试听声音",20,171,()=>Send("speech_preview"),true,109);
+  stopSpeech=At(output,"停止",142,171,()=>Send("speech_stop"),false,82);
+  speechStrip=Place(output,new SpeechStrip(),20,213,output.Width-40,37);
+  speechStrip.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
   var usage=Card("说话与发送",146);
   var hotkeys=new[]{"Ctrl + Alt + Space","F8","F9","F10","Ctrl + Shift + V","关闭全局快捷键"}.ToList();
   string active=o.shortcut=="off"?hotkeys.Last():o.shortcut;

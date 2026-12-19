@@ -64,7 +64,7 @@ namespace Mori {
    var item=owner.effects.Find(r=>r.channel==channel&&r.target==target&&r.segmentId==segmentId);
    if(item==null&&segmentId!=null)item=owner.effects.Find(r=>r.channel==channel&&r.target==target&&r.segmentId==null);
    if(item==null){
-    item=new TurnEffect{id=owner.id+"/"+channel+"/"+target+"/"+owner.effects.Count,channel=channel,target=target,segmentId=segmentId};
+    item=new TurnEffect{traceId=owner.traceId??owner.id,parentId=owner.id,id=owner.id+"/"+channel+"/"+target+"/"+owner.effects.Count,channel=channel,target=target,segmentId=segmentId};
     owner.effects.Add(item);
    }
    if(item.state is "completed" or "interrupted" or "failed" or "skipped" or "succeeded" or "cancelled" or "timed_out" or "arrived")return;
@@ -72,6 +72,7 @@ namespace Mori {
    if(variant!=null)item.variantId=variant;
    if(item.segmentId==null)item.segmentId=segmentId;
    string now=DateTime.UtcNow.ToString("o");
+   if(state is "queued" or "loading" or "scheduled")item.preparedUtc??=now;
    if(state is "started" or "shown" or "running")item.startedUtc??=now;
    if(state is "completed" or "interrupted" or "failed" or "skipped" or "succeeded" or "cancelled" or "timed_out" or "arrived" or "shown")
     item.endedUtc??=now;
@@ -93,15 +94,18 @@ namespace Mori {
    internal readonly GesturePlan Candidates;
    internal readonly string Text,Prompt;
    internal readonly int Split;
+   internal int paintedRevision=-1;
+   internal float eligibleAt;
    internal TurnPlayback(ResponseRecord owner,GesturePlan candidates,string text,int split,string prompt){
     Owner=owner;Candidates=candidates;Text=text;Split=split;Prompt=prompt;
    }
   }
 
   bool TryQueueTurnCue(TurnPlayback turn) {
-   if(turn.Split<=0||turn.Candidates==null||holdDialoguePose||!DesktopChatVisible||
+   if(turn.Split<0||turn.Candidates==null||holdDialoguePose||ListeningNow||!DesktopChatVisible||
      (!Settings.connection.desktopBubble&&!DesktopEngaged))return false;
    pendingTurnCue=turn;
+   pagedReply=null; // Identical consecutive replies still need a fresh layout and exposure.
    SetGestureReceipt(turn.Owner,"queued");
    return true;
   }
@@ -110,14 +114,18 @@ namespace Mori {
    var turn=pendingTurnCue;
    if(turn==null||!hud.replyPage||hud.question!=null||!pagedDesktopReply||pagedReply!=turn.Text||
      gesturePageIndex<0||replyPageIndex!=gesturePageIndex)return;
+   if(turn.paintedRevision!=replyPageRevision||Time.unscaledTime<turn.eligibleAt)return;
+   if(Voicing(turn.Owner)&&!speechPlayer.CueReady)return;
    pendingTurnCue=null; // A page revisited by the user cannot start the cue twice.
    turn.Owner.actionPage=replyPageIndex+1;
    DispatchTurnCue(turn);
   }
 
   void DispatchTurnCue(TurnPlayback turn){
-   if(turn.Owner!=currentResponse||holdDialoguePose||turn.Candidates?.avatarRevision!=gestureAvatarRevision){
-    SetGestureReceipt(turn.Owner,"skipped");return;
+   if(turn.Owner!=currentResponse||holdDialoguePose||ListeningNow||carrying||
+      turn.Owner.personaId!=memory.CurrentPersonaId||turn.Candidates?.epoch!=bodyEpoch||
+      turn.Candidates.avatarRevision!=gestureAvatarRevision){
+    SetGestureReceipt(turn.Owner,"skipped","stale_cue");return;
    }
    var plan=turn.Owner.plan;
    var candidates=turn.Candidates;
@@ -128,7 +136,10 @@ namespace Mori {
     action=plan.body?.substitution=="none"?null:ResolveCatalogMotion(candidates,planned.intent??plan.actionIntent)?.id;
     if(action==null&&plan.body?.substitution=="any_ready")action=AvailablePerformance(candidates)?.id;
    }
-   if(action==null&&plan.actionId!=null)SetGestureReceipt(turn.Owner,"skipped","variant_unavailable");
+   if(action!=null&&plan.body?.substitution=="same_intent"&&
+      candidates.actions.Find(item=>item.id==action)?.variant?.intent!=plan.body.requestedTarget)
+    action=ResolveCatalogMotion(candidates,plan.body.requestedTarget)?.id;
+   if(action==null&&plan.actionId!=null&&turn.Owner.actionResult!="skipped")SetGestureReceipt(turn.Owner,"skipped","variant_unavailable");
    ApplyChatGesture(candidates,plan.expressionId,action);
   }
  }

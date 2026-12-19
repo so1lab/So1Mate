@@ -44,7 +44,7 @@ internal sealed partial class ManagerForm {
   var history=Card("能力执行记录",270);
   capabilityHistory=LibraryList(history,"能力执行记录",20,54,history.Width-42,120,27);
   capabilityHistory.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
-  capabilityRunDetail=Description(history,"",177,37);
+  capabilityRunDetail=Description(history,"",181,35);
   capabilityCancel=At(history,"取消本次执行",20,220,()=>{
    int index=capabilityHistory.SelectedIndex;
    if(index>=0&&index<capabilityRows.Length)Send("capability_cancel",capabilityRows[index].id);
@@ -122,6 +122,7 @@ internal sealed partial class ManagerForm {
    case "running":return "执行中";
    case "succeeded":return "已完成";
    case "failed":return "未完成";
+   case "unverified":return "未核实";
    case "cancelled":return "已取消";
    case "interrupted":return "已中断";
    case "timed_out":return "已超时";

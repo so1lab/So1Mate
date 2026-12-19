@@ -33,7 +33,7 @@ internal sealed partial class ManagerForm {
   },!showBond,110);
   open.Anchor=AnchorStyles.Top|AnchorStyles.Right;
   var summary=Strong(header,b.paused?"暂停学习中，已保存的相处偏好仍会生效":b.summary,44);
-  summary.Width=header.Width-152;
+  summary.Width=header.Width-166;
   int n=all.Count(x=>x.confirmed),o=all.Count(x=>!x.confirmed&&x.recorded);
   Description(header,n+" 项明确偏好    ·    "+o+" 项互动观察    ·    "+(showBond?"可逐条纠正。忘记后可重新学。":"点击查看依据，随时可以改。"),76);
   if(!showBond)return;
@@ -170,19 +170,20 @@ internal sealed partial class ManagerForm {
   bool ready=!prefs.disableDiary&&!prefs.disableAttention&&!prefs.disableInquiry;
   var v=ready&&!prefs.disableReflection?view.reflection:null;
   bool has=v!=null&&!String.IsNullOrEmpty(v.id);
-  var card=Card("心里惦着的事",has?220:106);
+  var card=Card("心里惦着的事",has?238:106);
   var toggle=Toggle(card,"持续思考",!prefs.disableReflection,card.Width-148,12,132);
+  toggle.Anchor=AnchorStyles.Top|AnchorStyles.Right;
   toggle.Enabled=ready;
   toggle.CheckedChanged+=(_,__)=>Send(new ControlRequest{action="life_reflection",id=view.persona,flag=toggle.Checked});
   if(!has){
    Description(card,!ready?"请先开启生活手记、环境注意力和自主好奇。":prefs.disableReflection?"已暂停。":"没试明白的事，她会留到空闲时再想。允许手记使用 DeepSeek 时，偶尔会在这里写一句随笔。",47,52);return;
   }
   Strong(card,v.question,45);
-  Description(card,v.earlier,78,34);
-  Description(card,v.update,108,48);
-  var note=Description(card,String.IsNullOrEmpty(v.note)?"只在这里记录，不会弹出对话。":"「"+v.note+"」",160,53);
+  Description(card,v.earlier,78,38);
+  Description(card,v.update,120,48);
+  var note=Description(card,String.IsNullOrEmpty(v.note)?"只在这里记录，不会弹出对话。":"「"+v.note+"」",174,53);
   note.Width=card.Width-170;
-  At(card,"放下这件事",card.Width-142,163,()=>Send(new ControlRequest{action="life_reflection",id=view.persona,extra="dismiss",text=v.id}),false,120);
+  AtRight(card,"放下这件事",142,177,()=>Send(new ControlRequest{action="life_reflection",id=view.persona,extra="dismiss",text=v.id}),false,120);
  }
  void InquiryPanel(LifeView view){
   if(!view.supportsInquiry)return;
@@ -192,6 +193,7 @@ internal sealed partial class ManagerForm {
   bool visible=v!=null&&!String.IsNullOrEmpty(v.id);
   var card=Card("她在好奇什么",visible?177:102);
   var toggle=Toggle(card,"自主好奇",!prefs.disableInquiry,card.Width-148,12,132);
+  toggle.Anchor=AnchorStyles.Top|AnchorStyles.Right;
   toggle.Enabled=ready;
   toggle.CheckedChanged+=(_,__)=>Send(new ControlRequest{action="life_inquiry",id=view.persona,flag=toggle.Checked});
   if(!visible){
@@ -210,6 +212,7 @@ internal sealed partial class ManagerForm {
   bool enabled=!state.settings.disableAttention;
   var card=Card("此刻的注意力",enabled&&a!=null?151:98);
   var toggle=Toggle(card,"环境注意力",enabled,card.Width-148,12,132);
+  toggle.Anchor=AnchorStyles.Top|AnchorStyles.Right;
   toggle.CheckedChanged+=(_,__)=>Send(new ControlRequest{action="life_attention",id=view.persona,flag=toggle.Checked});
   if(!enabled||a==null){
    Description(card,enabled?"等下一次环境感知…":"已恢复普通视线跟随。电脑感知权限仍在「能力与扩展」管理。",49,40);return;
@@ -227,6 +230,7 @@ internal sealed partial class ManagerForm {
   bool open=visible&&w.phase!="done"&&w.phase!="closed";
   var card=Card("她的小心愿",visible?169:109);
   var toggle=Toggle(card,"自主心愿",!state.settings.disableWishes,card.Width-136,12,115);
+  toggle.Anchor=AnchorStyles.Top|AnchorStyles.Right;
   toggle.Enabled=!state.settings.disableDiary;
   toggle.CheckedChanged+=(_,__)=>Send(new ControlRequest{action="life_wish",id=view.persona,extra="enabled",flag=toggle.Checked});
   if(!visible){
@@ -239,7 +243,7 @@ internal sealed partial class ManagerForm {
   var note=Description(card,status+"    ·    "+w.detail,122,37);
   if(open){
    note.Width=card.Width-180;
-   At(card,"这次先算了",card.Width-143,116,()=>Send(new ControlRequest{action="life_wish",id=view.persona,extra="drop",text=w.id}),false,121);
+   AtRight(card,"这次先算了",143,123,()=>Send(new ControlRequest{action="life_wish",id=view.persona,extra="drop",text=w.id}),false,121);
   }
  }
 
@@ -257,13 +261,13 @@ internal sealed partial class ManagerForm {
    Strong(hero,(g.phase=="closed"?"刚才   ·   ":"此刻   ·   ")+g.title,42);
    Description(hero,g.why+"   ·   "+g.detail,120,51);
   }else Strong(hero,String.IsNullOrEmpty(view.current)?"她正等着下一件感兴趣的事":"此刻 · "+LifeTitle(view.current),42);
-  if(hasFeeling)feelingText=Description(hero,"",hasGoal?153:117,28);
+  if(hasFeeling)feelingText=Description(hero,"",hasGoal?177:117,28);
   lifeNeeds=Description(hero,"",81);RefreshNeeds();
   var badge=view.status=="restored"||view.status=="saved"?"本机已保存":view.status=="session"?"仅本次有效":"保存异常，请检查本机档案";
   var saved=Place(hero,TextLabel(badge,9,false,Muted),hero.Width-225,14,200,26);
   saved.TextAlign=ContentAlignment.MiddleRight;saved.Anchor=AnchorStyles.Right|AnchorStyles.Top;
   if(!string.IsNullOrEmpty(view.situation)){
-   var switcher=At(hero,showHabits?"查看兴趣":"生活习惯",hero.Width-143,63,()=>{showBond=false;showHabits=!showHabits;habitPage=0;stack.AutoScrollPosition=Point.Empty;Render();},false,120);
+   var switcher=At(hero,showHabits?"查看兴趣":"生活习惯",hero.Width-143,76,()=>{showBond=false;showHabits=!showHabits;habitPage=0;stack.AutoScrollPosition=Point.Empty;Render();},false,120);
    switcher.Anchor=AnchorStyles.Right|AnchorStyles.Top;switcher.BringToFront();
    lifeNeeds.Width=hero.Width-190;
    if(showHabits){HabitPage(view);RefreshNeeds();return;}
@@ -275,20 +279,20 @@ internal sealed partial class ManagerForm {
   WishPanel(view);
   IdeaPanel(view);
   if(!String.IsNullOrEmpty(state.lifeShareStatus)){
-   var panel=Card("偶尔聊聊自己的事",view.supportsTopics?215:140);
+   var panel=Card("偶尔聊聊自己的事",view.supportsTopics?225:140);
    var allow=Toggle(panel,"主动分享",state.settings.shareLife,panel.Width-135,12,117);
    allow.Anchor=AnchorStyles.Right|AnchorStyles.Top;
    allow.CheckedChanged+=(s,e)=>Send(new ControlRequest{action="life_sharing",id=view.persona,flag=allow.Checked});
    Description(panel,"DeepSeek 会根据性格、兴趣和刚完成的体验生成分享，复盘时可带上前后感受。\n每天最多两次，至少间隔一小时。没接话就不再主动开口。",44,56);
    shareStatus=Description(panel,state.lifeShareStatus,101,28);
    if(view.supportsTopics){
-    Strong(panel,"从她的兴趣聊起",132);
-    var ask=Toggle(panel,"偶尔问我",!state.settings.disableTopicQuestions,panel.Width-135,125,117);
+    Strong(panel,"从她的兴趣聊起",135).Width=panel.Width-175;
+    var ask=Toggle(panel,"偶尔问我",!state.settings.disableTopicQuestions,panel.Width-135,135,117);
     ask.Anchor=AnchorStyles.Right|AnchorStyles.Top;
     ask.Enabled=allow.Checked;
     allow.CheckedChanged+=(s,e)=>ask.Enabled=allow.Checked;
     ask.CheckedChanged+=(s,e)=>Send(new ControlRequest{action="life_questions",id=view.persona,flag=ask.Checked});
-    Description(panel,"从生活和聊天中找话题，每天最多一问。保存对话时可记下日常兴趣词。\n需要开启手记的模型使用权限、环境注意力、自主好奇和相处学习。",160,48);
+    Description(panel,"从生活和聊天中找话题，每天最多一问。保存对话时可记下日常兴趣词。\n需要开启手记的模型使用权限、环境注意力、自主好奇和相处学习。",166,48);
    }
   }
   var card=Card(top==null?"正在了解自己的喜好":"最近偏爱 · "+LifeTitle(top.kind),410);

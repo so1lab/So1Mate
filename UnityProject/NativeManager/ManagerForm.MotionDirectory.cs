@@ -9,7 +9,7 @@ internal sealed partial class ManagerForm {
  string motionDirectoryAvatar;
 
  void RoleMotionDirectory(){
-  var card=Card("角色能力目录",444);
+  var card=Card("角色能力目录",467);
   var avatars=state.avatars.Where(a=>!a.staged).ToArray();
   if(avatars.Length==0)return;
   int model=Array.FindIndex(avatars,a=>a.id==(motionDirectoryAvatar??state.settings.avatarId));
@@ -21,11 +21,11 @@ internal sealed partial class ManagerForm {
   var categories=new[]{"全部意图"}.Concat(MotionIntents.Labels.Skip(1)).Concat(new[]{"待归类"}).ToArray();
   var intent=Choice(card,"动作意图",362,56,142,categories,null);
   intent.SelectedIndex=motionDirectoryIntent;
-  var note=Description(card,"",110,35);
-  var versions=LibraryList(card,"动作版本",20,148,card.Width-40,172,31);
+  var note=Description(card,"",119,35);
+  var versions=LibraryList(card,"动作版本",20,162,card.Width-40,172,31);
   versions.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
-  var details=Description(card,"",330,40);
-  var message=Description(card,"",416,23);
+  var details=Description(card,"",344,40);
+  var message=Description(card,"",435,23);
   MotionDirectoryView data=null;
   MotionCapabilityView[] shown=new MotionCapabilityView[0];
   int loadVersion=0;
@@ -76,9 +76,9 @@ internal sealed partial class ManagerForm {
    message.Text=response==null?"暂时无法保存。":response.notice;
    await refresh();
   };
-  prefer=At(card,"设为优先版本",20,382,async ()=>await save(true),true,129);
-  reset=At(card,"恢复自动",160,382,async ()=>await save(false),false,98);
-  At(card,"刷新目录",270,382,async ()=>await refresh(),false,92);
+  prefer=At(card,"设为优先版本",20,396,async ()=>await save(true),true,129);
+  reset=At(card,"恢复自动",160,396,async ()=>await save(false),false,98);
+  At(card,"刷新目录",270,396,async ()=>await refresh(),false,92);
   prefer.Enabled=reset.Enabled=false;
   versions.SelectedIndexChanged+=(s,e)=>update();
   intent.SelectedIndexChanged+=(s,e)=>filter();

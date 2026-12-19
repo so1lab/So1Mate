@@ -67,10 +67,8 @@ namespace Mori {
       Settings.windows&&desktop.ForegroundIsMarkedGame(DesktopOperations.apps)){
     ClearShareObservation();return;
    }
-   if(age>=120){
-    if(desktopObservation.idleSeconds<60)ObserveBond("missed",openShareKind,age);
-    ClearShareObservation();
-   }
+   // No reply is unknown. The existing shareAwaiting gate still prevents a follow-up.
+   if(age>=120)ClearShareObservation();
   }
   static bool SupportedQuote(string prompt,string quote,int min)=>!string.IsNullOrWhiteSpace(quote)&&
    quote.Trim().Length>=min&&quote.Length<=120&&prompt.Contains(quote);

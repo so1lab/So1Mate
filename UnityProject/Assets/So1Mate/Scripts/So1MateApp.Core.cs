@@ -10,7 +10,10 @@ namespace Mori {
   bool coreQuestion,tickPending;
   string lastCoreReaction;
   CoreEvent Observe(string kind,string context=null){
-   return new CoreEvent{kind=kind,id=Guid.NewGuid().ToString("N"),context=context,persona=memory.CurrentPersonaId,
+   string id=Guid.NewGuid().ToString("N");
+   var pickup=kind is "lift" or "release" or "settled"?Pickup(context):null;
+   return new CoreEvent{kind=kind,id=id,traceId=pickup?.traceId??(kind=="receipt"?context:null)??id,
+    parentId=pickup?.turnId??(kind=="receipt"?context:null),context=context,persona=memory.CurrentPersonaId,
     avatar=Settings.avatarId,tone=memory.CurrentPersona.tone,state=mind.State,posture=DialoguePosture,quiet=mind.Quiet,
     observation=desktopObservation,initiative=mind.Initiative,affinity=mind.Affinity};
   }
@@ -31,11 +34,7 @@ namespace Mori {
    Time.realtimeSinceStartup-item.at<120?item.interaction:null;
   void KeepQuietCompany(float seconds){
    quietCompanyUntil[memory.CurrentPersonaId]=Time.realtimeSinceStartup+seconds;
-   QuietRunningMail();
-   var task=memory.Value.task;
-   if(task?.personaId==memory.CurrentPersonaId&&(task.phase is "checking" or "waiting")&&!task.reportOnRequest){
-    task.reportOnRequest=true;memory.Save();
-   }
+   QuietQueries();
   }
   void ApplyCompany(CoreDecision reply){
    if(reply.intent=="resume")quietCompanyUntil.Remove(memory.CurrentPersonaId);
@@ -64,9 +63,9 @@ namespace Mori {
     }
    }
   }
-  bool FreeToRoam=>stage==null&&dialogueWalk==null&&!placedHigh&&!desktopInventoryGaze&&maidPerformanceOwner==null&&!ComplaintPoseActive&&Time.unscaledTime>=peerLookUntil&&!holdDialoguePose&&Time.unscaledTime>=holdDialogueTravelUntil&&!DesktopObservationQuiet&&!Settings.focus&&!FocusEdgeHidesChat&&!QuietCompany&&mind.Autonomous&&PresentationNow.AmbientMovement&&!perched&&Time.time>=mind.Until;
+  bool FreeToRoam=>!imitating&&stage==null&&dialogueWalk==null&&!placedHigh&&!desktopInventoryGaze&&maidPerformanceOwner==null&&!ComplaintPoseActive&&Time.unscaledTime>=peerLookUntil&&!holdDialoguePose&&Time.unscaledTime>=holdDialogueTravelUntil&&!DesktopObservationQuiet&&!Settings.focus&&!FocusEdgeHidesChat&&!QuietCompany&&mind.Autonomous&&PresentationNow.AmbientMovement&&!perched&&Time.time>=mind.Until;
   void Think(bool near){
-   emotionCore.Pump();TickDiary();
+   TickDiary();
    if(QuietCompany&&CanPerform&&!motions.ManualBusy&&((mind.State is "Look" or "Wave" or "Sleep")&&Time.time>=mind.Until))mind.Set("Idle","按约定安静陪伴。",2);
    if(tickPending||ControlsRecovery||Time.unscaledTime<nextCoreTick)return;
    nextCoreTick=Time.unscaledTime+.55f;tickPending=true;

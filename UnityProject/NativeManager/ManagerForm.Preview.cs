@@ -15,8 +15,8 @@ internal sealed partial class ManagerForm {
   var picture=Place(frame,new PictureBox{BackColor=PreviewStage,SizeMode=PictureBoxSizeMode.Zoom,AccessibleName="当前角色的 3D 预览"},8,8,174,207);
   var status=TextLabel("正在加载 3D 预览…",9,false,Muted);
   status.TextAlign=ContentAlignment.MiddleCenter;
-  Place(frame,status,12,96,163,32);
-  status.BringToFront();
+  Place(frame,status,12,90,163,46);
+  picture.Visible=false;
   var clock=new System.Windows.Forms.Timer{Interval=230};
   clock.Tick+=async (_,__)=>await RefreshPortrait(picture,status,read,catalog,onFrame);
   card.Disposed+=(_,__)=>{clock.Dispose();if(picture.Image!=null)picture.Image.Dispose();};
@@ -39,7 +39,7 @@ internal sealed partial class ManagerForm {
      picture.Image=new Bitmap(decoded);
      if(old!=null)old.Dispose();
     }
-    status.Visible=false;
+    status.Visible=false;picture.Visible=true;
     if(onFrame!=null)onFrame(frame);
     if(request.flag&&catalog!=null)catalog(frame.expressions==null?new ExpressionProfile[0]:frame.expressions.ToArray());
    } else if(picture.Image==null) {

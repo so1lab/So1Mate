@@ -32,6 +32,7 @@ internal sealed partial class ManagerForm {
   float w=image.Width*scale,h=image.Height*scale;
   graphics.DrawImage(image,destination.X+(destination.Width-w)/2,destination.Y+(destination.Height-h)/2,w,h);
   graphics.Restore(state);
+  graphics.Restore(state);
  }
 
  [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd,int attribute,ref int value,int bytes);
@@ -51,7 +52,7 @@ internal sealed partial class ManagerForm {
   IntPtr foreground=GetForegroundWindow();
   // File pickers and confirmations count as part of the same foreground management window.
   const uint rootOwner=3;
-  bool active=Visible&&WindowState!=FormWindowState.Minimized&&
+  bool active=(state==null||String.IsNullOrEmpty(state.guideHighlight))&&Visible&&WindowState!=FormWindowState.Minimized&&
    (foreground==Handle||(foreground!=IntPtr.Zero&&GetAncestor(foreground,rootOwner)==Handle));
   if(TopMost!=active)TopMost=active;
   // A desktop overlay can move itself to the top after this window was already activated.
@@ -192,10 +193,15 @@ internal sealed partial class ManagerForm {
  }
 
  static void AddThemeList(ListBox list,int height) {
-  list.DrawMode=DrawMode.OwnerDrawFixed;list.ItemHeight=height;
+  // Fit whole rows into the native client area, leaving at most a few blank pixels.
+  list.IntegralHeight=false;
+  int available=list.ClientSize.Height;
+  int rows=Math.Max(1,Math.Min(available/(list.Font.Height+4),(available+height/2)/height));
+  list.DrawMode=DrawMode.OwnerDrawFixed;
+  list.ItemHeight=Math.Max(list.Font.Height+4,available/rows);
   list.DrawItem+=(s,e)=>{
    bool selected=(e.State&DrawItemState.Selected)!=0;
-   using(var brush=new SolidBrush(selected?MintPaper:FieldFill))e.Graphics.FillRectangle(brush,e.Bounds);
+   using(var brush=new SolidBrush(selected?MintPaper:FieldColor((Control)s)))e.Graphics.FillRectangle(brush,e.Bounds);
    if(e.Index<0)return;
    if(selected)using(var accent=new SolidBrush(FieldFocus))e.Graphics.FillRectangle(accent,e.Bounds.Left,e.Bounds.Top+4,3,e.Bounds.Height-8);
    var text=new Rectangle(e.Bounds.X+9,e.Bounds.Y,e.Bounds.Width-16,e.Bounds.Height);
@@ -208,10 +214,10 @@ internal sealed partial class ManagerForm {
   choices.ForeColor=Ink;choices.BackColor=FieldFill;choices.FlatStyle=FlatStyle.Flat;
   if(choices.DropDownStyle!=ComboBoxStyle.DropDownList)return;
   choices.DrawMode=DrawMode.OwnerDrawFixed;
-  choices.ItemHeight=Math.Max(23,choices.Font.Height+5);
+  choices.ItemHeight=Math.Max(21,choices.Font.Height+4);
   choices.DrawItem+=(s,e)=>{
    bool selected=(e.State&DrawItemState.Selected)!=0&&(e.State&DrawItemState.ComboBoxEdit)==0;
-   using(var brush=new SolidBrush(selected?MintPaper:FieldFill))e.Graphics.FillRectangle(brush,e.Bounds);
+   using(var brush=new SolidBrush(selected?MintPaper:FieldColor((Control)s)))e.Graphics.FillRectangle(brush,e.Bounds);
    if(e.Index<0)return;
    var box=new Rectangle(e.Bounds.X+5,e.Bounds.Y,e.Bounds.Width-10,e.Bounds.Height);
    TextRenderer.DrawText(e.Graphics,choices.GetItemText(choices.Items[e.Index]),choices.Font,box,choices.Enabled?Ink:Muted,PaintedText);

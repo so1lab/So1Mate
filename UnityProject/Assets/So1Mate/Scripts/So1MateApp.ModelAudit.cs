@@ -65,7 +65,7 @@ namespace Mori {
    var action=memory.Action(portraitTrial);
    portraitMotions.Play(index,message=>portraitTrialError=message,
     customPath:index<0?memory.AssetPath(action.id,".vrma"):null,speed:action.speed,danceTail:action.danceTail,loopPreview:!action.restSequence,restSequence:action.restSequence,
-    softSeat:action.restSequence&&(action.desktopRestRole??PetMemory.DesktopRestRole(action.label))=="sit");
+    softSeat:action.restSequence&&(action.desktopRestRole??PetMemory.DesktopRestRole(action.label))=="sit",label:action.label,intent:action.catalogIntent);
   }
 
   void ApproveModelTrial(ControlRequest request){

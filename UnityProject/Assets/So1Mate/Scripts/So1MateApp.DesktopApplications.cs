@@ -111,7 +111,18 @@ namespace Mori {
   }
 
   bool TryOpenAppChat(string prompt){
-   var match=OpenAppCommand.Match(prompt.TrimEnd('。','！','!').Trim());
+   string command=prompt.TrimEnd('。','！','!').Trim();
+   if(GoalLaunch(prompt,out string launch))command=launch;
+   if(RecoveryEnabled&&!ForbidRecovery(command)){
+    int comma=command.IndexOfAny(new[]{'，',',','；',';'});
+    if(comma>0){
+     string tail=command.Substring(comma+1).Trim();
+     var pref=FlexibleApp.Match(tail);
+     if(pref.Success&&pref.Index+pref.Length==tail.Length&&Regex.IsMatch(tail.Substring(0,pref.Index),@"^(?:如果|要是|若)?(?:打不开|不行|启动失败|失败|无法启动)?[，, ]*$"))
+      command=command.Substring(0,comma);
+    }
+   }
+   var match=OpenAppCommand.Match(command);
    if(!match.Success)return false;
    string name=match.Groups["name"].Value.Trim(' ','「','」','《','》','“','”','"');
    var found=FindDesktopApp(name);
@@ -129,6 +140,7 @@ namespace Mori {
    }
    try{
     var run=StartCapability(AppToolId(app),"chat",false);
+    ObserveSingle(run,prompt);
     PresentChat(DesktopToolReply(run),"本机 · 电脑操作");
    }catch(Exception error)when(error is ArgumentException or InvalidOperationException or IOException){
     PresentChat("当前没能打开「"+app.name+"」。"+error.Message,"本机 · 电脑操作");

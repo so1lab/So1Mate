@@ -22,21 +22,22 @@ internal sealed partial class ManagerForm {
  Form ConnectorDialog(string id,ConnectorStatus current){
   bool qq=id=="mori.qq";
   string title=qq?"绑定 QQ 机器人":"绑定邮箱";
-  var form=new Form{Text=title,Icon=AppArtwork.Window,ClientSize=new Size(554,qq?465:408),FormBorderStyle=FormBorderStyle.FixedDialog,
+  var form=new Form{Text=title,Icon=AppArtwork.Window,ClientSize=new Size(554,qq?478:419),FormBorderStyle=FormBorderStyle.FixedDialog,
    MaximizeBox=false,MinimizeBox=false,ShowInTaskbar=false,StartPosition=FormStartPosition.CenterParent,BackColor=Paper,Font=Face(10)};
   var body=new Panel{Dock=DockStyle.Fill,BackColor=Paper};
   form.Controls.Add(body);
+  FitDialogToScreen(form,body);
   Place(body,TextLabel(title,20,true,Ink),24,15,490,42);
   Description(body,qq?"在 QQ 开放平台创建机器人，再填写它的 AppID 和 AppSecret。":
    "填写邮箱地址及 IMAP 应用授权码。验证时只查询收件箱未读数。",63,36);
   var account=Input(body,qq?"机器人 AppID":"邮箱地址",current.account,24,108,334);
-  var password=Input(body,qq?"AppSecret":"应用授权码","",24,167,334,true);
+  var password=Input(body,qq?"AppSecret":"应用授权码","",24,171,334,true);
   password.AccessibleDescription="已绑定时保留原账号和端口可以留空。";
-  Place(body,TextLabel("已有绑定可留空",8.5f,false,Muted),396,194,130,24);
-  var port=Number(body,qq?"本机回调端口":"TLS 端口",current.port,1,65535,396,qq?108:226,129);
-  var host=qq?null:Input(body,"IMAP 服务器",current.host??"imap.qq.com",24,226,334);
+  Place(body,TextLabel("已有绑定可留空",8.5f,false,Muted),396,198,130,24);
+  var port=Number(body,qq?"本机回调端口":"TLS 端口",current.port,1,65535,396,qq?108:234,129);
+  var host=qq?null:Input(body,"IMAP 服务器",current.host??"imap.qq.com",24,234,334);
   var panel=new PaperCard(MintPaper,2);
-  int panelY=qq?225:291;
+  int panelY=qq?236:300;
   Place(body,panel,24,panelY,505,qq?174:60);
   var status=Place(panel,TextLabel("",9,false,Ink),12,8,475,qq?51:45);
   status.AccessibleName="连接状态";
@@ -45,12 +46,12 @@ internal sealed partial class ManagerForm {
   if(qq){
    callback=Input(panel,"本机回调地址","",12,65,479);
    callback.ReadOnly=true;
-   Place(panel,TextLabel("将公网 HTTPS 代理转发到这个地址，并在 QQ 后台订阅事件。",8.5f,false,Muted),12,123,386,34);
-   copy=At(panel,"复制",402,122,()=>{
+   Place(panel,TextLabel("将公网 HTTPS 代理转发到这个地址，并在 QQ 后台订阅事件。",8.5f,false,Muted),12,130,386,34);
+   copy=At(panel,"复制",402,127,()=>{
     if(!string.IsNullOrEmpty(callback.Text))Clipboard.SetText(callback.Text);
    },false,88);
   }
-  int buttonsY=qq?414:363;
+  int buttonsY=qq?424:373;
   var verify=At(body,"验证并绑定",24,buttonsY,()=>{},true,132);
   var unbind=At(body,"解除绑定",168,buttonsY,()=>{},false,106);
   At(body,"完成",424,buttonsY,()=>form.Close(),false,105);

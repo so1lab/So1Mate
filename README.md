@@ -3,13 +3,26 @@
 官方行为决策核心为 **So1Mate Core**，Windows 程序为 `So1MateCore.exe`。
 
 
-**0.8.21 · Windows x64 · 公开宿主工程。** 这是一个 Unity 3D 桌宠。Unity 宿主负责鼠标交互、角色表现、桌面对话、插件授权与执行回执。根目录的 `So1MateCore.exe` 是唯一随工程提供的预编译程序，负责情绪决策、长期记忆和模型对话。可以直接使用它，也可以接入自己的核心。
+**0.8.22 · Windows x64 · 公开宿主工程。** 这是一个 Unity 3D 桌宠。Unity 宿主负责鼠标交互、角色表现、桌面对话、插件授权与执行回执。根目录的 `So1MateCore.exe` 是唯一随工程提供的预编译程序，负责情绪决策、长期记忆和模型对话。可以直接使用它，也可以接入自己的核心。
 
 ## 下载 Windows 版
 
-[下载 So1Mate 0.8.21（Windows x64）](https://github.com/so1lab/So1Mate/releases/download/v0.8.21/So1Mate-Windows-x64.zip) · [全部版本](https://github.com/so1lab/So1Mate/releases)
+[下载 So1Mate 0.8.22（Windows x64）](https://github.com/so1lab/So1Mate/releases/download/v0.8.22/So1Mate-Windows-x64.zip) · [全部版本](https://github.com/so1lab/So1Mate/releases)
 
 完整解压后运行 `So1Mate.exe`。发行包内含工装大肥鱼和 Vivi。公开源码工程默认使用 Vivi，不包含工装模型文件。两个版本均附官方核心的预编译 EXE，核心源码不公开。
+
+## 0.8.22 · 手势交互与能力中心
+
+- 右键角色点「手势交互」，直达「隔空互动」。选择摄像头并授权后，可以隔空抓取、摸头、戳脸、弹走桌伴，也可以打开实时预览练习或校准。镜像模仿支持头部、上身、双臂与手指。请将上半身和双手保持在镜头内。
+- 「管理 → 能力与扩展」分为能力中心、语音交互、扩展管理、权限与记录。八张卡片展示当前状态。调整小窗口布局、底部滚动和聊天刷新。
+- 支持角色体型自动适配和表情重新分析。优化聊天动作、眼神与语音的配合，增强桌面指认、目标追踪和多步骤任务的执行反馈。
+- Windows 包含手势引擎与手部、姿态模型。摄像头需手动授权，画面在本机处理。关闭预览会退出模仿，要停止识别请关闭摄像头开关。
+- 小星等本地语音输出需另装 Qwen3-TTS 环境和权重，未安装仍可文字聊天。在线对话需自行配置模型服务。
+
+### 可选模块
+
+- 构建手势模块需要 Windows x64 与 Python 3.12。配置本机存储目录后先运行 `.\UnityProject\HandWorker\build.ps1`，再运行根目录的 `.\build.ps1`。首次准备会下载 MediaPipe 手部与姿态模型并验证 SHA-256。跳过手势模块仍可编译宿主。
+- 语音输出使用 Qwen3-TTS 与 uLipSync。准备 Python 3.12 x64 和适配 PyTorch CUDA 12.8 的 NVIDIA 环境，执行 `.\UnityProject\VoiceWorker\Setup-QwenSpeech.ps1 -Root "D:\So1Voice"`，启动前在同一 PowerShell 中设置 `$env:SO1MATE_QWEN_ROOT="D:\So1Voice"`。可自行选择存放目录。语音输入和输出分别配置。
 
 ## 0.8.21 · 动作选择与自主陪伴
 
