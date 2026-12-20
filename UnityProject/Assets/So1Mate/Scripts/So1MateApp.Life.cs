@@ -91,7 +91,7 @@ namespace Mori {
    modelStatusLive.pending||Time.unscaledTime<desktopReplyUntil||Time.time<watchReportUntil;
   bool LifeQuiet=>imitating||!LifeEnabled||!mind.Autonomous||mind.Quiet||QuietCompany||Settings.focus||DesktopObservationQuiet||
    holdDialoguePose||avatarLoading||FocusEdgeHidesChat;
-  bool CanChooseLife=>!sharingNow&&!LifeQuiet&&!LifeEngaged&&living==null&&activity==null&&FreeToRoam&&
+  bool CanChooseLife=>CoordinatorAllowsLife&&!sharingNow&&!LifeQuiet&&!LifeEngaged&&living==null&&activity==null&&FreeToRoam&&
    !dragging&&Time.time>=landingUntil&&Time.unscaledTime>=lifeAfter&&mind.State is "Idle" or "Look" or "Wave" or "Celebrate";
   bool LifeSeat(out Rect edge){
    edge=default;
@@ -111,7 +111,7 @@ namespace Mori {
    var candidate=EligibleConversation();
    return new LifeInput{conversationRef=candidate?.turn.id,conversationTurns=candidate?.thread.discussions??0,
    sharedCreation=candidate?.thread.relation=="create",
-   enabled=true,displayReceipts=emotionCore.DisplayReceipts,allowTalkTopics=AllowTalkTopics,topicsEnabled=TopicsEnabled&&ShareBudget&&Settings.questionNextUtc<=DateTime.UtcNow.Ticks,storyEnabled=StoryEnabled&&ShareBudget,diaryReady=Diary?.status=="ok",reflectEnabled=ReflectionEnabled,wonderEnabled=InquiriesEnabled,playbackProbe=mediaProbe==null?0:System.Threading.Interlocked.Read(ref mediaProbe.received),allowFullscreen=Settings.allowFullscreenActivity,attend=!Settings.disableAttention,held=dragging&&moved,task=TaskBusy,responding=modelStatusLive.pending,audioPermission=Settings.senseAudio,
+   enabled=true,motivationV1=true,displayReceipts=emotionCore.DisplayReceipts,allowTalkTopics=AllowTalkTopics,topicsEnabled=TopicsEnabled&&ShareBudget&&Settings.questionNextUtc<=DateTime.UtcNow.Ticks,storyEnabled=StoryEnabled&&ShareBudget,diaryReady=Diary?.status=="ok",reflectEnabled=ReflectionEnabled,wonderEnabled=InquiriesEnabled,playbackProbe=mediaProbe==null?0:System.Threading.Interlocked.Read(ref mediaProbe.received),allowFullscreen=Settings.allowFullscreenActivity,attend=!Settings.disableAttention,held=dragging&&moved,task=TaskBusy,responding=modelStatusLive.pending,audioPermission=Settings.senseAudio,
    wishes=WishesEnabled,musicPermission=Settings.senseMusic,windowPermission=Settings.windows,ideas=IdeasEnabled,canPlan=allowed&&CanPlanNow,sharing=ShareEnabled,canShare=allowed&&ShareEligible,goals=emotionCore.LifeGoals,suppressed=LifeQuiet,description=emotionCore.LifeGrowth?memory.CurrentPersona.SelfDescription():null,engaged=LifeEngaged,window=allowed&&edge,sit=allowed&&CanLifeSit(),
    game=emotionCore.LifeHabits&&Settings.windows&&!LifeQuiet&&desktop.ForegroundIsMarkedGame(DesktopOperations.apps),
    ledgeNearby=emotionCore.LifeHabits&&Settings.windows&&(perched||edge),
@@ -121,7 +121,7 @@ namespace Mori {
    }
   static string LifeAction(string id)=>id switch{
    "company"=>"我安静站着陪用户","observe"=>"转头看看周围","listen"=>"跟着音乐轻轻点头",
-   "window"=>"坐到窗沿","sit"=>"坐在地上休息","nap"=>"打盹",_=>null
+   "window"=>"坐到窗沿","lie"=>"躺下休息","sit"=>"坐在地上休息","nap"=>"打盹",_=>null
   };
   static string LifeMotive(string code)=>code switch{
    "greet"=>"想和你打个招呼","satisfied"=>"我的好奇心得到了满足，想安静地陪着用户","low_interruption"=>"想少打扰一点","company"=>"我想安静地陪着用户","nearby"=>"好奇靠近的鼠标",
@@ -238,7 +238,7 @@ namespace Mori {
    var id=a.source.persona;
    if(!lifeRecords.TryGetValue(id,out var list))lifeRecords[id]=list=new();
    var c=a.choice;
-   var item=new AutonomousExperience{ticket=a.source.id,goalId=c.goalId,intention=c.goalTitle,habitContext=Settings.connection?.includeMemory==true?c.habitContext:null,kind=c.kind,action=LifeAction(c.kind),motive=LifeMotive(c.motive),result="进行中",at=Time.realtimeSinceStartup};
+   var item=new AutonomousExperience{ticket=a.source.id,goalId=c.goalId,intention=c.goalTitle,habitContext=Settings.connection?.includeMemory==true?c.habitContext:null,kind=c.kind,action=LifeAction(c.kind),motive=string.IsNullOrEmpty(c.motivation)?LifeMotive(c.motive):Limit(c.motivation,72),result="进行中",at=Time.realtimeSinceStartup};
    if(!string.IsNullOrEmpty(c.inquiryId)&&CurrentLifeView?.inquiry?.id==c.inquiryId)
     item.motive="想试一试，"+CurrentLifeView.inquiry.question;
    if(!string.IsNullOrEmpty(c.wishId)&&CurrentLifeView?.wish?.id==c.wishId)
@@ -267,6 +267,11 @@ namespace Mori {
    if(a.ambientClip)motions.Stop("陪伴动作结束");
    if(a.entry!=null){
     a.entry.result=result;
+    if(qaDrive){
+     Debug.Log("B7 life "+outcome+" "+JsonUtility.ToJson(a.entry));
+     if(outcome=="completed"&&qaBusyUntil==0)qaBusyUntil=Time.unscaledTime+10;
+    }
+    if(Current(a.source))LastLife(a.entry);
 
     a.entry.at=Time.realtimeSinceStartup;
    }

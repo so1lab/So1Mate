@@ -40,7 +40,7 @@ namespace Mori {
     return null;
   }
   bool CanFingerContact=>FingerPause==null;
-  bool ContactAllowed(CoreEvent e)=>e.kind is "stroke" or "poke"?CanFingerContact:CanShowContact;
+  bool ContactAllowed(CoreEvent e)=>e.kind is "stroke" or "poke"?Settings.handFingerTouch&&CanFingerContact:CanShowContact;
   void StopContact(){
    contactGeneration++;
    contactBeat=null;
@@ -87,6 +87,8 @@ namespace Mori {
   }
   string ContactFace(string kind){
    var options=kind switch{
+    "impact"=>new[]{"custom:surprise","preset:surprised","custom:daze"},
+    "annoyed"=>new[]{"preset:angry","custom:dislike"},
     "pout"=>new[]{"blend:jealous-pout","custom:dislike","blend:worried-pout","preset:angry"},
     "puzzled"=>new[]{"custom:think","blend:worried-pout","custom:daze"},
     _=>null
@@ -146,6 +148,7 @@ namespace Mori {
    if(!b.rendered&&envelope>.45f){
     if(testingShare&&b.kind.StartsWith("conversation_",StringComparison.Ordinal))Debug.Log("WINDOW C rendered="+b.kind);
     b.rendered=true;
+    if(b.source.kind is "stroke" or "poke" or "pat")BodyFeedback(b.source.id,b.source.kind,"rendered",b.kind);
     if(b.source.kind=="stroke")ObserveBond("touch","pat");
     if(desktop.IsolatedContact&&b.source.kind is "stroke" or "poke")
      Debug.Log("HAND rendered "+b.source.kind+" "+b.kind+" lean="+pose.lean+" blink="+pose.blink+" smile="+pose.smile);

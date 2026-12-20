@@ -12,12 +12,12 @@ namespace Mori {
   bool extensionMenu=>ringPage==RingPage.Extensions;
   bool motionMenu=>ringPage==RingPage.Actions;
   bool funMenu=>ringPage==RingPage.Fun;
-  const int RingFunIndex=2,RingExitIndex=5,RingFeedIndex=6,RingFeedbackIndex=7,RingHandIndex=8;
+  const int RingFunIndex=2,RingExitIndex=5,RingFeedIndex=6,RingFeedbackIndex=7,RingHandIndex=8,RingManualIndex=9;
   const int FunNear=0,FunEncore=1,FunProtest=2,FunSeat=3,FunRoom=4,FunMonday=5,FunBack=6;
   static readonly string[] FunNames={"凑近说","没听清","弹窗试演","坐窗边","小房间","我养你啊","返回"};
   static readonly string[] FunIcons={"\uE71E","\uEB51","\uE7BA","\uE718","\uE80F","\uEB91","\uE72B"};
-  static readonly string[] MainNames={"动作库","聊天","趣味交互","专注","管理","退出","投喂","体验反馈","手势交互"};
-  static readonly string[] MainIcons={"\uE768","\uE8BD","\uE899","\uE708","\uE713","\uE8BB","\uEB51","\uE939","\uE815"};
+  static readonly string[] MainNames={"动作库","聊天","趣味交互","专注","管理","退出","投喂","体验反馈","手势交互","使用说明"};
+  static readonly string[] MainIcons={"\uE768","\uE8BD","\uE899","\uE708","\uE713","\uE8BB","\uEB51","\uE939","\uE815","\uE82D"};
   static readonly string[] ActionIcons={"\uE823","\uE76C","\uE74B","\uE8BD","\uE8BD","\uE74A",
    "\uE895","\uE896","\uE76C","\uE76B","\uE823","\uE7BA",
    "\uE708","\uE722","\uE8BD","\uE713","\uE70B","\uE8B0","\uE8D6"};

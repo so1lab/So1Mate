@@ -28,7 +28,9 @@ def geometry(points, width, height):
     extended=sum(straight(t) for t in (8,12,16,20))
     def center(axis, ids):
         return sum(getattr(points[i],axis) for i in ids)/len(ids)
-    palm=(0,5,9,13,17)
+    # Central MCPs and wrist are less sensitive to side-on rotation than
+    # thumb and pinky. Do not include any fingertip in this pointer.
+    palm=(0,0,5,9,9,13,13,17)
     # Pointing is a separate channel from the pinch midpoint and palm center.
     pointing=(straight(8) and all(folded(i) for i in (12,16,20)) and d(4,8)>.55*span)
     victory=(straight(8) and straight(12) and folded(16) and folded(20) and
@@ -62,7 +64,11 @@ def geometry(points, width, height):
     flick_probe=(visible(4,8,12) and depth(4,12)<.61 and
                  index_gap>.37 and index_gap>middle_gap+.075 and
                  (checks[3] or tucked) and extended<4)
-    return dict(state="hand",_checks=checks,x=1-center("x",(4,8)),y=center("y",(4,8)),
+    # Independent of spread: keep the original grab/flick vetoes unchanged.
+    open_palm=(extended==4 and visible(4,5,8,12,16,17,20) and index_gap>.72
+               and d(4,9)>.60*span and d(4,5)>.36*span and d(8,20)>.83*span
+               and d(5,17)>.55*span and not cocked)
+    return dict(state="hand",openPalm=open_palm,_checks=checks,x=1-center("x",(4,8)),y=center("y",(4,8)),
                 flickProbe=flick_probe,
                 pinchBlocked=pinch_blocked,
                 middlePose=all(checks[1:]) and visible(4,8,12),
@@ -73,6 +79,69 @@ def geometry(points, width, height):
                 gap=index_gap,spread=extended==4 and index_gap>.68)
 
 
+class PalmOwner:
+    """Follow the elected palm, independent of detector order and finger pose."""
+    def __init__(self):
+        self.last=None
+        self.since=self.seen=-10.
+        self.locked=False
+        self.multi_until=-10.
+
+    def choose(self,result,width,height,now):
+        hands=result.hand_landmarks
+        if len(hands)>1:
+            self.multi_until=now+.72
+        if now-self.seen>(.78 if self.locked else .18):
+            self.locked=False
+            self.last=None
+        candidates=[]
+        for i,pts in enumerate(hands):
+            event=geometry(pts,width,height)
+            if event['state']!='hand':
+                continue
+            labels=result.handedness[i] if i<len(result.handedness) else []
+            side=labels[0].category_name if labels and labels[0].score>=.78 else None
+            # Wrist and knuckles move much less than fingertips during a flick.
+            base=tuple((pts[j].x*width,pts[j].y*height) for j in (0,5,9,13,17))
+            candidates.append((pts,event,side,base))
+
+        def match(c):
+            if self.last is None:
+                return float('inf')
+            side,base=self.last
+            if side and c[2] and side!=c[2]:
+                return float('inf')
+            return sum(math.dist(p,q) for p,q in zip(base,c[3]))/5/width
+
+        def wait(message):
+            return None,dict(state='none',selectionHint=message)
+
+        if self.locked:
+            ranked=sorted((match(c),i) for i,c in enumerate(candidates))
+            limit=min(.24,.12+max(0,now-self.seen)*.64)
+            if not ranked or ranked[0][0]>limit or (len(ranked)>1 and ranked[1][0]-ranked[0][0]<.042):
+                return wait('等待刚才那只手，收手片刻后可重新张掌')
+            chosen=candidates[ranked[0][1]]
+        else:
+            palms=[c for c in candidates if c[1]['openPalm']]
+            if len(palms)==1:
+                chosen=palms[0]
+                if match(chosen)>.10:
+                    self.since=now
+                self.locked=now-self.since>=.30
+            else:
+                self.last=None
+                if now<self.multi_until and hands:
+                    return wait('请只张开一只手的五指，另一只手放松')
+                if not candidates:
+                    return None,dict(state='none')
+                return candidates[0][:2]
+        self.last=(chosen[2] or (self.last[0] if self.last else None),chosen[3])
+        self.seen=now
+        return chosen[:2]
+
+
+reset_owner=threading.Event()
 preview=False
 overlay={}
 imitating=False
@@ -84,7 +153,9 @@ def watch():
     try:
         for line in sys.stdin.buffer:
             msg=line.strip().lstrip(b'\xef\xbb\xbf')
-            if msg==b'imitate':
+            if msg==b'release-hand':
+                reset_owner.set()
+            elif msg==b'imitate':
                 imitating=True
                 preview=True
             elif msg==b'gestures':
@@ -405,16 +476,23 @@ class Mirror:
                 radius=7 if i in (4,8,12) else 3
                 cv.circle(view,dot(i),radius+1,(45,31,22),-1,cv.LINE_AA)
                 cv.circle(view,dot(i),radius,color,-1,cv.LINE_AA)
+        if points and info.get('cursor') and info.get('awake') and not event.get('mirror') and not info.get('learning'):
+            center=(round(info['cursorX']*640),round(info['cursorY']*480))
+            cv.circle(view,center,13,(40,55,72),4,cv.LINE_AA)
+            ring=(43,199,255) if info.get('locked') else (255,110,202) if info.get('loading') else (77,125,255) if info.get('gripReady') else (245,218,82)
+            cv.circle(view,center,13,ring,2,cv.LINE_AA)
         if event.get('mirror'):
             hint='正对镜头稍停' if event.get('centering') else '双肩和双手保持入镜 · 试试侧倾、合掌或向上举手'
         elif info.get("learning"):
             hint=info.get('hint','')
+        elif event.get('selectionHint'):
+            hint=event['selectionHint']
         elif not points:
             hint='没有看到手，请把整只手放在镜头里'
         elif not checks:
             hint='手太小或侧得太多，靠近一点，掌心朝向镜头'
         elif not info.get('awake'):
-            hint='掌心在画面下半部，食指和中指分开比 V，保持半秒'
+            hint='一只手张开五指，掌心朝向镜头，保持约 0.35 秒'
         else:
             # Only the host knows which intent actually won arbitration.
             hint=info.get('hint') or '粉框是角色位置  ·  食指捏合抓取，中指抵住拇指再弹开'
@@ -436,7 +514,7 @@ class Mirror:
         n=int(612*info.get('charge',0))
         display=np.vstack((view,self.panel_pixels))
         if n>0:
-            cv.line(display,(15,578),(14+n,578),(82,207,255) if n>=612 else (255,154,214),7,cv.LINE_AA)
+            cv.line(display,(15,578),(14+n,578),(82,207,255) if n>=612 else (77,125,255) if info.get('gripReady') else (255,154,214),7,cv.LINE_AA)
         cv.imshow(title,display)
         if cv.waitKey(1)==27:
             preview=False
@@ -466,7 +544,7 @@ def main():
     path=Path(sys.executable if getattr(sys,"frozen",False) else __file__).parent
     options=vision.HandLandmarkerOptions(
         base_options=BaseOptions(model_asset_buffer=(path/"hand_landmarker.task").read_bytes()),
-        running_mode=vision.RunningMode.VIDEO,num_hands=1,
+        running_mode=vision.RunningMode.VIDEO,num_hands=2,
         min_hand_detection_confidence=.65,min_hand_presence_confidence=.60,
         min_tracking_confidence=.55)
     with vision.HandLandmarker.create_from_options(options) as detector:
@@ -478,6 +556,7 @@ def main():
             cap.set(cv2.CAP_PROP_FRAME_WIDTH,640)
             cap.set(cv2.CAP_PROP_FRAME_HEIGHT,480)
             last=0
+            owner=PalmOwner()
             while True:
                 start=time.monotonic()
                 ok,frame=cap.read()
@@ -522,8 +601,10 @@ def main():
                         pose_detector.close()
                         pose_detector=None
                     result=detector.detect_for_video(image,stamp)
-                    points=result.hand_landmarks[0] if result.hand_landmarks else None
-                    event=geometry(points,image.width,image.height) if points else dict(state="none")
+                    if reset_owner.is_set():
+                        reset_owner.clear()
+                        owner=PalmOwner()
+                    points,event=owner.choose(result,image.width,image.height,start)
                     checks=event.pop('_checks',None)
                 if preview:
                     try:

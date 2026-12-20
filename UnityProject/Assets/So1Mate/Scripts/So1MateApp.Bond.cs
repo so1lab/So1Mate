@@ -33,6 +33,7 @@ namespace Mori {
    if(!all&&(!b.items.Any(i=>i.key==req.text&&(req.extra=="forget"||!string.IsNullOrEmpty(i.positive)))||
       req.extra is not ("more" or "less" or "forget")))throw new InvalidOperationException("这条印象已变化，请刷新。");
    CancelShare();ClearShareObservation();
+   if(req.extra=="reset"||req.extra=="forget"&&req.text=="banter")ClearRelationship(req.extra!="reset");
    SendBond("manager",req.text,req.extra,b.revision);
    return "已提交，更新后的印象会显示在这里。";
   }

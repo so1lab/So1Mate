@@ -36,7 +36,7 @@ namespace Mori {
    }
    if(t=="以后也这样"&&gentleEvent!=null&&gentleEvent==r.lastId&&gentlePersona==r.personaId&&Time.unscaledTime<=gentleUntil){
     r.mode="gentle";r.source="欢迎时轻一点";r.quietDay=null;gentleEvent=null;reply="好，以后你回来，我轻轻看你一眼。";
-   }else if(t.Contains("今天")&&quiet&&(context||t.Contains("安静"))){
+   }else if(t.Contains("今天")&&quiet&&context){
     r.quietDay=Today;reply="好，今天我先不主动欢迎你。";
    }else if(future&&(context||t.Contains("喊我一声"))){
     if(t.Contains("轻一点")||t.Contains("小一点"))r.mode="gentle";

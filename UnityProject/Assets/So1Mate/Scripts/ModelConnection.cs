@@ -18,7 +18,7 @@ namespace Mori {
    bool vision=turn.screens!=null;
    var job=new ModelJob{speechProtocol=1,traceId=turn.traceId,turnId=turn.traceId,batchId=turn.batchId,inputRevision=turn.inputCount,parentId=turn.parentId,vision=vision,screens=turn.screens,performanceV2=turn.performanceV2,profile=profile,prompt=turn.Prompt,context=turn.Context,history=turn.History,test=turn.Test,afterChoice=turn.AfterChoice,
     attachment=turn.Prompt.StartsWith("【用户提供的附件资料】",StringComparison.Ordinal),directory=directory(),persona=persona()};
-   job.taskMenu=turn.taskMenu;
+   job.taskMenu=turn.taskMenu;job.selfChoices=turn.selfChoices;job.aesthetic=turn.aesthetic;job.valueLedger=turn.valueLedger;job.relationshipLedger=turn.relationshipLedger;job.promiseLedger=turn.promiseLedger;job.world=turn.world;
    job.recovery=turn.recovery;
    var frames=turn.Progress==null?null:new System.Collections.Concurrent.ConcurrentQueue<string>();
    if(frames!=null){job.liveProtocol=1;job.prepareAudio=turn.prepareAudio;}

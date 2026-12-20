@@ -295,7 +295,7 @@ namespace Mori {
     AddChat("assistant",part.text,run.source,run.owner);
     run.line=conversation.Last();
    }else{
-    run.line.text+=part.text;chatReply=Limit(run.line.text,150);
+    run.line.text+=part.text;CommitDeliveredValues(run.line);chatHistoryDirty=Settings.saveLocalConversation;chatReply=Limit(run.line.text,150);
     SetDesktopReply(part.text,memory.CurrentPersona.name,8);
     if(run.owner.delivery!="quiet"){
      if(run.preparedNext)speechPlayer.RevealSegment(run.clock.Speech,()=>SpeakReply(part.text,run.owner));

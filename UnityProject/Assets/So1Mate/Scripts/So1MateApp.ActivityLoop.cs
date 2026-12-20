@@ -29,7 +29,8 @@ namespace Mori {
     reason=reason,grip=a.grip,attention=a.peer==null?"":"peer",eligible=phase=="review"};
    if(activityJournal.Count>=64)activityJournal.Dequeue();
    activityJournal.Enqueue(payload);
-   RecordRecovery(a,phase,reason);
+   RecordRecovery(a,phase,reason);BodyFact(a,phase,reason);
+   if(qaP7)Debug.Log("P7 body "+phase+" "+reason+" "+a.kind);
    if(!ActivityEnabled){callback?.Invoke(null);return;}
    var ev=Observe("activity");ev.traceId=a.traceId;ev.parentId=a.id;ev.persona=a.persona;ev.avatar=a.avatar;ev.activity=payload;
    emotionCore.Send(ev,callback);
@@ -126,6 +127,7 @@ namespace Mori {
    }
    if(Time.realtimeSinceStartup>a.deadline){EndActivity("expired");return;}
    if(Time.realtimeSinceStartup<a.due||a.phase=="review"||controlsVisible||desktopEditing||desktopLayoutOwner!=null)return;
+   if(Coordinated&&CoordinatorWaits())return;
    var block=ResumeBlock(a,out var edge);
    if(block!=null){EndActivity(block);return;}
    if(a.phase=="paused"){

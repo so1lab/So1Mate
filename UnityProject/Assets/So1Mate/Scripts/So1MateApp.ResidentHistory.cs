@@ -35,6 +35,148 @@ namespace Mori {
    else File.Move(target,path);
   }
 
+  // A per-persona sidecar. Only confirmed compact choices, never a transcript.
+  [Serializable] sealed class StyleFile {
+   public string owner,insight;public bool pending;public string[] values,relationship,promises;
+   public List<string> decisions=new List<string>();
+  }
+  StyleFile styleBook;
+  System.Threading.CancellationTokenSource styleCancel;
+  float styleRetry;
+  bool UseStyleArchive=>Settings.saveLocalConversation&&Settings.connection.includeMemory&&!string.IsNullOrWhiteSpace(memory.CurrentPersonaId);
+  string StylePath(string id){
+   using var sha=System.Security.Cryptography.SHA256.Create();
+   var key=BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(id))).Replace("-","");
+   return Path.Combine(profileDirectory,"aesthetic-"+key+".json");
+  }
+  void StopStyleReview(){
+   styleCancel?.Cancel();styleCancel=null;styleBook=null;styleRetry=0;
+   valuesCancel?.Cancel();valuesCancel=null;valueQueue.Clear();
+  }
+  static bool AddDecision(StyleFile b,string raw){
+   if(string.IsNullOrEmpty(raw)||raw.Length>256)return false;
+   string mark=raw.Split('~')[0];var f=mark.Split('|');
+   if(f.Length!=4||f[0].Length<2||f[1].Length==0||mark.Length>128)return false;
+   int i=b.decisions.FindIndex(d=>d.StartsWith(f[0]+"|",StringComparison.Ordinal));
+   if(i>=0){
+    var prev=b.decisions[i].Split('|');
+    if(prev[1]==f[1]&&(prev[2]!=""||f[2]==""))return false;
+    b.insight=null; // A revision invalidates positional citations.
+    b.decisions.RemoveAt(i);
+   }
+   b.decisions.Add(mark);
+   if(b.decisions.Count>32){b.insight=null;b.decisions.RemoveAt(0);}
+   return true;
+  }
+  void StoreStyle(StyleFile book){
+   try{WriteResidentHistory(StylePath(book.owner),book);}
+   catch(Exception e)when(e is IOException or UnauthorizedAccessException or JsonException){Debug.LogWarning("Style save: "+e.GetType().Name);}
+  }
+  StyleFile StyleForTurn(string delivered){
+   string owner=memory.CurrentPersonaId;
+   bool changed=false;
+   if(styleBook?.owner!=owner){
+    StopStyleReview();
+    var path=StylePath(owner);
+    var b=ReadResidentHistory<StyleFile>(path);
+    if(b==null&&File.Exists(path))return null;
+    if(b!=null&&(b.owner!=owner||b.decisions==null||b.decisions.Count>32||
+     b.decisions.Any(x=>string.IsNullOrEmpty(x)||x.Length>128||x.Split('|').Length!=4)))return null;
+    styleBook=b??new StyleFile{owner=owner};
+    if(b==null)foreach(var l in conversation.Where(l=>l.role=="assistant"&&l.personaId==owner))changed|=AddDecision(styleBook,l.selfChoice);
+   }
+   changed|=AddDecision(styleBook,delivered);
+   if(changed){
+    styleCancel?.Cancel();styleCancel=null;styleRetry=0;
+    styleBook.pending=true;StoreStyle(styleBook);
+   }
+   if(styleCancel==null&&(styleBook.pending||string.IsNullOrEmpty(styleBook.insight))&&Time.unscaledTime>=styleRetry&&
+      Settings.connection.enabled&&Settings.connection.provider=="deepseek"&&
+      styleBook.decisions.Count(d=>d.Split('|')[2].Length>=2)>=2)
+    StartCoroutine(ReviewStyle(styleBook));
+   return styleBook;
+  }
+  System.Collections.IEnumerator ReviewStyle(StyleFile book){
+   using var cancel=new System.Threading.CancellationTokenSource();
+   styleCancel=cancel;styleRetry=Time.unscaledTime+90;
+   bool Valid()=>!cancel.IsCancellationRequested&&styleCancel==cancel&&UseStyleArchive&&
+    styleBook==book&&book.owner==memory.CurrentPersonaId&&Settings.connection.enabled&&Settings.connection.provider=="deepseek";
+   try{
+    yield return null;
+    if(!Valid())yield break;
+    string payload=JsonUtility.ToJson(new ModelJob{profile=Settings.connection,persona=book.owner,
+      directory=profileDirectory,distillStyle=true,selfChoices=book.decisions.ToArray(),prompt=""});
+    var core=WorkerCall.CorePath;
+    var task=System.Threading.Tasks.Task.Run(()=>WorkerCall.Run(core,"--model",payload,14000,cancel.Token));
+    while(!task.IsCompleted){if(!Valid())cancel.Cancel();yield return null;}
+    if(task.IsFaulted)_=task.Exception;
+    if(task.IsFaulted||task.IsCanceled||!Valid())yield break;
+    ModelWireResult wire;
+    try{wire=JsonUtility.FromJson<ModelWireResult>(task.Result);}catch(ArgumentException){yield break;}
+    string insight=wire?.reply?.text;
+    if(wire?.status!=200||!string.IsNullOrEmpty(wire.error)||string.IsNullOrWhiteSpace(insight)||insight.Length>220)yield break;
+    book.insight=insight;book.pending=false;StoreStyle(book);
+   }finally{if(styleCancel==cancel)styleCancel=null;}
+  }
+
+  readonly Queue<(string question,string answer)> valueQueue=new();
+  System.Threading.CancellationTokenSource valuesCancel;
+  void ClearRelationship(bool jokesOnly){
+   valuesCancel?.Cancel();valuesCancel=null;valueQueue.Clear();
+   var id=memory.CurrentPersonaId;
+   var b=styleBook?.owner==id?styleBook:ReadResidentHistory<StyleFile>(StylePath(id));
+   if(b?.owner!=id)return;if(!jokesOnly)b.promises=null;else if(b.relationship==null)return;
+   b.relationship=jokesOnly?b.relationship.Where(x=>x!=null&&!(x.StartsWith("limit|")||x.StartsWith("play|")||x.StartsWith("allow|"))).ToArray():null;
+   StoreStyle(b);
+  }
+  void QueueValueReview(string question,string answer){
+   if(!Settings.connection.enabled||Settings.connection.provider!="deepseek"||valueQueue.Count>=4)return;
+   var book=StyleForTurn(null);
+   if(book==null)return;
+   valueQueue.Enqueue((question,answer));
+   if(valuesCancel==null)StartCoroutine(ReviewValues(book));
+  }
+  // Serial by delivery order. A later review may qualify, but never race, an earlier one.
+  System.Collections.IEnumerator ReviewValues(StyleFile book){
+   using var cancel=new System.Threading.CancellationTokenSource();
+   valuesCancel=cancel;
+   bool Valid()=>!cancel.IsCancellationRequested&&valuesCancel==cancel&&UseStyleArchive&&
+    styleBook==book&&book.owner==memory.CurrentPersonaId&&Settings.connection.enabled&&Settings.connection.provider=="deepseek";
+   try{
+    yield return null;
+    while(Valid()&&valueQueue.Count>0){
+     var pair=valueQueue.Dequeue();
+     bool learn=ChatBond&&!Bond.paused;
+     var payload=JsonUtility.ToJson(new ModelJob{profile=Settings.connection,persona=book.owner,
+       learnRelationship=learn,relationshipLedger=learn?book.relationship:null,promiseLedger=learn?book.promises:null,
+       directory=profileDirectory,reviewValues=true,valueLedger=book.values,prompt=pair.question,context=pair.answer});
+     var core=WorkerCall.CorePath;
+     var task=System.Threading.Tasks.Task.Run(()=>WorkerCall.Run(core,"--model",payload,13000,cancel.Token));
+     while(!task.IsCompleted){if(!Valid())cancel.Cancel();yield return null;}
+     if(task.IsFaulted)_=task.Exception;
+     if(!Valid())yield break;
+     if(task.IsFaulted||task.IsCanceled)continue;
+     ModelWireResult wire;
+     try{wire=JsonUtility.FromJson<ModelWireResult>(task.Result);}catch(ArgumentException){continue;}
+     var next=wire?.reply?.reviewedValues;
+     if(wire?.status!=200||!string.IsNullOrEmpty(wire.error))continue;
+     var ties=wire.reply?.reviewedRelationship;
+     bool changed=false;
+     var promises=wire.reply?.reviewedPromises;
+     if(learn&&ChatBond&&!Bond.paused&&promises!=null&&promises.Length>0&&promises.Length<=24&&promises.All(x=>!string.IsNullOrEmpty(x)&&x.Length<=384)){
+      book.promises=promises;changed=true;
+     }
+     if(learn&&ChatBond&&!Bond.paused&&ties!=null&&ties.Length>0&&ties.Length<=40&&ties.All(x=>!string.IsNullOrEmpty(x)&&x.Length<=96)){
+      book.relationship=ties;changed=true;
+     }
+     if(next!=null&&next.Length>0&&next.Length<=32&&next.All(v=>!string.IsNullOrEmpty(v)&&v.Length<=128)){
+      book.values=next;changed=true;
+     }
+     if(changed)StoreStyle(book);
+    }
+   }finally{if(valuesCancel==cancel){valuesCancel=null;valueQueue.Clear();}}
+  }
+
   void RestoreConversation(){
    if(!Settings.saveLocalConversation)return;
    var lines=ReadResidentHistory<ConversationFile>(ConversationPath)?.lines;

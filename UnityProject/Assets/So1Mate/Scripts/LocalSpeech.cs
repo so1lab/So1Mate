@@ -132,6 +132,10 @@ namespace Mori {
     firstDecode=packet.decodeMs>0&&packet.decodeMs<=packet.workerMs&&FullPacket(packetFrames,packet.pcm)
       ?packet.decodeMs*.001f:0;
     packetGuard=PacketGuard(packetFrames,now-sentAt,now-pairAt<15?lastPairGap:0,firstDecode);
+    // Leave extra headroom on slow decoders. Buffered drafts and fully
+    // synthesized utterances still start immediately via BufferWait.
+    if(firstDecode+LowWater>=packetFrames*.08f-.075f)
+     packetGuard=Mathf.Max(packetGuard,Underruns>0?.18f:.12f);
     Trace($"packet {packetFrames} first {(now-sentAt)*1000:F0}ms worker={packet.workerMs}ms decode={packet.decodeMs}ms guard={packetGuard*1000:F0}ms");
    }else if(packets==2){
     if(!FullPacket(packetFrames,packet.pcm))return;
@@ -229,6 +233,11 @@ namespace Mori {
     var cache=Path.Combine(root,"cache");Directory.CreateDirectory(cache);
     foreach(var name in new[]{"TEMP","TMP","HF_HOME","TORCH_HOME","NUMBA_CACHE_DIR","MPLCONFIGDIR","XDG_CACHE_HOME"})
      start.EnvironmentVariables[name]=cache;
+    // Contain native thread pools in the local speech worker only.
+    // CUDA still synthesizes audio. Keep explicit operator overrides.
+    foreach(var variable in new[]{"OMP_NUM_THREADS","MKL_NUM_THREADS","OPENBLAS_NUM_THREADS"})
+     if(string.IsNullOrEmpty(start.EnvironmentVariables[variable]))start.EnvironmentVariables[variable]="1";
+    if(string.IsNullOrEmpty(start.EnvironmentVariables["OMP_WAIT_POLICY"]))start.EnvironmentVariables["OMP_WAIT_POLICY"]="PASSIVE";
     start.EnvironmentVariables["PYTHONIOENCODING"]="utf-8";
     // Strip inherited credentials and diagnostic paths from the offline inference process.
     foreach(string key in new System.Collections.ArrayList(start.EnvironmentVariables.Keys)){

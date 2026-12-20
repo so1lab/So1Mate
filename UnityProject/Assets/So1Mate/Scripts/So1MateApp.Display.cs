@@ -14,7 +14,7 @@ namespace Mori {
    if(requested==null)throw new ArgumentException("请选择显示设置。");
    var normalized=DisplayProfile.Normalize(requested);
    if(normalized.targetFps!=requested.targetFps||normalized.idleFps!=requested.idleFps||
-      normalized.msaa!=requested.msaa||normalized.lightPercent!=requested.lightPercent)
+      normalized.shadowMode!=requested.shadowMode||normalized.msaa!=requested.msaa||normalized.lightPercent!=requested.lightPercent)
     throw new ArgumentException("有一项显示参数超出可用范围。");
    var previous=Settings.display;
    Settings.display=normalized;

@@ -186,6 +186,9 @@ namespace Mori {
   public bool hush,block,playing;
  }
  [Serializable] public sealed class LifeView {
+  public string drive,drivePhase,driveReason,opportunity,appraisal;
+  public float urgency;
+
   public bool supportsTopics,supportsReflection;
   public ReflectionView reflection;
   public bool supportsInquiry;
@@ -264,7 +267,8 @@ namespace Mori {
 
  [Serializable] public sealed class PetSettings {
   public bool handEnabled;
-  public bool handRequireV;
+  public bool handFingerTouch;
+  public bool handRequireV; // Legacy serialized key for the optional palm wake gate.
   public string handCamera;
   public float handGrabClose,handGrabOpen,handFlickTouch,handFlickRelease;
   public bool disableScreenVision;
@@ -311,6 +315,7 @@ namespace Mori {
   public static readonly int[] IdleLimits={0,15,24,30};
   public static readonly int[] SampleCounts={0,2,4,8};
   public const int MinLight=60,MaxLight=140;
+  public int shadowMode; // 0 interaction, 1 disabled, 2 continuous
   public int targetFps=60,idleFps,msaa=4,lightPercent=100;
   public bool sync;
 
@@ -319,6 +324,7 @@ namespace Mori {
    return new DisplayProfile{
     targetFps=Array.IndexOf(FrameRates,value.targetFps)>=0?value.targetFps:60,
     idleFps=Array.IndexOf(IdleLimits,value.idleFps)>=0?value.idleFps:0,
+    shadowMode=value.shadowMode>=0&&value.shadowMode<=2?value.shadowMode:0,
     msaa=Array.IndexOf(SampleCounts,value.msaa)>=0?value.msaa:4,
     lightPercent=value.lightPercent>=MinLight&&value.lightPercent<=MaxLight?value.lightPercent:100,
     sync=value.sync
@@ -390,6 +396,7 @@ namespace Mori {
  }
  [Serializable] public sealed class ResponseRecord {
   public SpeechReceipt speech;
+  [NonSerialized] public string pendingChoice,pendingLine,valueQuestion;
   public string listenOp,postureOp,viewOp,viewKey,choiceQuote,reactionCue;
   public string modelReturnedUtc,interruptSource,interruptUtc,interruptReceivedUtc;
   public DelegationProgress delegation;
@@ -412,7 +419,7 @@ namespace Mori {
  [Serializable] public sealed class ChatLine {
   public ResponseRecord response;
   public string personaId;
-  public string role,text,time,source;
+  public string role,text,time,source,selfChoice;
  }
 
  [Serializable] public sealed class DesktopInputState {

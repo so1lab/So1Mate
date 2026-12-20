@@ -19,6 +19,18 @@ namespace Mori {
   bool SelfManagedChat=>emotionCore?.SelfManagedChat==true;
   bool ChatBackendAvailable=>SelfManagedChat||(Settings.connection.enabled&&(!ModelEndpoint.RequiresKey(Settings.connection.provider)||hasApiKey));
 
+  void CommitDeliveredValues(ChatLine line){
+   var response=line?.response;
+   if(response==null||line.role!="assistant"||line.personaId!=memory.CurrentPersonaId||
+      !Settings.connection.includeMemory||string.IsNullOrEmpty(response.pendingLine)||response.pendingLine!=line.text)return;
+   var question=response.valueQuestion;
+   line.selfChoice=response.pendingChoice;
+   response.valueQuestion=response.pendingLine=response.pendingChoice=null;
+   if(!UseStyleArchive)return;
+   if(!string.IsNullOrEmpty(line.selfChoice))StyleForTurn(line.selfChoice);
+   if(!string.IsNullOrEmpty(question))QueueValueReview(question,line.text);
+  }
+
   void InitializeChat() {
    var config=Settings.connection;
    hasApiKey=desktop.Available&&ModelCredentials.HasKey(config);
@@ -44,6 +56,7 @@ namespace Mori {
   }
 
   void InvalidateModelContext() {
+   StopStyleReview();
    CancelShare();
    previousGuide=null;EndGuide("reset");DiscardConversation();ClearInputQueue();deferredReports.Clear();CancelAnchoredGesture();ClearQuestion();session.ClearContext();threads.Clear();lastLineAt=-1;lastCadence=null;memorySuggestion=null;DismissCapabilitySuggestion();chatRevision++;
   }
@@ -103,6 +116,7 @@ namespace Mori {
    if(role=="assistant"&&response!=null&&string.IsNullOrEmpty(response.replyReadyUtc))response.replyReadyUtc=DateTime.UtcNow.ToString("o");
    var line=new ChatLine{response=response,personaId=response?.personaId??memory.CurrentPersonaId,role=role,text=text,time=DateTime.Now.ToString("MM-dd HH:mm"),source=source};
    conversation.Add(line);
+   CommitDeliveredValues(line);
    TrimConversation();
    chatHistoryDirty=Settings.saveLocalConversation;
    if(response!=null&&string.IsNullOrEmpty(response.status)&&role=="assistant")response.status="answered";
@@ -382,6 +396,15 @@ namespace Mori {
     plan=null;offered=Array.Empty<CapabilityDefinition>();
    }
    var turn=session.Begin(context,prompt,test,afterChoice);
+   if(Coordinated&&!test&&!sequence&&config.includeMemory&&!prompt.StartsWith(AttachmentMarker,StringComparison.Ordinal)){
+    turn.world=ReadFrame();turn.world.chat=true;
+   }
+   if(!test&&config.includeMemory)turn.selfChoices=conversation.Where(x=>x.role=="assistant"&&x.personaId==memory.CurrentPersonaId&&
+     !string.IsNullOrEmpty(x.selfChoice)&&x.selfChoice.Length<=256).TakeLast(32).Select(x=>x.selfChoice).ToArray();
+   if(!test&&config.includeMemory&&UseStyleArchive&&!sequence&&!turn.Prompt.StartsWith(AttachmentMarker,StringComparison.Ordinal)){
+    var archive=StyleForTurn(null);
+    if(archive!=null){turn.selfChoices=archive.decisions.ToArray();turn.aesthetic=archive.insight;turn.valueLedger=archive.values;if(ChatBond&&!Bond.paused){turn.relationshipLedger=archive.relationship;turn.promiseLedger=archive.promises;}}
+   }
    if(sequence)turn.taskMenu=offered.Select(SequenceOffer).ToArray();
    turn.inputCount=inputCount;
    turn.receiptKeys=receipts.Select(run=>run.id).ToArray();
@@ -457,9 +480,12 @@ namespace Mori {
     RecentShows().FirstOrDefault()?.speech:null,guideQuery=preview==null?pendingGuide:null,interaction=preview==null?InteractionNow():null,priorChoices=preview==null&&DiaryAI?PriorChoices():null,peerAccess=Settings.windows,cadence=preview==null?lastCadence:null,threads=preview==null?ThreadContext():null,bodyPausedByUser=DialogueInterruption.IsStop(prompt),requestedGesture=RequestedSpokenAction(prompt),gestureSentence=RequestedActionSentence(prompt),turnReceipts=preview==null&&DiaryAI?TurnReceipts():null,reflection=preview==null&&DiaryAI?LiveReflection:null,myInquiry=preview==null?InquiryForChat():null,attentionNow=preview==null?AttentionForChat():null,personalWish=preview==null?WishForChat():null,physicalNow=PhysicalNow(),allowDiary=preview==null&&DiaryAI,ownHypotheses=preview==null?OwnHypotheses():null,bondVersion=Bond?.revision??-1,learnTopics=preview==null&&AllowTalkTopics,learnBond=preview==null&&ChatBond&&!Bond.paused,relationshipHints=preview==null?BondSummary():null,shareTopic=preview==null&&ChatBond?ShareTopic:null,currentFeeling=preview==null?FeelingForChat():null,feelingMode=preview==null?Feeling?.mode:null,feelingVersion=Feeling?.revision??-1,desktopNow=preview==null?ObservePresence():null,verifiedScene=currentResponse!=null&&currentResponse.goal=="inspect_actor"?lastActorScene:null,conversationActor=ConversationTarget(),selfPersonaId=memory.CurrentPersonaId,selfAppearance=CurrentAppearance(),otherActor=Settings.windows&&Time.unscaledTime-companionsObservedAt<45?lastActorScene?.other:null,selfRegion=desktop.Available?OwnScreenRegion(desktopMonitors):null,
     lastCompanionObservation=Settings.windows&&Time.unscaledTime-companionsObservedAt<45?observedCompanions:null,
     companionObservationAgeSeconds=Settings.windows&&observedCompanions!=null&&Time.unscaledTime-companionsObservedAt<45?(int)(Time.unscaledTime-companionsObservedAt):-1,
-    agreements=agreements.ToArray(),role=persona.name,tone=persona.tone,selfDescription=persona.SelfDescription(),personaTrial=preview!=null,avatarName=avatar?.name,avatarRoleNote=avatar?.notes?.role,
+    agreements=agreements.ToArray(),role=persona.name,tone=persona.tone,selfDescription=persona.SelfDescription(),personaTrial=preview!=null,defaultWorkwear=avatar?.id=="builtin"&&persona.SelfDescription()==PersonaProfile.DefaultSelfDescription,avatarName=avatar?.name,avatarRoleNote=avatar?.notes?.role,
     posture=DialoguePosture,observation=desktopObservation,latestOperation=LatestOperationContext(),currentState=BehaviorMind.Label(mind.State),focused=mind.Quiet,resting=QuietCompany,
     recentInteractions=previous,lastHandling=RecentHandling(),experience=preview==null?EpisodeSnapshot():null,lifePreferences=preview==null&&Settings.connection?.includeMemory==true?LifeSummary():null,reportOnRequest=task?.reportOnRequest==true,taskPhase=task?.phase??"none",actions=plan.actions,expressions=plan.expressions,moves=plan.moves,
+    spokenClips=preview==null&&DialoguePosture=="standing"&&!plan.still&&!Calm(plan)&&!holdDialoguePose&&
+     !Settings.focus&&!mind.Quiet&&!QuietCompany&&!plan.actions.Any(a=>a.requested||a.named)?
+      plan.actions.Where(VoiceClipReady).Select(a=>a.id).ToArray():Array.Empty<string>(),
     spokenGestures=preview!=null||plan.still||holdDialoguePose||Settings.focus||mind.Quiet||QuietCompany?
      Array.Empty<string>():SpokenMovements.Where(g=>SpeechGestureAllowed(plan,g)&&
       (plan.style!="subdued"||g is not ("shrug" or "small_laugh"))).ToArray(),
@@ -481,6 +507,12 @@ namespace Mori {
    if(turn.Test){managerNotice=modelStatusLive.detail;return;}
    if(result.Error!=null){CancelPreparedLine();StopProbe();AddChat("notice",result.Error+" 可以重试上条消息。","模型连接");return;}
    var reply=result.Reply;
+   if(currentResponse!=null&&currentResponse.id==turn.traceId&&config.includeMemory&&
+      (reply?.assessValues==true||!string.IsNullOrEmpty(reply?.tasteMark)&&reply.tasteMark.Length<=256)){
+    currentResponse.valueQuestion=reply.assessValues?turn.Prompt:null;
+    currentResponse.pendingChoice=reply.tasteMark;
+    currentResponse.pendingLine=reply.text;
+   }
    if(turn.taskMenu!=null){
     CancelPreparedLine();
     if(turn.traceId==currentResponse?.id)StartTaskSequence(turn,offered,reply.taskSteps);
@@ -671,6 +703,18 @@ namespace Mori {
       exactAction==null&&contract==null&&!retrospective&&!containedOnlyAction&&RequestedActionSentence(turn.Prompt)==0&&
       TryStage(reply,plan,text,config.model))return;
    if(currentResponse.presentationReason=="eligible")currentResponse.presentationReason="fallback";
+   // A busy body can still acknowledge the line. Never replay an unrelated clip.
+   if((currentResponse.presentationReason=="occupied"||currentResponse.presentationReason=="fallback")&&
+      !minimal&&!walking&&!reply.textOnly&&!reply.describeAction&&reply.participation=="act"&&
+      visual==null&&capability==null&&operationSuggestion==null&&exactAction==null&&contract==null&&
+      !retrospective&&!containedOnlyAction&&!holdDialoguePose&&!Settings.focus&&!QuietCompany&&
+      !dragging&&!TaskBusy&&!ListeningNow&&CanStyleFace&&plan!=null&&plan.avatarRevision==gestureAvatarRevision){
+    var cue=RoleVocabulary.Known(reply.arc?.accent)?reply.arc.accent:reply.performanceCue;
+    if(RoleVocabulary.Known(cue)&&(!Calm(plan)||SoftCue(cue))){
+     expression=PickFace(plan,cue,RoleVocabulary.Tone(cue),expression);
+     if(expression!=null){actionId=null;suppressBody=true;currentResponse.presentationReason+="_face";}
+    }
+   }
    if(visual==ProtestEffect){
     // This performance owns its own hands and face, so a second gesture does not replace them.
     actionId=null;expression=null;describeAction=false;
@@ -746,7 +790,7 @@ namespace Mori {
   [Serializable] sealed class RecentInteraction {public string pace;public string[] played;public string goal,action,outcome,expression,reason,basis;}
   [Serializable] sealed class CompanyAgreement {public string scope,source,subject,ends;public int remainingSeconds;}
   [Serializable] sealed class PresenceOnly {public DesktopPresence desktopNow;}
-  [Serializable] sealed class ChatContext {public string[] spokenGestures;public SpeechReceipt lastSpeech;public MotionOffer[] motionMenu;public GuideQuery guideQuery;public InteractionView interaction;public ChoiceView[] priorChoices;public int gestureSentence;public bool peerAccess;public ReceiptHint[] recentTasks;public string cadence,inputSequence;public ThreadView[] threads;public int roleCatalogVersion=1;public bool bodyPausedByUser;public string requestedGesture;public TurnTrace[] turnReceipts;public ReflectionView reflection;public InquiryView myInquiry;public AttentionEvidence attentionNow;public WishView personalWish;public string physicalNow;public bool allowDiary;public string[] ownHypotheses;public int bondVersion;public bool learnBond,learnTopics;public string relationshipHints,shareTopic;public int feelingVersion;public string currentFeeling,feelingMode,lifePreferences;public DesktopPresence desktopNow;public SceneActors verifiedScene;public TalkTarget conversationActor;public ActorDescription selfAppearance,otherActor;public string selfPersonaId,selfRegion,lastCompanionObservation;public int companionObservationAgeSeconds;public CompanyAgreement[] agreements;public RecentInteraction[] recentInteractions;public string lastHandling;public EmbodiedExperience experience;public bool reportOnRequest;public DesktopObservation observation;public string latestOperation;public string role,tone,selfDescription,avatarName,avatarRoleNote,currentState,taskPhase,posture;public bool focused,resting,personaTrial;public List<GestureHint> actions,expressions;public List<DialogueWalkOption> moves;public GestureDirectoryGroup[] unavailableActions,unavailableExpressions;public List<Fact> memories;public List<string> operations;public ToolHint[] capabilities,visualEffects;}
+  [Serializable] sealed class ChatContext {public bool defaultWorkwear;public string[] spokenGestures,spokenClips;public SpeechReceipt lastSpeech;public MotionOffer[] motionMenu;public GuideQuery guideQuery;public InteractionView interaction;public ChoiceView[] priorChoices;public int gestureSentence;public bool peerAccess;public ReceiptHint[] recentTasks;public string cadence,inputSequence;public ThreadView[] threads;public int roleCatalogVersion=1;public bool bodyPausedByUser;public string requestedGesture;public TurnTrace[] turnReceipts;public ReflectionView reflection;public InquiryView myInquiry;public AttentionEvidence attentionNow;public WishView personalWish;public string physicalNow;public bool allowDiary;public string[] ownHypotheses;public int bondVersion;public bool learnBond,learnTopics;public string relationshipHints,shareTopic;public int feelingVersion;public string currentFeeling,feelingMode,lifePreferences;public DesktopPresence desktopNow;public SceneActors verifiedScene;public TalkTarget conversationActor;public ActorDescription selfAppearance,otherActor;public string selfPersonaId,selfRegion,lastCompanionObservation;public int companionObservationAgeSeconds;public CompanyAgreement[] agreements;public RecentInteraction[] recentInteractions;public string lastHandling;public EmbodiedExperience experience;public bool reportOnRequest;public DesktopObservation observation;public string latestOperation;public string role,tone,selfDescription,avatarName,avatarRoleNote,currentState,taskPhase,posture;public bool focused,resting,personaTrial;public List<GestureHint> actions,expressions;public List<DialogueWalkOption> moves;public GestureDirectoryGroup[] unavailableActions,unavailableExpressions;public List<Fact> memories;public List<string> operations;public ToolHint[] capabilities,visualEffects;}
   [Serializable] sealed class ToolHint {public string id,name,description;}
   [Serializable] sealed class Fact {public string label,content;}
  }

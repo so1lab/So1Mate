@@ -23,7 +23,7 @@ public static class DemoBuild {
  }
  [MenuItem("So1Mate/Build Windows Demo")]
  public static void Build(){
-  PlayerSettings.companyName="MoriLab";PlayerSettings.productName="守一桌伴 So1Mate Public";PlayerSettings.bundleVersion="0.8.22";
+  PlayerSettings.companyName="MoriLab";PlayerSettings.productName="守一桌伴 So1Mate Public";PlayerSettings.bundleVersion="0.8.23";
   var appIcon=AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/So1Mate/Editor/So1MateLogo.png");
   if(appIcon==null)throw new InvalidDataException("Missing desktop app icon");
   var standalone=UnityEditor.Build.NamedBuildTarget.Standalone;

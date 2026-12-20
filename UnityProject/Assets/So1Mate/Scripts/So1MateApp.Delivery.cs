@@ -83,6 +83,24 @@ namespace Mori {
   static bool SpeechGestureAllowed(GesturePlan plan,string gesture)=>
    EmptyCue(gesture)||!plan.unavailableActions.Any(a=>a.variant?.intent==gesture&&a.state=="excluded_by_user")||
    plan.actions.Any(a=>a.variant?.intent==gesture&&a.state=="ready");
+  bool VoiceClipReady(GestureHint h)=>h!=null&&!h.requested&&!h.named&&h.state=="ready"&&
+   h.variant?.adapter=="vrma"&&h.cues?.Length>0&&memory.Action(h.id) is {restSequence:false};
+  // A speech hint can only promote one beat to a clip from this turn's ready catalog.
+  // Keep the original micro gesture if posture, permission or the actor changed.
+  void ResolveVoiceClip(PerformanceDraft score,SpeechBeat[] speech,GesturePlan plan){
+   if(Calm(plan)||plan.still||plan.epoch!=bodyEpoch||plan.avatarRevision!=gestureAvatarRevision||
+      DialoguePosture!="standing"||speech.Any(x=>x.pinned)||plan.actions.Any(a=>a.requested||a.named))return;
+   for(int i=0;i<speech.Length;i++){
+    var b=speech[i];
+    if(string.IsNullOrEmpty(b.catalogId)||string.IsNullOrEmpty(b.focus)||!RoleVocabulary.Known(b.cue))continue;
+    var h=Lookup(plan.actions,b.catalogId);
+    if(!VoiceClipReady(h)||!HasCue(h,b.cue)||CatalogState(h.variant,false,memory.Avatar(Settings.avatarId))!="ready")continue;
+    var beat=score.beats.FirstOrDefault(x=>x.segment==score.segments[i].id&&x.focusQuote==b.focus);
+    if(beat==null)continue;
+    beat.actionId=h.id;beat.gesture="clip";beat.gaze=null;
+    return;
+   }
+  }
   bool TryMarkedSpeech(ConversationReply r,GesturePlan plan,string prompt,string text,string source){
    var d=DirectiveFor(currentResponse);
    if(d==null||plan==null||plan.still||stageMode!="run"||!MaySpeak||speechPlayer?.options.speechEnabled!=true||
@@ -100,6 +118,8 @@ namespace Mori {
     if(!d.beats.Any(b=>b.pinned)&&(!EmptyCue(r.bodyRequest)||!EmptyCue(r.bodyScope)||!EmptyCue(r.actionId)||
        !EmptyCue(r.actionIntent)||r.describeAction||RequestedSpokenAction(prompt)!=null||RequestedActionSentence(prompt)!=0))return false;
     if(d.beats.Any(b=>!b.pinned&&!EmptyCue(b.gesture)&&(r.actionIntent=="none"||r.participation is "words" or "face")))return false;
+    if(r.participation is not ("words" or "face")&&r.actionIntent!="none")
+     ResolveVoiceClip(score,d.beats,plan);
     return TryStage(new ConversationReply{participation="act",performance=score},plan,text,source,pinned:true,speech:d.beats);
    }
    if(RequestedActionSentence(prompt)!=0||!MarkFits(d,text))return false;
@@ -309,7 +329,7 @@ namespace Mori {
      // Never fall through to a random clip when an anchor is missing.
      r.participation="words";r.expression=r.scene=r.gestureBeat=null;r.performance=null;
      bool soft=Calm(plan)||r.expressionTone=="comfort"||r.arc.intent=="comfort";
-     string accent=r.arc.accent;
+     string accent=RoleVocabulary.Known(r.arc.accent)?r.arc.accent:r.performanceCue;
      if(RoleVocabulary.Known(accent)&&(!soft||SoftCue(accent))){
       var fallback=PickFace(plan,accent,RoleVocabulary.Tone(accent));
       if(fallback!=null&&(!soft||HasCue(Lookup(plan.expressions,fallback),accent))){

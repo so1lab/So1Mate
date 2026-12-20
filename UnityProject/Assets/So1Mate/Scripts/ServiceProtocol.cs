@@ -125,11 +125,12 @@ namespace Mori {
   public int version=1;
   public ModelProfile profile;
   public string context,prompt,persona,directory;
+  public string[] selfChoices; public string aesthetic; public bool distillStyle,reviewValues; public CompanionFrame world; public string[] valueLedger,relationshipLedger,promiseLedger; public bool learnRelationship;
   public bool test,attachment,afterChoice,reunion,shareLife;
   public ConversationMessage[] history;
  }
  [Serializable] public sealed class ConversationMessage {
-  public string role,content;
+  public string role,content,evaluationAngle;
   // Session-only. Carried on the latest user turn, never serialized verbatim to a provider.
   public string[] userCorrections;
   public string exchangeMode,exchangeCue;public long exchangeUntil;public int exchangeTurns;
@@ -160,6 +161,7 @@ namespace Mori {
  }
  [Serializable] public sealed class BondFeedback {public string key,direction,quote;}
  [Serializable] public sealed class ConversationReply {
+  public string evaluationAngle,tasteMark; public bool assessValues; public string[] reviewedValues,reviewedRelationship,reviewedPromises; public string relation,pact;
   public TaskStep[] taskSteps;
   public bool visualFound;
   public int spotX,spotY;
@@ -174,7 +176,7 @@ namespace Mori {
  // Optional Core envelope. Remote ConversationReply JSON cannot set this field.
  // Only the final displayed text may be spoken. A cue carries no command or clip ID.
  [Serializable] public sealed class SpeechBeat {
-  public string text,focus,gesture,gaze,cue,style,pace;
+  public string text,focus,gesture,gaze,cue,style,pace,catalogId;
   public int pauseMs;
   public bool pinned;
  }

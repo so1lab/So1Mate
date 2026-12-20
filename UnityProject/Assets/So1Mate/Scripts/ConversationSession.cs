@@ -18,7 +18,7 @@ namespace Mori {
 
  internal sealed class ConversationTurn {
   public Action<ModelProgress> Progress;
-  public bool prepareAudio,useModelPipe;
+  public bool prepareAudio,useModelPipe; public string[] selfChoices; public string aesthetic; public CompanionFrame world; public string[] valueLedger,relationshipLedger,promiseLedger;
   public string traceId,parentId,batchId;
   public int inputCount=1;
   internal string[] receiptKeys;

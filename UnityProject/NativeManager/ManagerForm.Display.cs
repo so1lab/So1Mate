@@ -34,12 +34,15 @@ internal sealed partial class ManagerForm {
   aa.AccessibleName="抗锯齿";
   var light=Number(image,"全局主光倍率 (%)",current.lightPercent,DisplayProfile.MinLight,DisplayProfile.MaxLight,198,46,140);
   light.AccessibleName="全局主光倍率";
+  var modes=new[]{"仅互动时","关闭","始终显示"};
+  var shadow=Choice(image,"接触阴影",354,46,155,modes,modes[current.shadowMode]);
+  shadow.AccessibleName="接触阴影";
   Description(image,"主光倍率会叠加到各模型自己的亮度设置。",109,22);
   var message=Place(image,TextLabel(displayDraft==null?"":"有未应用的更改。",9,false,Muted),289,139,image.Width-309,34);
   message.Anchor=AnchorStyles.Left|AnchorStyles.Right|AnchorStyles.Top;
   Func<DisplayProfile> read=()=>new DisplayProfile{
    targetFps=DisplayProfile.FrameRates[fps.SelectedIndex],idleFps=DisplayProfile.IdleLimits[idle.SelectedIndex],
-   msaa=DisplayProfile.SampleCounts[aa.SelectedIndex],lightPercent=(int)light.Value,sync=sync.SelectedIndex==1
+   shadowMode=shadow.SelectedIndex,msaa=DisplayProfile.SampleCounts[aa.SelectedIndex],lightPercent=(int)light.Value,sync=sync.SelectedIndex==1
   };
   Button apply=null;
   apply=At(image,"应用显示设置",20,139,async ()=>{
@@ -57,7 +60,7 @@ internal sealed partial class ManagerForm {
    fps.SelectedIndex=Array.IndexOf(DisplayProfile.FrameRates,value.targetFps);
    idle.SelectedIndex=Array.IndexOf(DisplayProfile.IdleLimits,value.idleFps);
    aa.SelectedIndex=Array.IndexOf(DisplayProfile.SampleCounts,value.msaa);
-   light.Value=value.lightPercent;
+   light.Value=value.lightPercent;shadow.SelectedIndex=value.shadowMode;
    displayDraft=value;
    message.Text="默认值已填入，应用后生效。";message.ForeColor=Muted;
   },false,107);
@@ -69,7 +72,7 @@ internal sealed partial class ManagerForm {
    message.Text="有未应用的更改。";message.ForeColor=Muted;
   };
   sync.SelectedIndexChanged+=changed;fps.SelectedIndexChanged+=changed;idle.SelectedIndexChanged+=changed;
-  aa.SelectedIndexChanged+=changed;light.ValueChanged+=changed;
+  aa.SelectedIndexChanged+=changed;shadow.SelectedIndexChanged+=changed;light.ValueChanged+=changed;
   fps.Enabled=sync.SelectedIndex==0;
  }
 

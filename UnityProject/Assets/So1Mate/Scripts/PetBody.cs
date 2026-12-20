@@ -40,7 +40,7 @@ namespace Mori {
    internal bool mirrorHead;
    internal float step,lift,weightShift,knee,bend,twist,braceLeft,braceRight,lean,mouth;
    internal float footPlant,leftTravel,rightTravel,turn;
-   internal float flickAir,flickDown,flickPush;
+   internal float flickAir,flickDown,flickPush,flickYaw;
    internal Vector2 eyes;
    internal Vector3 forward;
   }
@@ -408,7 +408,7 @@ namespace Mori {
    float brace=air*(fallClearance<0?0:1-Ease((fallClearance-12)/82));
    float balance=Mathf.Clamp01(Mathf.Max(air*(1-brace*.35f),seatTransfer)+land*.35f);
    float catchBreath=drag?Mathf.Sin(Mathf.PI*Mathf.Clamp01((elapsed-.03f)/.28f)):0;
-   Root.localRotation=Quaternion.Slerp(Root.localRotation,Quaternion.Euler(0,approaching?direction+stride*5:Mathf.Lerp(Mathf.Lerp(-7,-focusSide*32,focusTuck),-direction*50,gaitWeight)+stride*3,hover?dangle*2:0),1-Mathf.Exp(-dt*7));
+   Root.localRotation=Quaternion.Slerp(Root.localRotation,Quaternion.Euler(13*screen.flickAir,approaching?direction+stride*5:Mathf.Lerp(Mathf.Lerp(-7,-focusSide*32,focusTuck),-direction*50,gaitWeight)+stride*3+screen.flickYaw,hover?dangle*2:0),1-Mathf.Exp(-dt*7));
    // Keep the upper-back pivot fixed while the whole character hangs below it.
    float liftWeight=drag?Ease((elapsed-.035f)/.20f):0;
    var hangPose=Quaternion.Euler(-87+dangle*3+catchBreath*8,61-dragSway*9,-dragSway*7+dangle*2);
@@ -468,15 +468,15 @@ namespace Mori {
    rightUpper=Vector3.Lerp(rightUpper,new Vector3(rightSide*.91f,-.40f,.27f),balance);
    leftForearm=Vector3.Lerp(leftForearm,new Vector3(leftSide*.61f,-.32f,.66f),balance);
    rightForearm=Vector3.Lerp(rightForearm,new Vector3(rightSide*.55f,-.34f,.63f),balance);
-   float support=Mathf.Clamp01(screen.flickDown+screen.flickPush*.72f);
-   leftUpper=Vector3.Lerp(leftUpper,new Vector3(leftSide*.55f,-.89f,-.27f),support);
-   rightUpper=Vector3.Lerp(rightUpper,new Vector3(rightSide*.53f,-.87f,-.30f),support);
-   leftForearm=Vector3.Lerp(leftForearm,new Vector3(leftSide*.12f,-.86f,-.5f),support);
-   rightForearm=Vector3.Lerp(rightForearm,new Vector3(rightSide*.16f,-.87f,-.48f),support);
    leftUpper=Vector3.Lerp(leftUpper,new Vector3(leftSide*.31f,-.72f,.38f),seat*.88f);
    rightUpper=Vector3.Lerp(rightUpper,new Vector3(rightSide*.31f,-.72f,.38f),seat*.88f);
    leftForearm=Vector3.Lerp(leftForearm,new Vector3(leftSide*.12f,-.30f,.85f),seat);
    rightForearm=Vector3.Lerp(rightForearm,new Vector3(rightSide*.12f,-.30f,.85f),seat);
+   float support=Mathf.Clamp01(screen.flickDown+screen.flickPush*.72f);
+   leftUpper=Vector3.Lerp(leftUpper,new Vector3(leftSide*.56f,-.95f,-.24f),support);
+   rightUpper=Vector3.Lerp(rightUpper,new Vector3(rightSide*.45f,-.95f,-.38f),support);
+   leftForearm=Vector3.Lerp(leftForearm,new Vector3(leftSide*.12f,-.86f,-.5f),support);
+   rightForearm=Vector3.Lerp(rightForearm,new Vector3(rightSide*.16f,-.87f,-.48f),support);
    leftUpper=Vector3.Lerp(leftUpper,new Vector3(leftSide*.35f,-1,.34f),focusTuck);
    rightUpper=Vector3.Lerp(rightUpper,new Vector3(rightSide*.35f,-1,.34f),focusTuck);
    leftForearm=Vector3.Lerp(leftForearm,new Vector3(-leftSide*.28f,-.67f,.66f),focusTuck);
@@ -563,15 +563,15 @@ namespace Mori {
    }else if(seat>.001f||seatTransfer>.001f||air>.001f||land>.001f){
     float liftKnees=Mathf.Clamp01(seat+seatTransfer*.53f);
     float bent=Mathf.Clamp01(land+brace*.38f);
-    var thigh=new Vector3(0,-1,.22f+bent*.8f);
-    var shin=new Vector3(0,-1,-.12f-bent*.78f);
+    var thigh=new Vector3(0,-1,.22f+bent*.8f+screen.flickAir*.64f);
+    var shin=new Vector3(0,-1,-.12f-bent*.78f-screen.flickAir*.32f);
     Aim(HumanBodyBones.LeftUpperLeg,HumanBodyBones.LeftLowerLeg,
      Vector3.Lerp(thigh,new Vector3(leftSide*.16f,-.14f,1),liftKnees));
     Aim(HumanBodyBones.RightUpperLeg,HumanBodyBones.RightLowerLeg,
      Vector3.Lerp(thigh,new Vector3(rightSide*.17f,-.18f,1),liftKnees));
     if(screen.flickDown>.001f){
      Aim(HumanBodyBones.LeftLowerLeg,HumanBodyBones.LeftFoot,Vector3.Lerp(shin,new Vector3(leftSide*.08f,-.11f,1),screen.flickDown));
-     Aim(HumanBodyBones.RightLowerLeg,HumanBodyBones.RightFoot,Vector3.Lerp(shin,new Vector3(rightSide*.16f,-.15f,1),screen.flickDown));
+     Aim(HumanBodyBones.RightLowerLeg,HumanBodyBones.RightFoot,Vector3.Lerp(shin,new Vector3(rightSide*.23f,-.27f,1),screen.flickDown));
     }else{
      Aim(HumanBodyBones.LeftLowerLeg,HumanBodyBones.LeftFoot,Vector3.Lerp(shin,new Vector3(0,-1,swing*.16f),seat));
      Aim(HumanBodyBones.RightLowerLeg,HumanBodyBones.RightFoot,Vector3.Lerp(shin,new Vector3(0,-1,-swing*.16f),seat));

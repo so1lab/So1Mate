@@ -15,7 +15,7 @@ internal static class Program {
  static void ConfigureDpi(string[] args){
   // Only the fixed-grid Forms UI uses logical 96-DPI units. Keep probes, tray and
   // the desktop composer in physical screen coordinates shared with Unity.
-  if(args.Length>0&&(args[0]=="--feed"||!args[0].StartsWith("--",StringComparison.Ordinal))){
+  if(args.Length>0&&(args[0]=="--feed"||args[0]=="--manual"||!args[0].StartsWith("--",StringComparison.Ordinal))){
    try{
     const int unawareGdiScaled=-5,unaware=-1;
     if(SetProcessDpiAwarenessContext(new IntPtr(unawareGdiScaled))||
@@ -39,6 +39,11 @@ internal static class Program {
   }
   if(args.Length==1&&args[0]=="--desktop-icons") {WriteIcons();return;}
   long hwnd;if(args.Length==2&&args[0]=="--peer-sprite"&&long.TryParse(args[1],out hwnd)){PeerSpriteBounds.Write(hwnd);return;}
+  if(args.Length==1&&args[0]=="--manual"){
+   Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
+   using(var form=ManagerForm.CreateManual())Application.Run(form);
+   return;
+  }
   if(args.Length==1&&args[0]=="--feed"){
    Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
    ManagerForm.RunFeed();return;

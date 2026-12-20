@@ -108,6 +108,16 @@ namespace Mori {
 
   static bool TryClock(string value,out TimeSpan clock)=>TimeSpan.TryParseExact(value,@"hh\:mm",CultureInfo.InvariantCulture,out clock)&&clock<TimeSpan.FromDays(1);
 
+  Process manualProcess;
+  void OpenManual(){
+   if(manualProcess!=null&&!manualProcess.HasExited){desktop.FocusWindow(manualProcess.MainWindowHandle);return;}
+   manualProcess?.Dispose();manualProcess=null;
+   if(!File.Exists(ManagerPath)){Say("找不到使用说明组件，请从完整运行包启动。");return;}
+   try{
+    manualProcess=Process.Start(new ProcessStartInfo(ManagerPath,"--manual"){UseShellExecute=false});
+    if(manualProcess!=null)desktop.AllowInputFocus(manualProcess.Id);
+   }catch(System.ComponentModel.Win32Exception){Say("暂时打不开使用说明。");}
+  }
   Process feedProcess;
   void OpenFeed(){
    if(feedProcess!=null&&!feedProcess.HasExited){desktop.FocusWindow(feedProcess.MainWindowHandle);return;}
@@ -227,7 +237,7 @@ namespace Mori {
     case "desktop_operation_settings":return ConfigureDesktopTool(request);
     case "hand_imitate":return SetImitation(request.flag);
     case "hand_calibrate":return imitating?"请先结束镜像模仿":ConfigureLesson(request);
-    case "hand_devices":case "hand_control":case "hand_guard":case "hand_preview":return ConfigureHands(request);
+    case "hand_devices":case "hand_control":case "hand_guard":case "hand_finger_touch":case "hand_preview":return ConfigureHands(request);
     case "desktop_app_game":case "desktop_app_add":case "desktop_app_toggle":case "desktop_app_name":case "desktop_app_remove":return ConfigureDesktopApp(request);
     case "desktop_folder_watch":
      ConfigureFolderWatch(request.flag);return null;

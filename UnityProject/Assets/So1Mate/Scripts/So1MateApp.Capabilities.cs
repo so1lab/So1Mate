@@ -189,6 +189,7 @@ namespace Mori {
    }
    capabilityJournal.Record(next,baseline);
    job.run=next;
+   if(SameOwner(job)&&!CapabilityJournal.Pending(next))LastOperation(next);
    ShowMailTask(next);
   }
 
@@ -249,7 +250,7 @@ namespace Mori {
        job.run.observation="reader_unavailable";
        FinishCapability(job,"failed","独立检查组件不可用。");continue;
       }else folderWorker=job.scan=Task.Run(()=>JsonConvert.DeserializeObject<FolderCapability.Result>(WorkerCall.Run(path,"",payload,30000,token)),token);
-     }else if(job.scan?.IsCompleted==true){
+     }else if(job.scan?.IsCompleted==true&&UnityEngine.Time.realtimeSinceStartup>=qaReceiptAfter){
       if(job.scan.Status!=TaskStatus.RanToCompletion){
        _=job.scan.Exception;
        if(job.scan.IsFaulted&&job.run.executionRoute==null&&!job.cancellation.IsCancellationRequested)

@@ -32,7 +32,6 @@ internal sealed partial class ManagerForm {
   float w=image.Width*scale,h=image.Height*scale;
   graphics.DrawImage(image,destination.X+(destination.Width-w)/2,destination.Y+(destination.Height-h)/2,w,h);
   graphics.Restore(state);
-  graphics.Restore(state);
  }
 
  [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd,int attribute,ref int value,int bytes);

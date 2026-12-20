@@ -9,7 +9,7 @@ using Mori;
 internal sealed partial class ManagerForm {
  Label handLive;
  ComboBox handChoice;
- CheckBox handSwitch,handGuard;
+ CheckBox handSwitch,handGuard,handFingerTouch;
  Button handRefresh,handMirror,handImitate;
  bool updatingHand;
  Label lessonHelp;
@@ -18,19 +18,23 @@ internal sealed partial class ManagerForm {
  static readonly string[] lessonIds={"flick","grab"};
  static readonly string[] lessonNames={"弹指","隔空抓取"};
  void HandCard(){
-  var card=Card("摄像头与互动模式",290);
+  var card=Card("摄像头与互动模式",330);
   handChoice=Choice(card,"摄像头",20,42,260,new string[0],null);
   handRefresh=At(card,"刷新设备",293,64,()=>Send("hand_devices"),false,96);
   handSwitch=Toggle(card,"允许使用摄像头",state.settings.handEnabled,405,66,174);
   handLive=Description(card,"",105,26);
-  handGuard=Toggle(card,"防误触   胸前比 V 半秒再互动，收手约一秒后恢复待机",state.settings.handRequireV,20,204,548);
+  handGuard=Toggle(card,"张掌唤醒   单手张开五指，亮圈后互动，收手自动待机",state.settings.handRequireV,20,204,548);
   handGuard.CheckedChanged+=(sender,args)=>{
    if(!updatingHand)Send("hand_guard",flag:handGuard.Checked);
   };
   handMirror=At(card,"实时预览",20,141,()=>Send("hand_preview",flag:!state.handPreview),true,112);
   handImitate=At(card,"镜像模仿",144,141,()=>Send("hand_imitate",flag:!state.handImitation),false,112);
   Description(card,"关闭预览会退出模仿，普通手势仍可用。关闭摄像头才会停止识别。",181,22);
-  Description(card,"仅在本机识别，不保存画面。专注或锁屏时暂停，镜像模仿仅本次有效。",247,28);
+  handFingerTouch=Toggle(card,"隔空摸头与戳脸   关闭后仍可弹指、抓取和跟随食指",state.settings.handFingerTouch,20,244,548);
+  handFingerTouch.CheckedChanged+=(sender,args)=>{
+   if(!updatingHand)Send("hand_finger_touch",flag:handFingerTouch.Checked);
+  };
+  Description(card,"仅在本机识别，不保存画面。专注或锁屏时暂停，镜像模仿仅本次有效。",287,28);
   HandLessons();
   handSwitch.CheckedChanged+=(sender,args)=>{
    if(!updatingHand)Send("hand_control",text:handChoice.Text,flag:handSwitch.Checked);
@@ -65,6 +69,7 @@ internal sealed partial class ManagerForm {
   updatingHand=true;
   handSwitch.Checked=active;
   handGuard.Checked=state.settings.handRequireV;
+  handFingerTouch.Checked=state.settings.handFingerTouch;
   updatingHand=false;
   handSwitch.Enabled=active||devices.Length>0;
   handMirror.Enabled=active&&state.handPreviewReady;

@@ -9,10 +9,10 @@ using Process=System.Diagnostics.Process;
 namespace Mori {
  public sealed partial class So1MateApp {
   [Serializable] sealed class HandFrame {
-   public string state;
+   public string state,selectionHint;
    public string[] devices;
    public float x,y,px,py,gap;
-   public bool spread,pointing,victory,pinchBlocked;
+   public bool openPalm,spread,pointing,victory,pinchBlocked;
    public float fx,fy;
    public float mx,my,middleGap;
    public bool cocked,fired,ambiguous,middlePose,flickProbe;
@@ -35,7 +35,8 @@ namespace Mori {
   float previewNext;
   [Serializable] sealed class MirrorGuide {
    public string status,hint;
-   public bool awake,learning;
+   public bool awake,learning,cursor,loading,locked,gripReady;
+   public float cursorX,cursorY;
    public float x,y,end,rx,ry,charge;
   }
   bool PreviewMessage(string message){
@@ -55,13 +56,14 @@ namespace Mori {
     face=feet+(face-(flickOrigin-Vector2.up*flickLift))*ratio;r*=ratio;
    }
    bool awake=gestureAwake||!Settings.handRequireV;
-   var guide=new MirrorGuide{status=handStatus,awake=awake,x=.1f+.8f*face.x/W,
+   var guide=new MirrorGuide{status=handStatus,awake=awake,
+    gripReady=handArmed&&!loadVisible,loading=loadVisible,locked=flickLatch.Active,cursor=hintVisible&&awake&&!imitating&&!Learning,cursorX=.1f+.8f*hintCenter.x/W,cursorY=.08f+.84f*hintCenter.y/Ground(),x=.1f+.8f*face.x/W,
     y=.08f+.84f*face.y/Ground(),end=.08f+.84f*(feet.y+4)/Ground(),rx=.8f*r/W,ry=.84f*r/Ground(),
-    charge=loadVisible?Mathf.Clamp01(loadTime/ChargeTime):handGrip?0:Mathf.Clamp01(handPinch/GrabHold)};
+    charge=loadVisible?Mathf.Clamp01(loadTime/ChargeTime):handGrip?0:Mathf.Clamp01(handPinch/gripLimit)};
    guide.hint=Flicking?"动作结束后可以再次互动":handGrip?"食指和拇指分开即可放下":
-    flickLatch.Active?"保持手掌稳定，快速弹开中指":loadVisible?"紫色中指抵住拇指，移到粉框内":
-    handPinch>0?"正在捏合，保持一下":handArmed?"绿色食指与黄色拇指捏合，中指可以跟着弯":
-    PointVisible?"横向摸头或轻点脸颊":Time.unscaledTime<qualityUntil?qualityHint:
+    flickLatch.Active?"保持手掌稳定，快速弹开中指":loadVisible?"用掌心移动紫圈，对准粉框":
+    handPinch>0?"食指捏合中，保持一下":Time.unscaledTime<qualityUntil?qualityHint:handArmed?"绿色食指与黄色拇指捏合，中指可以跟着弯":
+    PointVisible?(Settings.handFingerTouch?"横向摸头或轻点脸颊":"仅跟随食指 · 弹指时用中指抵住拇指"):
     "粉框是角色位置  ·  食指捏合抓取，中指抵住拇指再弹开";
    if(awake&&loadVisible&&!Flicking&&!handGrip){
     if(perched||placedHigh||activeDesktopRest!=null||mind.State is not ("Idle" or "Look"))guide.status="弹指需要角色站在地面上";
@@ -69,8 +71,12 @@ namespace Mori {
     else if(loadVisible&&loadTime==0){
      var delta=loadPoint-HandFace();
      guide.status="已扣住中指 · 请对准角色";
-     guide.hint="紫色指尖向"+(Mathf.Abs(delta.x)>FaceRadius*FlickRadius?(delta.x>0?"左":"右"):(delta.y>0?"上":"下"))+"移，碰到粉框后稍停";
+     guide.hint="掌心光圈向"+(Mathf.Abs(delta.x)>FaceRadius*FlickRadius?(delta.x>0?"左":"右"):(delta.y>0?"上":"下"))+"移，碰到粉框后稍停";
     }
+   }
+   if(!Learning&&!imitating&&!Flicking&&!handGrip){
+    if(flickLatch.Obscured(Time.unscaledTime))guide.status="短暂遮挡 · 已保留锁定，请保持扣指";
+    else if(Time.unscaledTime<flickNoticeUntil&&!loadVisible)guide.status=flickNotice;
    }
    if(Learning){
     guide.awake=guide.learning=true;guide.status=LessonTitle;guide.hint=LessonStep;
@@ -124,9 +130,17 @@ namespace Mori {
     if(!PreviewMessage(req.flag?"show":"hide"))return "预览未连接，请重试。";
     return req.flag?"正在打开镜像预览…":"已关闭预览，手势识别仍在运行。";
    }
+   if(req.action=="hand_finger_touch"){
+    bool before=Settings.handFingerTouch;
+    Settings.handFingerTouch=req.flag;
+    try{memory.Save();}catch{Settings.handFingerTouch=before;throw;}
+    strokeActive=pokeArmed=false;faceDwell=nextFingerTouch=0;
+    if(!req.flag&&contactBeat?.source.kind is ("stroke" or "poke"))StopContact();
+    return req.flag?"已开启隔空摸头与戳脸。":"已关闭隔空摸头与戳脸，仍可弹指和抓取。";
+   }
    if(req.action=="hand_guard"){
     LockGestures();Settings.handRequireV=req.flag;memory.Save();
-    return req.flag?"已开启防误触，请在胸前比 V 半秒。":"已切换为直接识别。";
+    return req.flag?"已开启张掌唤醒，单手张开五指，等圆圈亮起。":"已切换为直接识别。";
    }
    if(req.action=="hand_devices"){
     if(Settings.handEnabled)return "请先关闭手势，再刷新摄像头。";
@@ -139,47 +153,77 @@ namespace Mori {
    Settings.handEnabled=req.flag;memory.Save();
    return req.flag?"已允许本机摄像头手势。":"摄像头已关闭。";
   }
-  void ResetHands(){
+  void ResetHands(bool released=false){
    qualityUntil=0;
+   ResetGripIntent();
    ClearFlickAim();
    aimTime=0;
    StopFinger();fingerWeight=0;
    if(contactBeat?.source.kind is "stroke" or "poke")StopContact();
-   if(handGrip&&dragging)EndDrag(true);
+   if(handGrip&&dragging)EndDrag(!released);
    handGrip=handArmed=handNear=false;
    handSeen=-10;handPinch=handReleased=0;handCooldown=Time.unscaledTime+.48f;
   }
-  bool gestureAwake;
-  float wakeStart=-1,wakeLast=-10,intentAt,aimTime,aimLast=-10;
+  string selectionHint;
+  bool gestureAwake,palmCursor;
+  const float PalmHold=.35f,HandLost=.72f;
+  float wakeStart=-1,wakeLast=-10,aimTime;
+  int wakeSamples;
   Vector2 wakeAnchor;
+  void ClearPalmHold(){wakeSamples=0;wakeStart=-1;}
   void LockGestures(){
-   gestureAwake=false;wakeStart=-1;wakeLast=-10;
+   PreviewMessage("release-hand");
+   selectionHint=null;gestureAwake=palmCursor=hintVisible=false;ClearPalmHold();wakeLast=-10;
    ResetHands();
   }
   bool AcceptGesture(HandFrame sample,float now){
    if(!Settings.handRequireV)return true;
    if(gestureAwake){
-    if(now-wakeLast>.72f||(!handGrip&&now-intentAt>3.2f))LockGestures();
-    else{
-     wakeLast=now;
-     if(sample.pointing||sample.cocked||handGrip||handNear)intentAt=now;
-     return true;
-    }
+    if(now-wakeLast>HandLost)LockGestures();
+    else{wakeLast=now;return true;}
    }
-   if(!sample.victory||sample.py<.42f||sample.py>.94f||sample.px<.08f||sample.px>.92f||
-      controlsVisible||room!=null||nearScene!=null||encore!=null||dragging){
-    wakeStart=-1;return false;
+   if(!sample.openPalm||!sample.spread||sample.victory||sample.pointing||sample.cocked||
+      !(sample.px>=.04f&&sample.px<=.96f&&sample.py>=.05f&&sample.py<=.95f)||
+      controlsVisible||room!=null||nearScene!=null||encore!=null||dragging||Flicking){
+    ClearPalmHold();return false;
    }
    var palm=new Vector2(sample.px,sample.py);
-   if(wakeStart<0||now-wakeLast>.20f||Vector2.Distance(wakeAnchor,palm)>.065f){
-    wakeStart=now;wakeAnchor=palm;
+   if(wakeStart<0||now-wakeLast>.18f||Vector2.Distance(wakeAnchor,palm)>.08f){
+    wakeStart=now;wakeAnchor=palm;wakeSamples=0;
    }
-   wakeLast=now;
-   if(now-wakeStart<.5f)return false;
-   gestureAwake=true;intentAt=now;wakeStart=-1;
+   wakeLast=now;wakeSamples++;
+   if(now-wakeStart<PalmHold||wakeSamples<4)return false;
+   gestureAwake=true;ClearPalmHold();
    return true;
   }
+  void ReceiveGesture(HandFrame sample,float now){
+   selectionHint=sample?.selectionHint;
+   if(sample==null||sample.state!="hand"){
+    ClearPalmHold();return;
+   }
+   if(!AcceptGesture(sample,now))return;
+   if(Settings.handFlickTouch>0&&(sample.middlePose||sample.cocked||sample.flickProbe))
+    sample.cocked=sample.middleGap<=FlickTouch;
+   TrackHand(sample,now);
+   if(traceGrip)TraceGrip(sample,now);
+  }
+  void CheckPalmLock(float now,bool escape){
+   if(!Settings.handRequireV)return;
+   if(escape||gestureAwake&&now-wakeLast>HandLost)LockGestures();
+   if(!gestureAwake)handStatus=selectionHint??(wakeStart>=0&&now-wakeLast<.18f?"保持张掌…":"等待唤醒 · 单手张开五指，保持约 0.35 秒");
+  }
+  DesktopMotions primedHandMotions;
   void TickHands(){
+   if(Settings.handEnabled&&motions!=null&&primedHandMotions!=motions&&!motions.Busy&&!avatarLoading&&!Settings.focus){
+    primedHandMotions=motions;
+    motions.PrepareDialogueRig();
+   }
+   if(qaHands){
+    ReceiveGesture(qaSample,Time.unscaledTime);
+    ExpireAim(Time.unscaledTime);CheckPalmLock(Time.unscaledTime,false);
+    if(handGrip&&dragging)UpdateDrag(handTip);
+    return;
+   }
    float now=Time.unscaledTime;
    bool paused=Settings.focus||desktopSession is "locked" or "suspended"||!overlay;
    if(handPipe?.listing!=true&&(!Settings.handEnabled||paused)){
@@ -207,11 +251,7 @@ namespace Mori {
     pipe.last=now;pipe.ready=true;
     if(imitating)ReceiveImitation(sample,now);
     else if(Learning)LearnFrame(sample,now);
-    else if(sample.state=="hand"&&now>=lessonResume&&AcceptGesture(sample,now)){
-     if(Settings.handFlickTouch>0&&(sample.middlePose||sample.cocked||sample.flickProbe))
-      sample.cocked=sample.middleGap<=FlickTouch;
-     TrackHand(sample,now);
-    }
+    else if(now>=lessonResume)ReceiveGesture(sample,now);
    }
    if(now-pipe.last>(pipe.ready?3:18)){HandError("摄像头没有响应，请关闭后重试。");return;}
    if(pipe.listing||!pipe.ready)return;
@@ -227,11 +267,8 @@ namespace Mori {
     handStatus=LessonText;return;
    }
    if(Settings.handRequireV){
-    if(gestureAwake&&(now-wakeLast>.72f||desktop.EscapeDown()||Input.GetKeyDown(KeyCode.Escape)))LockGestures();
-    if(!gestureAwake){
-     handStatus=wakeStart>=0&&now-wakeLast<.14f?"保持 V 手势…":"摄像头工作中 · 防误触待机，在胸前比 V 半秒";
-     return;
-    }
+    CheckPalmLock(now,desktop.EscapeDown()||Input.GetKeyDown(KeyCode.Escape));
+    if(!gestureAwake)return;
    }
    if(handGrip){
     if(now-handSeen>.43f||controlsVisible||room!=null||nearScene!=null||encore!=null||desktop.EscapeDown()||Input.GetKeyDown(KeyCode.Escape)){
@@ -241,56 +278,109 @@ namespace Mori {
      handCatch=aim;UpdateDrag(aim);
     }
    }
-   if(AimExpired(now))ClearFlickAim();
+   ExpireAim(now);
    if(Flicking){handStatus=mind.Reason;return;}
    if(loadVisible){handStatus=flickLatch.Active?"蓄力已锁定 · 快速弹开中指":"弹指 · 把紫色光圈移到角色身上稍停";return;}
-   if(now-handSeen>.18f){handPinch=handReleased=aimTime=0;handArmed=false;}
+   if(!string.IsNullOrEmpty(selectionHint)&&!handGrip){handStatus=selectionHint;return;}
+   if(now-handSeen>.22f){ResetGripIntent();handReleased=0;}
    handStatus=handGrip?"已抓住 · 分开两指放下":now-handSeen>.18f?"摄像头工作中 · 等待手掌":
-    PointVisible?(FingerPause==null?"食指追踪中 · 横向摸头，轻点脸颊":"已识别食指 · "+FingerPause):handArmed?"已瞄准 · 捏合两指抓取":"手部追踪中";
+    handArmed?"已瞄准 · 橙圈内捏合抓取":PointVisible?(!Settings.handFingerTouch?"食指追踪中 · 摸头与戳脸已关闭":FingerPause==null?"食指追踪中 · 横向摸头，轻点脸颊":"已识别食指 · "+FingerPause):gestureAwake?"已唤醒 · 移动光圈对准角色":"手部追踪中";
   }
   const float GrabHold=.105f;
-  float openIndex;
+  float gripLimit=GrabHold,openIndex,openMiddle,lastOpen=-10,lastContact=-10;
+  Vector2 gripAnchor;
+  void ResetGripIntent(){
+   handArmed=false;handPinch=aimTime=0;lastOpen=lastContact=-10;openIndex=0;
+  }
+  bool IndexLeads(HandFrame f,float now){
+   float closing=openIndex-f.gap;
+   return now-lastOpen<.85f&&closing>=.16f&&closing>openMiddle-f.middleGap+.07f;
+  }
   bool ClosingGrip(HandFrame f,float now){
-   return handArmed&&handNear&&!f.pinchBlocked&&!f.spread&&!f.pointing&&!f.victory&&
-    now-aimLast<=.42f&&openIndex-f.gap>=.20f&&f.gap<.36f;
+   return handArmed&&handNear&&!f.pinchBlocked&&!f.spread&&!f.victory&&
+    (!f.pointing||!Settings.handFingerTouch)&&IndexLeads(f,now)&&f.gap<.36f;
+  }
+  void GripHint(string reason,float now){
+   qualityHint=reason;qualityUntil=now+.16f;
+  }
+  // Optional transition trace only. No camera frames or persistent identifiers.
+  readonly bool traceGrip=Environment.GetEnvironmentVariable("SO1MATE_TRACE_GRIP")=="1";
+  string lastGripTrace;
+  void TraceGrip(HandFrame f,float now){
+   string state=handGrip?"held":Flicking?"fired":flickLatch.Active?"locked":loadVisible?"charging":
+    handPinch>0?"pinching":now<qualityUntil?qualityHint:handArmed?"ready":handNear?"waiting":"outside";
+   if(state==lastGripTrace)return;
+   lastGripTrace=state;
+   Debug.Log($"Grip {now:F3} {state} index={f.gap:F2} middle={f.middleGap:F2} depthBlocked={f.pinchBlocked}");
   }
   void TrackHand(HandFrame f,float now){
-   if(!(f.x>=-.15f&&f.x<=1.15f&&f.y>=-.15f&&f.y<=1.15f&&f.gap>=0&&f.gap<5))return;
+   if(!(f.px>=0&&f.px<=1&&f.py>=0&&f.py<=1&&f.gap>=0&&f.gap<5))return;
    Vector2 Map(float x,float y)=>new Vector2(Mathf.InverseLerp(.1f,.9f,x)*W,Mathf.InverseLerp(.08f,.92f,y)*Ground());
-   Vector2 tip=Map(f.x,f.y),palm=Map(f.px,f.py);
+   Vector2 palm=Map(f.px,f.py);
    bool fresh=now-handSeen>.22f;
    if((!fresh||handGrip)&&Vector2.Distance(handPalm,palm)>W*.32f)return;
    float dt=Mathf.Clamp(now-handFrameAt,.005f,.09f);handFrameAt=now;handSeen=now;
-   if(fresh){ClearFlickAim();StopFinger();handArmed=false;aimTime=handPinch=handReleased=0;}
-   handTip=fresh?tip:Vector2.Lerp(handTip,tip,1-Mathf.Exp(-dt*22));
-   handPalm=fresh?palm:Vector2.Lerp(handPalm,palm,1-Mathf.Exp(-dt*14));
-   handNear=!f.spread&&HandTarget(handTip,handArmed&&!fresh?15:7);
+   if(fresh){ResetGripIntent();ExpireAim(now);StopFinger();handArmed=false;aimTime=handPinch=handReleased=0;}
+   // Use one palm anchor before and during charge. Filter jitter without
+   // delaying a deliberate move across the desktop.
+   float drift=Vector2.Distance(handPalm,palm);
+   float gain=Mathf.Lerp(8,37,Mathf.InverseLerp(3,46,drift));
+   if(fresh)handPalm=palm;
+   else if(drift>2.4f)handPalm=Vector2.Lerp(handPalm,palm,1-Mathf.Exp(-dt*gain));
+   handTip=handPalm;
+   palmCursor=Settings.handRequireV&&f.spread;
+   // Spread is a valid starting pose, never the closing signal. Requiring
+   // a second half-open pose made high GrabOpen calibrations nearly unusable.
+   handNear=HandTarget(handTip,handArmed&&!fresh?15:7);
    if(handGrip){
     handReleased=f.gap>GrabOpen?handReleased+dt:0;
-    if(handReleased>.11f)ResetHands();
+    if(handReleased>.11f)ResetHands(true);
     return;
    }
    if(now<handCooldown||dragging||controlsVisible||desktopExpanded||avatarLoading||TaskBusy||taskSequence!=null||
       planOpen||room!=null||nearScene!=null||encore!=null||holdDialoguePose||mind.State=="Fall"||now<landingUntil||
       motions.ManualBusy||ComplaintPoseActive||dialogueWalk!=null||stage!=null){
-    ClearFlickAim();StopFinger();aimTime=handPinch=0;handArmed=false;return;
+    CancelFlickAim("角色正在执行其他动作",now);StopFinger();ResetGripIntent();GripHint("角色正在执行其他动作",now);return;
    }
-   if(AimFlick(f,Map(f.mx,f.my),palm,now,dt))return;
-   if(f.pinchBlocked&&f.gap<.36f&&handNear){
-    handPinch=0;qualityHint="请让食指和拇指指尖接触，避免前后错开";qualityUntil=now+.3f;
-    handArmed=false;aimTime=0;return;
-   }
-   if(!handNear||f.victory||f.pointing||now-aimLast>.42f){handArmed=false;aimTime=0;}
-   if(handNear&&!f.victory&&!f.pointing&&!f.pinchBlocked&&f.gap>GrabOpen-.02f){
-    if(now-aimLast>.13f)aimTime=0;
-    aimLast=now;aimTime+=Mathf.Min(dt,.045f);
-    openIndex=f.gap;
-    handArmed=aimTime>=.12f;
+   // Absorb a small palm shift only after contact started on the pet.
+   if(handPinch>0&&now-lastContact<=.14f&&HandTarget(gripAnchor,15)&&HandTarget(handTip,24))
+    handNear=true;
+   if(AimFlick(f,palm,now,dt)){
+    ResetGripIntent();
+    if(!loadVisible&&!Flicking)GripHint(f.ambiguous?"两指太近，请稍微分开食指和中指":"弹指保护中",now);
+    return;
    }
    FingerInput(f,Map(f.fx,f.fy),now,dt);
-   if(f.pointing||f.victory){handPinch=0;return;}
-   handPinch=ClosingGrip(f,now)&&f.gap<(handPinch>0 ? Mathf.Min(.36f,GrabClose+.05f) : GrabClose)?handPinch+Mathf.Min(dt,.045f):0;
-   if(handPinch>=GrabHold){
+   if(!handNear){ResetGripIntent();GripHint("将掌心光圈移到粉框内",now);return;}
+   if(f.victory||(f.pointing&&Settings.handFingerTouch)){
+    ResetGripIntent();GripHint("退出指向姿势再捏合",now);return;
+   }
+   bool leading=IndexLeads(f,now);
+   if(f.middleGap<FlickTouch+.15f&&f.gap>Mathf.Max(.44f,f.middleGap+.10f)&&!leading){
+    ResetGripIntent();GripHint("中指靠近拇指中，食指捏合时请分开中指",now);return;
+   }
+   qualityUntil=0;
+   if(now-lastContact>.14f)handPinch=0;
+   if(f.pinchBlocked){
+    GripHint("指尖前后错开，请调整角度",now);return;
+   }
+   aimTime=Mathf.Min(.12f,aimTime+Mathf.Min(dt,.045f));
+   handArmed=aimTime>=.06f;
+   if(f.gap>=.46f&&(now-lastOpen>.85f||f.gap>=openIndex-.025f)){
+    openIndex=f.gap;openMiddle=f.middleGap;lastOpen=now;
+   }
+   if(f.spread||f.gap>=(handPinch>0?Mathf.Min(.36f,GrabClose+.05f):GrabClose)){
+    if(f.gap>.42f)handPinch=0;
+    return;
+   }
+   // A held pinch can recover without opening again, but not on a
+   // three-finger overlap or a loaded middle finger.
+   if(!leading&&f.middleGap<Mathf.Max(.41f,f.gap+.14f)){
+    handPinch=0;GripHint("稍微松开中指，保持食指捏合",now);return;
+   }
+   if(handPinch<=0){gripAnchor=handPalm;gripLimit=leading?GrabHold:.22f;}
+   handPinch+=Mathf.Min(dt,.045f);lastContact=now;
+   if(handArmed&&handPinch>=gripLimit){
     handGrip=true;handVelocity=Vector2.zero;handCatch=BackGripOnScreen();
     BeginDrag(handCatch);UpdateDrag(handCatch+Vector2.down*6);
     handReleased=0;return;
@@ -323,7 +413,7 @@ namespace Mori {
    float rate=Mathf.Lerp(12,38,Mathf.InverseLerp(2,42,delta));
    if(delta>1.3f)finger=Vector2.Lerp(finger,pos,1-Mathf.Exp(-dt*rate));
    fingerAt=now;fingerPoint=true;
-   if(now-fingerStart<.18f||!CanFingerContact||now<nextFingerTouch){
+   if(!Settings.handFingerTouch||now-fingerStart<.18f||!CanFingerContact||now<nextFingerTouch){
     strokeActive=pokeArmed=false;faceDwell=0;return;
    }
    float radius=FaceRadius;
@@ -376,11 +466,12 @@ namespace Mori {
   Vector2 hintCenter,hintVelocity;
   bool hintVisible;
   void SmoothHandHint(){
-   bool intent=loadVisible||PointVisible||handNear||handArmed;
+   bool intent=gestureAwake||loadVisible||PointVisible||handNear||handArmed;
    bool show=intent&&!Flicking&&(!Settings.handRequireV||gestureAwake)&&Settings.handEnabled&&
-    Time.unscaledTime-handSeen<=.18f&&!handGrip&&!controlsVisible;
+    (Time.unscaledTime-handSeen<=.18f||flickLatch.Active)&&!handGrip&&!controlsVisible;
    if(!show){hintVisible=false;return;}
-   var target=loadVisible?loadPoint:PointVisible?finger:handTip;
+   var target=loadVisible?loadPoint:handPinch>0?gripAnchor:PointVisible&&Settings.handFingerTouch?finger:handPalm;
+   if(loadVisible){hintCenter=target;hintVelocity=Vector2.zero;hintVisible=true;return;}
    float distance=Vector2.Distance(target,hintCenter);
    if(!hintVisible||distance>W*.32f){
     hintCenter=target;hintVelocity=Vector2.zero;
@@ -393,11 +484,11 @@ namespace Mori {
   void DrawHandHint(){
    if(!hintVisible||room!=null||nearScene!=null||encore!=null)return;
    var center=hintCenter;
-   float progress=loadVisible?loadTime/ChargeTime:handPinch/GrabHold;
+   float progress=loadVisible?loadTime/ChargeTime:handPinch/gripLimit;
    Color original=GUI.color;
    for(int i=0;i<24;i++){
     float a=i*Mathf.PI/12;
-    GUI.color=PointVisible?new Color(.32f,1,.77f,.92f):i<progress*24?Color.white:handArmed?new Color(1,.49f,.32f,.96f):new Color(.27f,.82f,1,.87f);
+    GUI.color=PointVisible&&!handArmed?new Color(.32f,1,.77f,.92f):i<progress*24?Color.white:handArmed?new Color(1,.49f,.32f,.96f):new Color(.27f,.82f,1,.87f);
     if(loadVisible)GUI.color=progress>=1?new Color(1,.78f,.17f,1):i<progress*24?Color.white:new Color(.72f,.42f,1,1);
     GUI.DrawTexture(new Rect(center.x+Mathf.Sin(a)*10-1,center.y-Mathf.Cos(a)*10-1,2.4f,2.4f),Texture2D.whiteTexture);
    }

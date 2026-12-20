@@ -3,6 +3,7 @@ using UnityEngine;
 namespace Mori {
  public sealed partial class So1MateApp {
   enum FlickPhase { None, Air, Down, Rise, Return }
+  string flickTicket;
   FlickPhase flickPhase;
   bool Flicking=>flickPhase!=FlickPhase.None;
   bool FlickJog=>flickPhase==FlickPhase.Return;
@@ -12,16 +13,31 @@ namespace Mori {
   bool flickCameraApplied;
   Vector3 flickSavedCamera;
   FlickPhase flickLogged;
-  const float ThrowDepth=3.55f;
-  void ProjectFlick(float fraction,float lift){
-   flickDepth=ThrowDepth*fraction;
-   flickLift=lift;
-   // A distant lens at either end blends back into the desktop's orthographic view.
-   flickCameraDistance=1/Mathf.Lerp(.006f,.2f,Mathf.SmoothStep(0,1,fraction*3.5f));
-   float size=flickCameraDistance/(flickCameraDistance+flickDepth);
-   feet=new Vector2(flickOrigin.x,flickOrigin.y-flickHorizon*(1-size)-lift*size);
+  const float ThrowDepth=5.9f,ImpactTime=.78f;
+  float flickSize,flickRise,flickRate;
+  string flickMood,flickFace;
+  Vector2 flickGround,flickPoint;
+  void ApplyImpact(string ticket,CoreDecision r){
+   if(flickTicket!=ticket||flickPhase!=FlickPhase.Air||r==null||r.kind!="recorded"||
+      !(r.duration>=.3f&&r.duration<=3&&r.strength>=.65f&&r.strength<=1.3f))return;
+   switch(r.intent){
+    case "startled":case "sulk":case "tired":case "playful":case "protest":break;
+    default:return;
+   }
+   flickMood=r.intent;flickRise=ImpactTime+r.duration;flickRate=r.strength;flickRun=1.94f/flickRate;
+   flickFace=flickMood=="playful"?null:ContactFace(flickMood=="startled"?"impact":flickMood=="protest"?"annoyed":flickMood=="sulk"?"pout":"puzzled");
   }
-  Vector3 FlickWorld()=>World(flickOrigin-Vector2.up*flickLift)+Vector3.forward*flickDepth;
+  void ProjectFlick(float fraction,float lift){
+   flickDepth=ThrowDepth*fraction;flickLift=lift;
+   // Keep the lens fixed through flight. Ease to parallel projection near the desktop plane.
+   flickCameraDistance=1/Mathf.Lerp(.006f,1/5.55f,Mathf.SmoothStep(0,1,fraction/.085f));
+   flickSize=flickCameraDistance/(flickCameraDistance+flickDepth);
+   float side=flickSign*Mathf.Clamp((flickSign>0?W-flickOrigin.x:flickOrigin.x)-FaceRadius,0,55);
+   flickPoint=flickOrigin+Vector2.right*(side*fraction)-Vector2.up*lift;
+   feet=Vector2.Lerp(flickOrigin-Vector2.up*flickHorizon,flickPoint,flickSize);
+   flickGround=feet+Vector2.up*(lift*flickSize);
+  }
+  Vector3 FlickWorld()=>World(flickPoint)+Vector3.forward*flickDepth;
   void RenderFlick(Camera cam){
    if(!Flicking||cam!=camera3d||flickCameraApplied||nearScene!=null||!cam.orthographic)return;
    var horizon=flickOrigin-Vector2.up*flickHorizon;
@@ -54,7 +70,23 @@ namespace Mori {
   float loadMiddle,loadIndex;
   readonly FlickLatch flickLatch=new FlickLatch();
   void ClearFlickAim(){flickLatch.Reset();loadSamples=0;loadTime=0;loadVisible=false;loadLast=-10;}
-  bool AimExpired(float now)=>flickLatch.Active?flickLatch.Expired(now):now-loadLast>FlickReleaseWindow;
+  float flickGuardUntil,flickNoticeUntil;
+  string flickNotice;
+  void CancelFlickAim(string reason,float now){
+   if(flickLatch.Active||loadSamples>0){
+    flickNotice="弹指取消 · "+reason;flickNoticeUntil=now+1.55f;
+    flickGuardUntil=now+.22f;
+    handArmed=false;handPinch=aimTime=0;
+   }
+   ClearFlickAim();
+  }
+  void ExpireAim(float now){
+   if(!loadVisible)return;
+   if(flickLatch.Active){
+    var why=flickLatch.Expiry(now);
+    if(why!=null)CancelFlickAim(why,now);
+   }else if(now-loadLast>FlickReleaseWindow)CancelFlickAim("蓄力中断",now);
+  }
   // The mirror draws a rectangle and 7 px fingertip disks at 640 x 480.
   // Test the same shapes in mirror coordinates, including their corners.
   bool HandTarget(Vector2 point,float radius){
@@ -63,12 +95,29 @@ namespace Mori {
    float dy=Mathf.Max(0,Mathf.Max(face.y-r-point.y,point.y-feet.y-4))*403.2f/Ground();
    return dx*dx+dy*dy<=radius*radius;
   }
-  bool AimFlick(HandFrame f,Vector2 middle,Vector2 palm,float now,float dt){
+  // Local screen units, positive Y down. Pull the pointer onto the nearest
+  // edge, never toward the face center. A slightly larger exit band avoids
+  // losing a partly charged flick to a couple of noisy frames.
+  bool SnapPalm(Vector2 filtered,Vector2 raw,bool holding,out Vector2 point){
+   Vector2 face=HandFace();
+   float r=FaceRadius*FlickRadius;
+   var edge=new Vector2(Mathf.Clamp(filtered.x,face.x-r,face.x+r),Mathf.Clamp(filtered.y,face.y-r,feet.y+4));
+   float limit=Mathf.Clamp(r*.46f,14,29)*(holding?1.38f:1);
+   bool near=(filtered-edge).sqrMagnitude<=limit*limit;
+   // Don't build charge on a stale filtered position while moving away.
+   bool hit=near&&(raw-filtered).sqrMagnitude<=(limit+18)*(limit+18);
+   point=hit?edge:filtered;
+   return hit;
+  }
+  bool AimFlick(HandFrame f,Vector2 palm,float now,float dt){
    if(Flicking)return true;
    flickLatch.Touch=FlickTouch;
    flickLatch.Release=FlickRelease;
-   if(AimExpired(now)||now<flickUntil||perched||placedHigh||FlickPause!=null||
-      (mind.State!="Idle"&&mind.State!="Look")||activeDesktopRest!=null||!Settings.handEnabled)ClearFlickAim();
+   ExpireAim(now);
+   bool blocked=now<flickUntil||perched||placedHigh||FlickPause!=null||
+      (mind.State!="Idle"&&mind.State!="Look")||activeDesktopRest!=null||!Settings.handEnabled;
+   if(blocked&&loadVisible){CancelFlickAim("角色暂时无法互动",now);return true;}
+   if(now<flickGuardUntil)return true;
    // A quick release can begin before the progress bar fills. Require
    // consecutive on-target contacts and a clearly independent middle finger.
    if(!flickLatch.Active&&!f.cocked&&loadSamples>=2&&loadTime>=.065f&&
@@ -78,11 +127,15 @@ namespace Mori {
    if(flickLatch.Active){
     handArmed=false;handPinch=aimTime=0;
     var signal=flickLatch.Step(now,f.middleGap,f.gap,f.ambiguous);
-    if(signal==FlickLatch.Result.Cancel||Vector2.Distance(loadPalm,palm)>W*.23f){
-     ClearFlickAim();return true;
+    if(signal==FlickLatch.Result.Cancel||Vector2.Distance(loadPalm,palm)>Mathf.Clamp(FaceRadius*2.75f,90,165)){
+     CancelFlickAim(signal==FlickLatch.Result.Cancel?flickLatch.Reason:"掌心移出锁定范围",now);return true;
     }
-    if(signal==FlickLatch.Result.Fire)LaunchFlick(middle);
+    if(signal==FlickLatch.Result.Fire)LaunchFlick();
     return true;
+   }
+   // Reserve a short gap in a partial charge. Never convert it to a grab.
+   if(loadVisible&&!f.cocked&&now-loadLast<=FlickReleaseWindow){
+    handArmed=false;handPinch=aimTime=0;return true;
    }
    // A fold of the middle finger often accompanies an index pinch.
    // Only a previously targeted open hand may close in that pose.
@@ -98,10 +151,9 @@ namespace Mori {
     StopFinger();handArmed=false;aimTime=handPinch=0;
     if(now<flickUntil||perched||placedHigh||FlickPause!=null||activeDesktopRest!=null||
        (mind.State!="Idle"&&mind.State!="Look"))return true;
-    if(!loadVisible){loadPoint=middle;loadTime=0;}
-    loadPoint=Vector2.Lerp(loadPoint,middle,1-Mathf.Exp(-dt*26));
-    float grace=loadTime>0?10f:7f;
-    if(!HandTarget(loadPoint,grace)||!HandTarget(middle,grace+2)){
+    if(!loadVisible)loadTime=0;
+    flickNoticeUntil=0;
+    if(!SnapPalm(handPalm,palm,loadTime>0,out loadPoint)){
      loadTime=0;loadSamples=0;
     }else{
      if(now-loadLast>.105f){loadTime=0;loadSamples=0;}
@@ -113,23 +165,24 @@ namespace Mori {
     return true;
    }
    loadSamples=0;loadTime=0;
-   if(f.spread||Vector2.Distance(loadPalm,palm)>W*.085f)ClearFlickAim();
+   if(f.spread||Vector2.Distance(loadPalm,palm)>W*.085f)CancelFlickAim("手掌移开",now);
    return true;
   }
-  void LaunchFlick(Vector2 middle){
-    float delta=middle.x-loadPoint.x;
-    flickSign=Mathf.Abs(delta)>30?Mathf.Sign(delta):(loadPoint.x<feet.x?1:-1);
+  void LaunchFlick(){
+    flickSign=loadPoint.x<feet.x?1:-1;
     ClearFlickAim();
     StopContact();StopFinger();motions.Stop("被弹开");handArmed=false;
     flickOrigin=feet;flickOrigin.y=Ground();
-    flickRun=1.98f;flickHorizon=Mathf.Min(315,Ground()*.44f);
+    flickMood="neutral";flickFace=null;flickRate=1;flickRise=1.46f;flickRun=1.94f;flickTime=0;flickHorizon=Mathf.Min(315,Ground()*.44f);
     flickLogged=FlickPhase.None;flickPace=0;
     Camera.onPreCull+=RenderFlick;Camera.onPostRender+=RestoreFlick;
-    flickStart=Time.time;
+    flickTicket=System.Guid.NewGuid().ToString("N");
+    flickStart=Time.time;ProjectFlick(0,0);
     SetFlick(FlickPhase.Air,"被弹飞了！");
   }
   void SetFlick(FlickPhase phase,string reason){
    if(flickPhase==phase)return;
+   BodyFeedback(flickTicket,"flick",phase.ToString());
    flickPhase=phase;
    mind.Set("Flick",reason,10);
    if(desktop.IsolatedContact)Debug.Log("FLICK "+phase+" "+feet);
@@ -144,6 +197,7 @@ namespace Mori {
     if(feet.y<Ground()-3)StartFall("收住动作，落回桌面。");
     else mind.Set("Idle",complete?"爬起来跑回原处了。":"停下来。",3);
    }
+   BodyFeedback(flickTicket,"flick",complete?"returned":"cancelled");flickTicket=null;
    if(desktop.IsolatedContact)Debug.Log("FLICK end complete="+complete+" "+feet);
   }
   void TickFlick(){
@@ -154,36 +208,87 @@ namespace Mori {
       desktop.EscapeDown()||Input.GetKeyDown(KeyCode.Escape)){EndFlick(false);return;}
    flickTime=Time.time-flickStart;
    float t=flickTime;
-   if(t<.65f){
-    float u=t/.65f;
-    ProjectFlick(u*(1.22f-.22f*u),4*u*(1-u)*Mathf.Min(167,Ground()*.29f));
-   }else if(t<1.96f){
-    ProjectFlick(1,Mathf.Sin(Mathf.PI*Mathf.Clamp01((t-.65f)/.22f))*15);
-    if(t<1.22f)SetFlick(FlickPhase.Down,"跌坐在地，缓一下。");
+   float jog=flickRise+.76f;
+   if(t<ImpactTime){
+    float u=Mathf.InverseLerp(.09f,ImpactTime,t);
+    ProjectFlick(u*(1.52f-.52f*u),4*u*(1-u)*Mathf.Min(168,Ground()*.28f));
+   }else if(t<jog){
+    float impact=Mathf.Clamp01((t-ImpactTime)/.215f);
+    ProjectFlick(1,4*impact*(1-impact)*10);
+    if(t<flickRise)SetFlick(FlickPhase.Down,"跌坐在地，缓一下。");
     else SetFlick(FlickPhase.Rise,"撑着地爬起来。");
    }else{
     SetFlick(FlickPhase.Return,"小跑回来。");dir=0;
-    float u=t-1.96f;
+    float u=t-jog;
     if(u>=flickRun){EndFlick(true);return;}
-    // Constant-speed middle with matched acceleration and braking ramps.
+    const float ramp=.3f;
     float rem=flickRun-u;
-    float x=u<.16f?u*u/.32f:rem<.16f?flickRun-.16f-rem*rem/.32f:u-.08f;
-    flickPace=Mathf.Clamp01(Mathf.Min(u,rem)/.16f);
-    ProjectFlick(1-x/(flickRun-.16f),0);
+    float x=u<ramp?u*u/(2*ramp):rem<ramp?flickRun-ramp-rem*rem/(2*ramp):u-ramp/2;
+    flickPace=Mathf.Clamp01(Mathf.Min(u,rem)/ramp);
+    ProjectFlick(1-x/(flickRun-ramp),0);
    }
   }
+  float TurnAway=>Mathf.SmoothStep(0,1,(flickTime-1.03f)/.3f)*(1-Mathf.SmoothStep(0,1,(flickTime-flickRise+.42f)/.37f));
+  Vector2 FlickGaze(){
+   float away=flickMood=="protest"?TurnAway:0;
+   return new Vector2(flickSign*(away*1.2f-.28f),flickTime<.9f?-.45f:flickMood=="tired"?-.55f:.32f);
+  }
   void FlickPose(ref PetBody.ScreenPose body,ref ContactPose contact,ref float nod){
-   float t=flickTime;
+   float t=flickTime,r=flickRise;
    float Ramp(float a,float b)=>Mathf.SmoothStep(0,1,Mathf.InverseLerp(a,b,t));
-   float air=Ramp(0,.13f)*(1-Ramp(.5f,.75f));
-   float down=Ramp(.47f,.77f)*(1-Ramp(1.22f,1.76f));
-   float push=Ramp(1.16f,1.52f)*(1-Ramp(1.56f,1.95f));
+   float brace=Ramp(0,.08f)*(1-Ramp(.08f,.18f));
+   float air=Ramp(.07f,.24f)*(1-Ramp(.48f,.8f));
+   float down=Ramp(.52f,.83f)*(1-Ramp(r+.1f,r+.6f));
+   float push=Ramp(r,r+.29f)*(1-Ramp(r+.33f,r+.74f));
+   float hit=Ramp(.73f,.84f)*(1-Ramp(.84f,1.08f));
+   float away=flickMood=="protest"?TurnAway:0;
    body.flickAir=air;body.flickDown=down;body.flickPush=push;
-   body.bend=-19*air-10*down+31*push;
-   body.twist=-flickSign*(4*air+3*down);
-   contact.lean=-flickSign*(5*air+4*down);nod+=12*down+8*push;
-   contact.blink=Mathf.Max(Mathf.Sin(Mathf.PI*Mathf.Clamp01(t/.21f)),Ramp(.53f,.66f)*(1-Ramp(.82f,1.03f)));
-   contact.face=ContactFace("pout");contact.weight=.78f*Ramp(.9f,1.13f)*(1-Ramp(1.62f,1.92f));
+   body.flickYaw=flickSign*(27*air+32*down+19*away+11*push);
+   body.bend=7*brace-24*air-8*down+12*push+14*hit;
+   body.twist=-flickSign*(5*air+7*down-6*push);
+   contact.lean=-flickSign*(7*air+5*down-4*push+6*away);
+   nod+=9*down+8*push+11*hit+(flickMood=="tired"?13: flickMood=="sulk"?-12:0)*TurnAway;
+   contact.blink=Mathf.Max(Ramp(0,.075f)*(1-Ramp(.12f,.24f)),Ramp(.67f,.78f)*(1-Ramp(.91f,1.1f)));
+   float hold=(flickMood=="startled"?Ramp(.18f,.32f)*(1-hit):Ramp(.94f,1.21f))*(1-Ramp(r+.21f,r+.65f));
+   contact.face=flickFace;contact.weight=flickFace==null?0:hold*(flickMood=="protest"?1:.81f);
+   if(flickMood=="playful")contact.smile=hold;
+  }
+  SpriteRenderer footprint;
+  float shadowOpacity;
+  void DisposeContactShadow(){
+   if(!footprint)return;
+   Destroy(footprint.sprite.texture);Destroy(footprint.sprite);Destroy(footprint.gameObject);
+  }
+  void TickContactShadow(){
+   int mode=Settings.display.shadowMode;
+   bool show=mode!=1&&!perched&&!placedHigh&&!Settings.focus&&room==null&&nearScene==null&&
+    (mode==2||Flicking||dragging||mind.State=="Fall"||mind.State=="Land"||mind.State=="Walk"||requestedFocusJog);
+   shadowOpacity=Mathf.MoveTowards(shadowOpacity,show?1:0,Time.deltaTime*(show?10:4));
+   if(shadowOpacity<=0){if(footprint)footprint.enabled=false;return;}
+   if(!footprint){
+    var map=new Texture2D(128,48,TextureFormat.RGBA32,false){wrapMode=TextureWrapMode.Clamp};
+    for(int y=0;y<48;y++)for(int x=0;x<128;x++){
+     float u=(x-63.5f)/64,v=(y-23.5f)/24,d=u*u+v*v;
+     map.SetPixel(x,y,new Color(1,1,1,Mathf.Max(0,Mathf.Exp(-3.8f*d)-.023f)));
+    }
+    map.Apply(false,true);
+    footprint=new GameObject("Contact penumbra").AddComponent<SpriteRenderer>();
+    footprint.sprite=Sprite.Create(map,new Rect(0,0,128,48),new Vector2(.5f,.5f),95,0,SpriteMeshType.FullRect);
+    footprint.sortingOrder=-100;
+   }
+   footprint.enabled=true;
+   float size=Flicking?flickSize:1;
+   float altitude=Mathf.Clamp01((Flicking?flickLift:Ground()-feet.y)/165);
+   float spread=Flicking?Mathf.Clamp01(1-Mathf.Abs(flickTime-.84f)/.19f):0;
+   float seat=Flicking?Mathf.SmoothStep(0,1,(flickTime-.56f)/.25f)*(1-Mathf.SmoothStep(0,1,(flickTime-flickRise)/.55f)):0;
+   var pos=(Flicking?flickGround:new Vector2(feet.x,Ground()))-Vector2.up*(4*size);
+   // Project the receiver behind the mesh without changing its apparent ground point.
+   float z=(Flicking?flickDepth:0)+1.8f,ratio=Flicking?1+z/flickCameraDistance:1;
+   var horizon=flickOrigin-Vector2.up*flickHorizon;
+   footprint.transform.position=World(horizon+(pos-horizon)*ratio)+Vector3.forward*z;
+   float width=FaceRadius*(3.1f+1.24f*seat+.65f*spread+1.5f*altitude);
+   footprint.transform.localScale=new Vector3(width/128,width/255,1)*(ratio*size);
+   footprint.color=new Color(.075f,.085f,.15f,shadowOpacity*(.34f+.08f*spread-.24f*altitude));
   }
  }
 }

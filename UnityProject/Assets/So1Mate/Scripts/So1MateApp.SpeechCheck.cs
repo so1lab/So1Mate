@@ -124,6 +124,10 @@ namespace Mori {
     using var frames=new SpeechFrameWriter(dir,records);
     foreach(string prompt in prompts){
      round++;liveModelReply=null;
+     if(Environment.GetEnvironmentVariable("SO1MATE_QA_TOUCH")=="1")yield return TouchScene(round);
+     if(Environment.GetEnvironmentVariable("SO1MATE_QA_STORY")=="1")yield return StoryScene(round);
+     if(Environment.GetEnvironmentVariable("SO1MATE_QA_DRIVE")=="1")yield return DriveScene(round);
+     if(Environment.GetEnvironmentVariable("SO1MATE_QA_P7")=="1")yield return CoordinatorScene(round,root);
      int reused=v.PreparationHits;
      Debug.Log($"FILM request {round} at {tap.count}");
      HandleControl(new ControlRequest{action="chat",text=prompt});

@@ -176,12 +176,12 @@ namespace Mori {
    }
    bool story=!string.IsNullOrEmpty(offer.reviewId);
    if(story&&!StoryValid(offer.reviewId,offer.kind))return;
-   var item=RecentLife()?.LastOrDefault();
+   var item=RecentLife()?.LastOrDefault(x=>!offer.freshExperience||x.ticket==offer.ticket);
    var b=CurrentLifeView?.interests?.FirstOrDefault(x=>x.kind==offer.kind);
    if(offer.personal&&(!DiaryAI||!WishesEnabled||CurrentLifeView?.wish?.phase!="done"||
      CurrentLifeView.wish.kind!=offer.kind||Diary?.traits?.Any(t=>t.topic==offer.kind)!=true))return;
    if(item==null||item.ticket!=offer.ticket||item.kind!=offer.kind||item.result!="已完成"||
-      Time.realtimeSinceStartup-item.at>80||b==null||b.signal<0||b.completed<(offer.personal||story?1:2)||!story&&b.benefit<.045f)return;
+      Time.realtimeSinceStartup-item.at>(offer.freshExperience?180:80)||b==null||b.signal<0||b.completed<(offer.personal||story||offer.freshExperience?1:2)||!story&&b.benefit<.045f)return;
    string effect=item.kind switch{
     "observe"=>"好奇心得到一点满足","window"=>"换个地方坐过，感觉轻松了些",
     "nap"=>"打过盹后精神好了一点","sit"=>"坐过一会儿，感觉放松了些",
@@ -262,6 +262,7 @@ namespace Mori {
     var owner=new ResponseRecord{id=Guid.NewGuid().ToString("N"),traceId=item?.ticket??e.id,parentId=e.id,personaId=e.persona,goal="主动分享",delivery="normal",
      actionResult="none",expressionResult="none"};
     DeliverShare(owner,line,result.reply,facts);
+    if(qaDrive)Debug.Log("B7 shown "+line+" face="+owner.expression+" action="+owner.action+" source="+facts.action+" why="+facts.interest);
     desktopReplyAutoDismiss=true;
     if(item!=null)item.sharedFeeling=facts.effect;
     session.AppendShare(line);

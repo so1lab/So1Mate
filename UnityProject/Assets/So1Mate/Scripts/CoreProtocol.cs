@@ -1,6 +1,21 @@
 using System;
 namespace Mori {
+ [Serializable] public sealed class CompanionFrame {
+  public string handMode; public string[] touch;
+  public string[] chronicle;
+  public int revision;
+  public string drive,driveReason,opportunity,appraisal,drivePhase;
+  public string scanResult,interruptedBody,recovery,priorLife,priorMotive,priorResult;
+  public string persona,avatar,posture,activityId,activity,reason,progress,operationId,operation,status,observation,turn;
+  public bool held,quiet,chat,manual,task,recovering;
+ }
+ [Serializable] public sealed class CompanionIntent {
+  public int revision;
+  public string focus,body,voice,work,reason,subject;
+  public bool allowLife,waitForBody;
+ }
  [Serializable] public sealed class CoreEvent {
+  public CompanionFrame frame;
   public int version=1;
   public string traceId,parentId;
   public string id,kind,context,persona,avatar,tone,state,text,selection,outcome,topicBridge,topicTicket;
@@ -22,6 +37,7 @@ namespace Mori {
   public bool eligible;
  }
  [Serializable] public sealed class LifeInput {
+  public bool motivationV1;
   // A temporary reference, never a transcript or a persistent user preference.
   public string conversationRef;
   public int conversationTurns;
@@ -35,6 +51,7 @@ namespace Mori {
   public string running,attention,description;
  }
  [Serializable] public sealed class LifeChoice {
+  public string motivation;
   public bool planned;
   public string inquiryId;
   public string wishId;
@@ -44,11 +61,16 @@ namespace Mori {
   public string habitContext;
  }
  [Serializable] public sealed class LifeShare {
+  public bool freshExperience;
   public string conversationRef,engagement;
   public string ticket,kind,reason,reviewId,topicSource,lens,bridge,theme;
   public bool personal;
  }
  [Serializable] public sealed class CoreDecision {
+  public bool touchValid;
+  public string[] touch;
+  public string[] chronicle;
+  public int coordinationVersion; public CompanionIntent next;
   public bool displayReceipts;
   // Optional hello policy. No new request kinds or implicit permissions.
   public int delegationVersion,automaticSteps,readRetries,toolPlanVersion;

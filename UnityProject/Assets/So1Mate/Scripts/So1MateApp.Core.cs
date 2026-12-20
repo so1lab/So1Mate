@@ -70,12 +70,16 @@ namespace Mori {
    if(tickPending||ControlsRecovery||Time.unscaledTime<nextCoreTick)return;
    nextCoreTick=Time.unscaledTime+.55f;tickPending=true;
    TrackShareAnswer();
-   var e=Observe("tick");e.available=FreeToRoam;e.near=near;
+   var e=Observe("tick");if(Coordinated)e.frame=ReadFrame();e.available=FreeToRoam;e.near=near;
    if(LifeEnabled){e.available=CanChooseLife;e.life=PerceiveLife(near,e.available);}
+   if(qaDrive&&e.life!=null&&Time.unscaledTime<qaBusyUntil){e.life.task=true;e.life.canShare=false;}
    var offered=desktop.LastExternal.Handle;
    float stamp=mind.Until;
    emotionCore.Send(e,r=>{
     tickPending=false;
+    if(e.frame!=null&&r?.next!=null&&e.frame.revision!=worldRevision&&r.kind is ("life" or "life_share" or "pose")){
+     Receipt(e,r,false);return;
+    }
     if(e.life!=null){
      AcceptLifeView(e,r);
      AcceptAttention(e,r);
@@ -94,18 +98,24 @@ namespace Mori {
     Receipt(e,r,apply);
    });
   }
+  void BodyFeedback(string ticket,string type,string phase,string detail=null){
+   if(!Coordinated||string.IsNullOrEmpty(ticket))return;
+   var e=Observe("body_feedback",ticket);e.selection=type;e.outcome=phase;e.text=detail;
+   if(type=="flick"&&phase=="Air")emotionCore.Send(e,r=>ApplyImpact(ticket,r));
+   else emotionCore.Send(e);
+  }
   void SenseLift(){
    SignalGoal("lift");
    NoteHandling("lifted");
    settlingGrip=null;
-   emotionCore.Send(Observe("lift",gripId));
+   var lifted=Observe("lift",gripId);lifted.selection=handGrip?"hand":"mouse";emotionCore.Send(lifted);
   }
   void SenseRelease(bool interrupted){
    if(gripId==null)return;
    NoteHandling(interrupted?"handling_interrupted":"released");
    RecordDrop(gripId,interrupted);
    heldSeconds=Time.time-liftStarted;
-   var e=Observe("release",gripId);e.duration=heldSeconds;emotionCore.Send(e);
+   var e=Observe("release",gripId);e.outcome=interrupted?"interrupted":"released";e.duration=heldSeconds;emotionCore.Send(e);
    settlingGrip=interrupted?null:gripId;
    if(interrupted&&WaitingActivity)EndActivity("lost_capture");
   }
@@ -115,7 +125,7 @@ namespace Mori {
    var e=Observe("settled",settlingGrip);settlingGrip=null;e.duration=heldSeconds;
    if(WaitingActivity){
     activity.due=Time.realtimeSinceStartup+.45f;
-    activity.deadline=activity.due+6;
+    activity.deadline=activity.due+(Coordinated?60:6);
    }
    SendContact(e);
   }

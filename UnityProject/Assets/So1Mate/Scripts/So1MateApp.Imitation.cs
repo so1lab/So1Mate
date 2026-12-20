@@ -2,6 +2,7 @@ using UnityEngine;
 
 namespace Mori {
  public sealed partial class So1MateApp {
+  string mirrorTicket;
   bool imitating,mirrorReady;
   float mirrorStarted,mirrorErrorUntil,mirrorHeadAt,mirrorRoll,mirrorFaceAt,mirrorBodyAt;
   Vector3 mirrorFace,mirrorBody;
@@ -53,6 +54,7 @@ namespace Mori {
     PreviewMessage("gestures");
     lessonResume=Time.unscaledTime+.6f;
    }
+   if(!enable&&mirrorTicket!=null){BodyFeedback(mirrorTicket,"mirror","ended");mirrorTicket=null;}
    imitating=enable;
    LockGestures();
    return handStatus=enable?"正在启动镜像模仿…":"已退出模仿，恢复手势识别";
@@ -101,6 +103,9 @@ namespace Mori {
   void ComposeImitation(ref PetBody.ScreenPose body,bool busy){
    if(!imitating||busy||MirrorBusy)return;
    float now=Time.unscaledTime;
+   if(mirrorTicket==null&&mirrorReady&&(now-mirrorBodyAt<.21f||now-mirrorHeadAt<.18f||mirrorL.Current(now)!=null||mirrorR.Current(now)!=null)){
+    mirrorTicket=System.Guid.NewGuid().ToString("N");BodyFeedback(mirrorTicket,"mirror","tracking");
+   }
    if(now-mirrorBodyAt<.21f)body.mirrorTorso=mirrorBody;
    if(now-mirrorHeadAt<.18f){
     body.mirrorHead=true;

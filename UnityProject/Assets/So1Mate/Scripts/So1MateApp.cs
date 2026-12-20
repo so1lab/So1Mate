@@ -53,6 +53,8 @@ namespace Mori {
    mind=new BehaviorMind();mind.Changed=OnState;mind.Set("Idle","刚刚醒来，先熟悉这里。",2);
    InitializeManagement(args);
    InitializeSpeech(args,isolatedTest);
+   if(args.Contains("--qa-palm-wake")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckPalmWake());
+   if(args.Contains("--qa-flick-film")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(FilmFlick(isolatedTest));
    emotionCore=new CoreClient(WorkerCall.CorePath,Path.Combine(profileDirectory,"Life-v2"));
    emotionCore.OnAffect=ReceiveFeeling;
    ApplyDisplaySettings();
@@ -282,6 +284,13 @@ namespace Mori {
     Debug.Log("Extension shortcut click-release and receipt check passed.");
    }
    controlsVisible=true;ringPage=RingPage.Main;ringAnchored=false;
+   if(RingLabel(RingManualIndex)!="使用说明"||!CheckRingClick(RingManualIndex)||manualProcess==null||controlsVisible){
+    Debug.LogError("Manual shortcut failed.");Application.Quit(1);yield break;
+   }
+   yield return new WaitForSecondsRealtime(.9f);
+   if(manualProcess.HasExited){Debug.LogError("Manual exited early.");Application.Quit(1);yield break;}
+   Debug.Log("Manual shortcut passed.");manualProcess.CloseMainWindow();
+   controlsVisible=true;ringPage=RingPage.Main;ringAnchored=false;
    if(RingLabel(RingHandIndex)!="手势交互"||!CheckRingClick(RingHandIndex)||handPageRequest==0||controlsVisible){
     Debug.LogError("Gesture shortcut failed.");Application.Quit(1);yield break;
    }
@@ -427,7 +436,7 @@ namespace Mori {
    PointerClose=Vector2.Distance(lifeMouse,new Vector2(feet.x,feet.y-180))<190;
    if(!Flicking){
     SenseSettled();Think(PointerClose);
-    TickActivity();TickLife();
+    PumpCoordinator();TickActivity();TickLife();
    }
    TickSocialPeer();
    TickComplaintPose();
@@ -456,7 +465,7 @@ namespace Mori {
     else if(walking&&MotionApproved(memory.Avatar(Settings.avatarId),DesktopMotions.BuiltInId(1)))motions.Play(1,_=>{},automaticWalk:true);
     else motions.StopAutomatic();
    }
-   float speed=FlickJog?148*flickPace:Mathf.Abs(feet.x-walkStartX)/Mathf.Max(.0001f,Time.deltaTime);
+   float speed=FlickJog?148*flickPace*flickRate:Mathf.Abs(feet.x-walkStartX)/Mathf.Max(.0001f,Time.deltaTime);
    if(motions.Walking){
     motions.UpdateWalkSpeed(speed,focusJog?128:54);
     pet.Root.rotation=Quaternion.Slerp(pet.Root.rotation,Quaternion.Euler(0,-dir*62,0),1-Mathf.Exp(-Time.deltaTime*8));
@@ -482,7 +491,7 @@ namespace Mori {
     var stagedArms=SeatedGestureFrame();
     var stagedBody=new PetBody.ScreenPose{bend=20*bowWeight};
     if(Flicking&&!FlickJog)FlickPose(ref stagedBody,ref contact,ref nod);
-    if(Flicking)gaze=new Vector2(0,.22f);
+    if(Flicking)gaze=FlickGaze();
     if(stage!=null&&!watchCard&&!carrying&&!maidBeat&&!complaint)
      ComposeStage(ref gaze,ref nod,ref contact,ref stagedArms,ref stagedBody);
     ComposeImitation(ref stagedBody,carrying||watchCard||maidBeat||complaint);
@@ -497,6 +506,7 @@ namespace Mori {
    }
    TickPortrait();
    TickExtensions();
+   TickContactShadow();
    TickDisplay(mouse,overPet||ui);
   }
   void BeginDrag(Vector2 mouse){
@@ -581,7 +591,8 @@ namespace Mori {
     index=index switch {
      RingFeedIndex=>0, 0=>1, 1=>2, 3=>3,
      RingFeedbackIndex=>rows, RingFunIndex=>rows+1, RingHandIndex=>rows+2, 4=>rows+3, RingExitIndex=>rows+4,
-     _=>4+index-MainNames.Length
+     RingManualIndex=>4,
+     _=>index==MainNames.Length?5:rows+5
     };
    }
    int column=index/rows;
@@ -722,7 +733,7 @@ namespace Mori {
    Say("这是本地指令 Demo，还没有接大模型。\n试试：挥手 / 睡觉 / 窗口 / 整理文件 / 撤销。",7);
   }
   void OnApplicationQuit(){
-   RemoveFlickCamera();
+   RemoveFlickCamera();DisposeContactShadow();
    StopHands();
    if(taskSequence!=null)CancelRecovery(taskSequence);
    WorkerCall.DisposeModelPipe();
@@ -736,6 +747,8 @@ namespace Mori {
    emotionCore?.Dispose();
    if(memory==null)return;
    CancelModelRequest(false);FlushResidentHistory();StopConnectors();extensionPipe?.Dispose();management?.Dispose();
+   if(manualProcess!=null&&!manualProcess.HasExited)manualProcess.CloseMainWindow();
+   manualProcess?.Dispose();
    if(feedProcess!=null&&!feedProcess.HasExited)feedProcess.CloseMainWindow();
    feedProcess?.Dispose();managementProcess?.Dispose();desktopInputProcess?.Dispose();StopResidentEntry();PlayerPrefs.Save();
   }
@@ -808,6 +821,7 @@ namespace Mori {
     case 3:SetFocus(!Settings.focus);break;
     case 4:OpenManagement();break; case RingHandIndex:OpenManagement(showHand:true);break;
     case RingFeedIndex:OpenFeed();break;
+    case RingManualIndex:OpenManual();break;
     case RingFeedbackIndex:
      controlsVisible=false;
      Application.OpenURL("https://so1lab.com/#feedback");
