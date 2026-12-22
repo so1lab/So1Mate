@@ -5,14 +5,28 @@ namespace Mori {
  [DefaultExecutionOrder(11002)]
  internal sealed class SeatedPosture : MonoBehaviour {
   Transform facing;
-  Transform head;
+  Transform head,spine;
+  Transform leftThigh,rightThigh,leftKnee,rightKnee;
+  Quaternion savedLeft,savedRight;
+  // Keep knees close and slightly to one side without changing the feet's height.
+  void SettleKnee(Transform thigh,Transform knee,float side,float weight){
+   var axis=Vector3.ProjectOnPlane(knee.position-thigh.position,Vector3.up);
+   if(axis.sqrMagnitude<1e-6f)return;
+   var target=facing.forward+facing.right*(.21f-.064f*side);
+   float degrees=Vector3.SignedAngle(axis,target,Vector3.up);
+   thigh.rotation=Quaternion.AngleAxis(Mathf.Clamp(degrees,-51,51)*weight,Vector3.up)*thigh.rotation;
+  }
   SeatedArms arms;
   AnimationState playback;
-  Quaternion headBefore;
+  Quaternion headBefore,spineBefore;
   bool changedHead;
 
   internal void Bind(UniHumanoid.Humanoid humanoid,Transform model,BodyFit fit){
-   facing=model;head=humanoid.GetBoneTransform(HumanBodyBones.Head);
+   facing=model;spine=humanoid.GetBoneTransform(HumanBodyBones.Spine);head=humanoid.GetBoneTransform(HumanBodyBones.Head);
+   leftThigh=humanoid.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
+   rightThigh=humanoid.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+   leftKnee=humanoid.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
+   rightKnee=humanoid.GetBoneTransform(HumanBodyBones.RightLowerLeg);
    arms=new SeatedArms(humanoid,fit);
   }
 
@@ -28,7 +42,8 @@ namespace Mori {
   internal void Stop(){Attend(false,null);RestoreHead();playback=null;}
   internal void RestoreHead(){
    if(!changedHead)return;
-   head.localRotation=headBefore;changedHead=false;
+   leftThigh.localRotation=savedLeft;rightThigh.localRotation=savedRight;
+   head.localRotation=headBefore;spine.localRotation=spineBefore;changedHead=false;
   }
 
   void LateUpdate(){
@@ -37,10 +52,16 @@ namespace Mori {
    float weight=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.16f,.29f,t))*
     (1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.69f,.82f,t)));
    if(weight<=.001f)return;
+   if(head==null||spine==null)return;
+   savedLeft=leftThigh.localRotation;savedRight=rightThigh.localRotation;
+   float sign=Mathf.Sign(Vector3.Dot(leftThigh.position-rightThigh.position,facing.right));
+   SettleKnee(leftThigh,leftKnee,sign,weight);SettleKnee(rightThigh,rightKnee,-sign,weight);
+   headBefore=head.localRotation;spineBefore=spine.localRotation;changedHead=true;
+   float settle=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.30f,.47f,t));
+   float lean=weight*(listening?.34f:1);
+   spine.rotation=Quaternion.Euler(2.5f*lean,lean*(4-8*settle),lean*(3-6*settle))*spine.rotation;
    arms.RestOnLegs(facing,weight,false);
-   if(head==null)return;
-   headBefore=head.localRotation;changedHead=true;
-   var look=Quaternion.AngleAxis(4+Mathf.Sin(t*7)*3,Vector3.up)*Quaternion.AngleAxis(5,Vector3.forward);
+   var look=Quaternion.Euler(2*Mathf.Sin(t*15),8-13*settle,5-4*settle);
    if(listening){
     float pulse=Mathf.Sin(Mathf.PI*Mathf.Clamp01((Time.time-cueAt)/1.08f));
     float tilt=reaction is "expect" or "idea" or "tease" or "hesitate"?7:0;

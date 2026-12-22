@@ -41,7 +41,7 @@ namespace Mori {
   public float expressionWeight;
   public int sinceChatRevision,editorHeightDip,bondRevision,faceRevision;
   public long voiceStartedTicks;
-  public bool voiceCapturing;
+  public bool voiceCapturing,voiceUnclear;
   public bool flag, enabled, closeUp, faceAnalysis, restSequence, localMotion, hasLocalMotion;
   public ModelProfile connection;
   public ReactionProfile reaction;
@@ -395,6 +395,7 @@ namespace Mori {
   public string state,reason;
  }
  [Serializable] public sealed class ResponseRecord {
+  [NonSerialized] internal bool historyExcluded;
   public SpeechReceipt speech;
   [NonSerialized] public string pendingChoice,pendingLine,valueQuestion;
   public string listenOp,postureOp,viewOp,viewKey,choiceQuote,reactionCue;
@@ -417,6 +418,7 @@ namespace Mori {
   public float moveFromX,moveToX,moveTargetX;
  }
  [Serializable] public sealed class ChatLine {
+  [NonSerialized] internal bool historyExcluded;
   public ResponseRecord response;
   public string personaId;
   public string role,text,time,source,selfChoice;
@@ -512,6 +514,8 @@ namespace Mori {
  }
  [Serializable] public sealed class ActionProfile {
   public string id,label,description,chatMode,catalogIntent;
+  public string packKey,packKind,packSection;
+  public bool packUseNormalized;
   public float speed=1;
   public int repetitions=1;
   // autonomous remains the legacy, explicit permission for external callers.

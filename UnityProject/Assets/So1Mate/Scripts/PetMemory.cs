@@ -18,6 +18,9 @@ namespace Mori {
    public List<ActionProfile> actions=new List<ActionProfile>();
    public bool dailyActionDefaultsChecked,catalogActionDefaultsChecked;
    public bool bundledViviAdded;
+   public string motionPackRevision;
+   public List<ActionProfile> shelvedMotions=new List<ActionProfile>();
+   public bool manualMotionDefaultsApplied;
    public long closeUpAfterUtcTicks;
    public List<FaceSkill> expressionSkills=new List<FaceSkill>();
    public List<MemoryItem> memories=new List<MemoryItem>();
@@ -217,6 +220,7 @@ namespace Mori {
 
   public string AssetPath(string id,string extension) {
    if(!Guid.TryParseExact(id,"N",out _))throw new ArgumentException("无效资源 ID。");
+   if(extension==".vrma"&&bundledClips.TryGetValue(id,out var bundled))return bundled;
    return Path.Combine(directory,id+extension);
   }
 

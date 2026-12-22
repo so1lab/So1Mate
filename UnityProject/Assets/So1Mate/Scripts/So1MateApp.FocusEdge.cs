@@ -88,16 +88,20 @@ namespace Mori {
     if(Mathf.Abs(feet.x-target)>.1f)return;
     focusEdgePhase=goingIn?FocusEdgePhase.None:FocusEdgePhase.Tucked;
     mind.Set(goingIn?"Idle":"FocusTucked",goingIn?"已经回到桌面。":"缩在桌边安静陪着。",4);
+    if(goingIn&&SafeDaily)StartDaily(11,null,null,dir);
     return;
    }
    if(focusEdgePhase!=FocusEdgePhase.Tucked)return;
+   // Capture mode advances by video frames even if the GPU renders faster than real time.
+   float clock=Time.captureFramerate>0?Time.time:Time.unscaledTime;
+   float dt=Time.captureFramerate>0?Time.deltaTime:Time.unscaledDeltaTime;
    var marker=FocusEdgeMarker(10);
    float distance=FocusEdgeDistance(mouse.x);
    if(distance>=0&&distance<Mathf.Lerp(32,86,focusPeek)&&mouse.y>=marker.yMin-14&&mouse.y<=marker.yMax+15)
-    focusPeekUntil=Time.unscaledTime+.47f;
-   focusPeek=Mathf.MoveTowards(focusPeek,Time.unscaledTime<focusPeekUntil?1:0,Time.unscaledDeltaTime*4.3f);
-   float tuckX=FocusSideX(Mathf.Lerp(-FocusBodyHeight*.68f,FocusBodyHeight*.12f,Mathf.SmoothStep(0,1,focusPeek)));
-   feet=new Vector2(Mathf.Lerp(feet.x,tuckX,1-Mathf.Exp(-Time.unscaledDeltaTime*11)),Ground());
+    focusPeekUntil=clock+.56f;
+   focusPeek=Mathf.MoveTowards(focusPeek,clock<focusPeekUntil?1:0,dt*3.2f);
+   float tuckX=FocusSideX(Mathf.Lerp(-FocusBodyHeight*.68f,FocusBodyHeight*.049f,Mathf.SmoothStep(0,1,focusPeek)));
+   feet=new Vector2(Mathf.Lerp(feet.x,tuckX,1-Mathf.Exp(-dt*14)),Ground());
   }
 
   bool TryPressFocusEdge(Vector2 mouse){

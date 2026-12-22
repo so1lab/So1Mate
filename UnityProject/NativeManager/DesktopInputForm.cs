@@ -208,10 +208,12 @@ internal sealed partial class DesktopInputForm : Form {
  async Task<DesktopInputState> Exchange(string action,string draft,bool restore,long started=0) {
   int rows=Math.Max(1,Math.Min(12,EditMessage(editor.Handle,0xBA,IntPtr.Zero,IntPtr.Zero).ToInt32())); // EM_GETLINECOUNT includes soft wraps.
   bool capturing=started!=0;
+  bool unclear=!capturing&&pendingUnclear&&action=="desktop_editor_draft";
+  if(unclear)pendingUnclear=false;
   int height=62+(int)Math.Ceiling(rows*editor.Font.Height*96.0/savedDpi);
   exchanging=true;
   try {
-   return await Task.Run(()=>NativePipe.Request<DesktopInputState>(pipe,new ControlRequest{action=action,id=session,text=draft,flag=restore,voiceCapturing=capturing,voiceStartedTicks=started,editorHeightDip=height},500));
+   return await Task.Run(()=>NativePipe.Request<DesktopInputState>(pipe,new ControlRequest{action=action,id=session,text=draft,flag=restore,voiceCapturing=capturing,voiceUnclear=unclear,voiceStartedTicks=started,editorHeightDip=height},500));
   } catch(IOException) {return null;}
     catch(TimeoutException) {return null;}
     catch(InvalidOperationException) {return null;}

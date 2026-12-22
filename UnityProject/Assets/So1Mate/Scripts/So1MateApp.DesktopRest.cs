@@ -5,7 +5,7 @@ namespace Mori {
  public sealed partial class So1MateApp {
   const float DesktopRestCooldown=90;
   string activeDesktopRest;
-  bool ambientDesktopRest;
+  bool ambientDesktopRest,proneDesktopRest,daydreamRest;
   int walksBeforeRest;
   float desktopRestAvailableAt;
   float groundSitScheduledAt=float.PositiveInfinity;
@@ -40,24 +40,25 @@ namespace Mori {
    var action=GroundRestAction(role);
    return CanOfferAmbientRest&&action!=null&&
     (Settings.avatarId=="builtin"||MotionApproved(memory.Avatar(Settings.avatarId),action.id))&&
-    PlayDesktopRest(action,true);
+    PlayDesktopRest(action,true,drift:role=="sit");
   }
 
-  bool PlayDesktopRest(ActionProfile action,bool ambient=false,float resumeProgress=0){
+  bool PlayDesktopRest(ActionProfile action,bool ambient=false,float resumeProgress=0,bool prone=false,bool side=false,bool drift=false){
    string role=action.desktopRestRole??PetMemory.DesktopRestRole(action.label);
    if(!RestFitsDesktop(role))return false;
-   var reason=role=="lie"?"在桌面躺一小会儿。":"在桌面坐一小会儿。";
+   drift=drift&&role=="sit"&&!prone;
+   var reason=drift?"坐在地上发呆。":prone?"趴在桌面上歇脚。":role=="lie"?"在桌面躺一小会儿。":"在桌面坐一小会儿。";
    if(!TryPlay(action.id,reason,ActionPlayback.Once,result=>{
     if(activity?.clip==action.id&&activity.phase=="running")EndActivity(result,result=="completed");
     FinishConversationSeat(result);
-    activeDesktopRest=null;ambientDesktopRest=false;
+    activeDesktopRest=null;ambientDesktopRest=proneDesktopRest=daydreamRest=false;
     if(mind.State=="Rest")mind.Set("Idle",result=="completed"?"休息好了。":"结束休息。",3);
-   },()=>motions.ResumeRest(resumeProgress))||!motions.ManualBusy)return false;
-   activeDesktopRest=action.id;ambientDesktopRest=ambient;
+   },()=>{if(drift)motions.Drift();if(prone)motions.RestOnElbows(!side);if(side)motions.ListenOnSide();motions.ResumeRest(resumeProgress);})||!motions.ManualBusy)return false;
+   activeDesktopRest=action.id;ambientDesktopRest=ambient;proneDesktopRest=prone;daydreamRest=drift;
    groundSitScheduledAt=float.PositiveInfinity;
    desktopRestAvailableAt=Time.unscaledTime+DesktopRestCooldown;
    walksBeforeRest=0;
-   if(!ambient)RememberQuickAction(action.id);
+   if(!ambient&&!prone)RememberQuickAction(action.id);
    mind.Set("Rest",reason,15);
    return true;
   }
@@ -88,7 +89,10 @@ namespace Mori {
   }
 
   bool TryDesktopRestCommand(string command,out string reply){
-   string role=command switch {
+   bool side=command is "侧躺" or "侧躺一下" or "侧躺一会" or "侧卧撑头";
+   bool drift=command is "坐地发呆" or "坐着发呆" or "坐地上发呆";
+   bool prone=side||command is "趴着晃脚" or "趴着踢腿" or "趴下" or "趴一下" or "趴一会儿" or "趴一会" or "趴着" or "趴着休息";
+   string role=prone?"lie":drift?"sit":command switch {
     "坐地上" or "坐下" or "坐一会儿" or "坐一会"=>"sit",
     "躺下" or "躺一下" or "躺一会儿" or "躺一会"=>"lie",
     _=>null
@@ -97,7 +101,7 @@ namespace Mori {
    if(role==null)return false;
    var action=GroundRestAction(role);
    if(action==null){reply="动作库里还没有这条完整的休息动作。";return true;}
-   reply=PlayDesktopRest(action)?(role=="lie"?"好，我躺一小会儿。":"好，我就在这儿坐一会儿。"):
+   reply=PlayDesktopRest(action,prone:prone,side:side,drift:drift)?(prone?"好，我趴一会儿。":role=="lie"?"好，我躺一小会儿。":"好，我就在这儿坐一会儿。"):
     "等我回到桌面底部、周围有空位了再试吧。";
    return true;
   }

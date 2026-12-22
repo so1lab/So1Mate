@@ -182,7 +182,7 @@ namespace Mori {
   }
   Stage stage;
   static readonly string stageMode=Environment.GetEnvironmentVariable("SO1MATE_PERFORMANCE")??"run";
-  bool StageFree=>!ListeningNow&&(stage?.clip!=null?CanPerform&&CanStyleFace&&!holdDialoguePose&&!placedHigh&&!motions.Walking:CanNod)&&!Settings.focus&&!QuietCompany&&DesktopChatVisible&&!desktopExpanded&&Settings.connection.desktopBubble&&
+  bool StageFree=>!ListeningNow&&(stage?.clip!=null&&dailyDone==null?CanPerform&&CanStyleFace&&!holdDialoguePose&&!placedHigh&&!motions.Walking:CanNod)&&!Settings.focus&&!QuietCompany&&DesktopChatVisible&&!desktopExpanded&&Settings.connection.desktopBubble&&
     (!motions.Busy||stage?.clip!=null)&&!carrying&&!ComplaintPoseActive&&!MaidPerformanceActive&&
     encore==null&&nearScene==null&&pendingQuestion==null&&!WatchReportOffered&&dialogueWalk==null&&
     pendingTurnCue==null&&seatedGestureOwner==null&&dialogueNodOwner==null;
@@ -388,7 +388,7 @@ namespace Mori {
    var run=stage;if(run==null)return;
    CancelNextSpeech(run);
    if(!speechPreview)StopSpeech(false,reason);
-   if(run.clip!=null){run.stopReason=reason;motions.Stop(reason);}
+   if(run.clip!=null){run.stopReason=reason;if(dailyDone!=null)EndDaily("interrupted");else motions.Stop(reason);}
    MarkInterruption(run.owner,reason);
    EndBeat(reason);
    run.owner.interruptedLine=run.line==null||run.owner.plan.segments.Length<run.fullLength;
@@ -526,7 +526,7 @@ namespace Mori {
    string face=b.tone=="neutral"?"neutral":string.IsNullOrEmpty(b.tone)?null:
     b.cue==null&&lookup==null&&EmptyCue(b.actionId)?StageFace(b.tone):PickFace(run.catalog,cue,RoleVocabulary.Tone(cue),b.expression);
    bool wantsClip=b.gesture=="clip";
-   var clip=wantsClip&&!run.usedClip&&run.posture=="standing"&&!run.catalog.still&&!Calm(run.catalog)?
+   var clip=wantsClip&&!run.usedClip&&(run.posture=="standing"||perched)&&!run.catalog.still&&!Calm(run.catalog)?
     PickMove(run.catalog,cue,b.actionId,face,clipsOnly:true):null;
    TurnEffect clipEffect=null;
    foreach(var e in run.owner.effects.Where(e=>e.state=="scheduled"&&e.id.StartsWith(run.owner.id+"/"+b.id+"/",StringComparison.Ordinal))){
@@ -584,13 +584,17 @@ namespace Mori {
     if(face!=null&&face.variantId!="neutral"){
      var f=pet.Expressions.Find(face.variantId);
      if(f!=null&&CanStyleFace){
-      float length=motions.Playback.length/Mathf.Max(.1f,motions.Playback.speed);
+      float length=clip.variant.adapter=="daily"?dailyPose.Length:motions.Playback.length/Mathf.Max(.1f,motions.Playback.speed);
       expressionPlayback.Show(f.id,f.binary?1:Mathf.Min(memory.CurrentPersona.expressionStrength,FitExpression(f,1)),Mathf.Clamp(length,1f,3.6f),false,.12f,.25f);
       run.faceId=owner.expression=f.id;owner.expressionResult="shown";face.state="started";
       face.startedUtc=effect.startedUtc;NoteExpression(f.id);
      }
     }
     StageChanged();
+   }
+   if(clip.variant.adapter=="daily"){
+    if(StartDailyHint(clip,owner,Finish))Started();else Finish("skipped");
+    return;
    }
    if(!TryPlay(clip.id,"对话演出",ActionPlayback.Once,Finish,Started))Finish("skipped");
   }

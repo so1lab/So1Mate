@@ -27,23 +27,33 @@ namespace Mori {
   Vector2 iconPoint;
   readonly List<DesktopIcon> desktopIcons=new List<DesktopIcon>();
   string startupScope,profileDirectory,bundledViviPath;
+  DesktopProfileScope profileScope;
   string ManagerPath=>Path.GetFullPath(Path.Combine(Application.dataPath,"../So1MateManager.exe"));
   bool CanPerform=>!TaskBusy&&!dragging&&!perched&&mind.State!="Fall"&&Time.time>=landingUntil&&!avatarLoading;
 
+  // Resolve once, before ClaimDesktopInstance, so the mutex and disk scope cannot diverge.
+  bool SelectProfileScope(string[] args){
+   try{
+    bool test=args.Any(a=>a.StartsWith("--qa-",StringComparison.Ordinal));
+    bool testRoot=args.Contains("--qa-profile-root");
+    string isolated=test?Environment.GetEnvironmentVariable("MORI_TEST_PROFILE"):null;
+    if(testRoot&&(!args.Contains("--qa-gesture-speech")||string.IsNullOrWhiteSpace(isolated)||!Path.IsPathFullyQualified(isolated)))
+     throw new InvalidDataException("Profile root verification requires an isolated test directory.");
+    bool directTest=test&&!testRoot&&!string.IsNullOrEmpty(isolated);
+    string root=testRoot||directTest?Path.GetFullPath(isolated):Application.persistentDataPath;
+    profileScope=new DesktopProfileScope(Path.GetFullPath(Path.Combine(Application.dataPath,"..")),
+     Application.streamingAssetsPath,bundledViviPath!=null,root,test,directTest);
+    startupScope=profileScope.DirectoryPath;
+    if(testRoot)Debug.Log($"PROFILE channel={profileScope.Channel} instance={profileScope.InstanceName} scope={startupScope}");
+    return true;
+   }catch(Exception error)when(error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException){
+    Debug.LogError("无法确定桌伴档案目录，请重新完整解压发行包。 "+error.GetType().Name);
+    enabled=false;Application.Quit(2);return false;
+   }
+  }
+
   void InitializeManagement(string[] args) {
-   startupScope=bundledViviPath==null?Application.persistentDataPath:Path.Combine(Application.persistentDataPath,"Distribution");
-   // Existing installations keep using their original profile, including absolute model and plugin paths.
-   string oldScope=Path.Combine(Path.GetDirectoryName(startupScope),"MORI Companion Public");
-   if(bundledViviPath==null&&!File.Exists(Path.Combine(startupScope,"CompanionProfile-v3","pet-profile.json"))&&
-      (File.Exists(Path.Combine(oldScope,"CompanionProfile-v3","pet-profile.json"))||File.Exists(Path.Combine(oldScope,"CompanionProfile","pet-profile.json"))))
-   {
-    startupScope=oldScope;
-    if(!args.Any(a=>a.StartsWith("--qa-",StringComparison.Ordinal)))RestoreLegacyAffinity(Path.GetFileName(oldScope));
-   }
-   if(args.Any(a=>a.StartsWith("--qa-",StringComparison.Ordinal))) {
-    string isolated=Environment.GetEnvironmentVariable("MORI_TEST_PROFILE");
-    if(!string.IsNullOrEmpty(isolated))startupScope=Path.GetFullPath(isolated);
-   }
+   if(profileScope.RestoreOldAffinity)RestoreLegacyAffinity(Path.GetFileName(startupScope));
    profileDirectory=Path.Combine(startupScope,"CompanionProfile-v3");
    try {MigratePreviousProfile();}
    catch(IOException){managerNotice="旧版档案暂时不可读取，当前使用默认设置。";}
@@ -55,6 +65,14 @@ namespace Mori {
      Debug.LogWarning("Bundled Vivi: "+error.GetType().Name);
      managerNotice="随包角色 Vivi 暂时无法安装。";
     }
+   }
+   try{
+    memory.InstallMotionPack(Application.streamingAssetsPath);
+    if(memory.ScenePackRejected)managerNotice="场景选装包不完整或版本不匹配，已加载默认动作。请重新解压配套的选装包。";
+   }
+   catch(Exception error)when(error is IOException or UnauthorizedAccessException or InvalidDataException or Newtonsoft.Json.JsonException){
+    Debug.LogWarning("Bundled motions: "+error.Message);
+    managerNotice="随包动作未完整加载，请检查安装目录后重启。";
    }
    memory.RestoreCheck();
    memory.LoadSkills("builtin",pet.Expressions.Profiles);
@@ -568,6 +586,9 @@ namespace Mori {
   async void ImportMotion(string source,bool restSequence=false) {
    string id=Guid.NewGuid().ToString("N"),path=memory.AssetPath(id,".vrma");
    try {
+    var hash=await Task.Run(()=>PetMemory.MotionHash(source));
+    var known=memory.KnownMotion(hash);
+    if(known!=null){managerNotice="动作库已有「"+known.label+"」，已保留原设置。";return;}
     await Task.Run(()=>File.Copy(source,path));
     using var data=new AutoGltfFileParser(path).Parse();
     using var importer=new VrmAnimationImporter(data);

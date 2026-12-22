@@ -76,6 +76,9 @@ namespace Mori {
    if(mind.State=="Sleep")return "打盹";
    if(conversationSeat!=null&&activeDesktopRest!=null)
     return seatLeaving?"正在起身":motions.InSeatLoop?"坐在地上":"正在坐下，还没有坐稳";
+   if(activeDesktopRest!=null&&motions.Musing)return "偏坐在地上发呆";
+   if(activeDesktopRest!=null&&motions.Paddling)return "趴着晃脚";
+   if(activeDesktopRest!=null&&proneDesktopRest)return motions.RestingOnSide?"侧卧撑着头听你说":"趴着休息";
    if(activeDesktopRest!=null)return memory.Action(activeDesktopRest)?.desktopRestRole=="lie"?"躺着休息":"地坐休息";
    if(mind.State=="Walk")return "正在行走";
    return Mathf.Abs(feet.y-Ground())<4?"站在桌面底部，脚已着地":BehaviorMind.Label(mind.State);

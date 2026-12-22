@@ -83,7 +83,7 @@ namespace Mori {
     if(b!=null&&(b.owner!=owner||b.decisions==null||b.decisions.Count>32||
      b.decisions.Any(x=>string.IsNullOrEmpty(x)||x.Length>128||x.Split('|').Length!=4)))return null;
     styleBook=b??new StyleFile{owner=owner};
-    if(b==null)foreach(var l in conversation.Where(l=>l.role=="assistant"&&l.personaId==owner))changed|=AddDecision(styleBook,l.selfChoice);
+    if(b==null)foreach(var l in conversation.Where(l=>!l.historyExcluded&&l.role=="assistant"&&l.personaId==owner))changed|=AddDecision(styleBook,l.selfChoice);
    }
    changed|=AddDecision(styleBook,delivered);
    if(changed){
@@ -177,8 +177,25 @@ namespace Mori {
    }finally{if(valuesCancel==cancel){valuesCancel=null;valueQueue.Clear();}}
   }
 
+  // The live transcript can still drive the current exchange. Exclusion sticks to
+  // the turn as well, so a delayed reply or receipt cannot cross the boundary.
+  static void ExcludeFromHistory(ChatLine line){
+   line.historyExcluded=true;
+   if(line.response!=null)line.response.historyExcluded=true;
+  }
+  void DeleteConversationFiles(){
+   File.Delete(ConversationPath+".tmp");
+   File.Delete(ConversationPath);
+  }
   void RestoreConversation(){
-   if(!Settings.saveLocalConversation)return;
+   if(!Settings.saveLocalConversation){
+    // Recover from stopping between committing the preference and unlinking the files.
+    try{DeleteConversationFiles();}
+    catch(Exception error)when(error is IOException or UnauthorizedAccessException){
+     Debug.LogWarning("Local history cleanup: "+error.GetType().Name);
+    }
+    return;
+   }
    var lines=ReadResidentHistory<ConversationFile>(ConversationPath)?.lines;
    if(lines!=null)conversation.AddRange(lines.Where(line=>line!=null&&line.text!=null).TakeLast(ConversationLineLimit));
    TrimConversation();
@@ -197,16 +214,23 @@ namespace Mori {
   void SetLocalConversation(bool enabled){
    bool previous=Settings.saveLocalConversation;
    if(previous==enabled)return;
+   // Never reactivate a stale file left by a failed or interrupted cleanup.
+   if(enabled)DeleteConversationFiles();
    Settings.saveLocalConversation=enabled;
    try {
     memory.Save();
-    if(!enabled){File.Delete(ConversationPath+".tmp");File.Delete(ConversationPath);chatHistoryDirty=false;}
+    if(!enabled)DeleteConversationFiles();
    }catch {
     Settings.saveLocalConversation=previous;
     memory.Save();
     throw;
    }
-   if(enabled)chatHistoryDirty=true;
+   chatHistoryDirty=false;
+   if(!enabled){
+    foreach(var line in conversation)ExcludeFromHistory(line);
+    if(currentResponse!=null)currentResponse.historyExcluded=true;
+    StopStyleReview();
+   }
   }
 
   void RestoreExtensionHistory(){
@@ -234,7 +258,12 @@ namespace Mori {
 
   void FlushResidentHistory(){
    if(chatHistoryDirty&&Settings.saveLocalConversation)
-    try {WriteResidentHistory(ConversationPath,new ConversationFile{lines=conversation});chatHistoryDirty=false;}
+    try {
+     var lines=conversation.Where(line=>!line.historyExcluded).ToList();
+     if(lines.Count>0)WriteResidentHistory(ConversationPath,new ConversationFile{lines=lines});
+     else DeleteConversationFiles();
+     chatHistoryDirty=false;
+    }
     catch(Exception error)when(error is IOException or UnauthorizedAccessException){Debug.LogWarning("Conversation history: "+error.GetType().Name);}
    SaveExtensionHistory();
   }

@@ -7,13 +7,12 @@ using ProcessStartInfo=System.Diagnostics.ProcessStartInfo;
 
 namespace Mori {
  public sealed partial class So1MateApp {
-  const string ResidentName=@"Local\MoriLab.MoriPet.Public.Desktop";
   EventWaitHandle residentActivate;
   Mutex appInstance;
   Process trayProcess;
 
   bool ClaimDesktopInstance(){
-   var name=bundledViviPath==null?ResidentName:@"Local\So1Lab.So1Mate.Distribution";
+   var name=profileScope.InstanceName;
    residentActivate=new EventWaitHandle(false,EventResetMode.AutoReset,name+".Activate");
    appInstance=new Mutex(true,name,out bool first);
    if(first)return true;

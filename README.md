@@ -1,15 +1,23 @@
 # 守一桌伴（So1Mate）
 
+**当前源码 · 动作包 1.2.0**　全新档案含 273 项动作。本次发行只提供主包。另有 147 项 CC0 场景动作可选装，已持有选装包的用户可将 So1Mate-Scenes 文件夹与 So1Mate.exe 放在一起，重启生效。升级保留本地动作文件。[来源、许可与升级说明](LICENSES/MOTION-PACK.md) · [逐项清单](UnityProject/Assets/StreamingAssets/So1MatePacks/manifest.json)
+
 官方行为决策核心为 **So1Mate Core**，Windows 程序为 `So1MateCore.exe`。
 
 
-**0.8.23 · Windows x64 · 公开宿主工程。** 这是一个 Unity 3D 桌宠。Unity 宿主负责鼠标交互、角色表现、桌面对话、插件授权与执行回执。根目录的 `So1MateCore.exe` 是唯一随工程提供的预编译程序，负责情绪决策、长期记忆和模型对话。可以直接使用它，也可以接入自己的核心。
+**0.8.24 · Windows x64 · 公开宿主工程。** 这是一个 Unity 3D 桌宠。Unity 宿主负责鼠标交互、角色表现、桌面对话、插件授权与执行回执。根目录的 `So1MateCore.exe` 是唯一随工程提供的预编译程序，负责情绪决策、长期记忆和模型对话。可以直接使用它，也可以接入自己的核心。
 
 ## 下载 Windows 版
 
-[下载 So1Mate 0.8.23（Windows x64）](https://github.com/so1lab/So1Mate/releases/download/v0.8.23/So1Mate-Windows-x64.zip) · [全部版本](https://github.com/so1lab/So1Mate/releases)
+[最新正式发行版](https://github.com/so1lab/So1Mate/releases/latest) · [全部版本](https://github.com/so1lab/So1Mate/releases)
 
-完整解压后运行 `So1Mate.exe`。发行包内含工装大肥鱼和 Vivi。公开源码工程默认使用 Vivi，不包含工装模型文件。两个版本均附官方核心的预编译 EXE，核心源码不公开。
+在正式发布页下载 So1Mate-Windows-x64.zip，完整解压到新目录后运行 So1Mate.exe。请以发布页的版本和说明为准。源码工程使用 Vivi 作为示例，不含守一大肥鱼的模型文件。官方核心只提供预编译 EXE。
+
+## 0.8.24 · 守一大肥鱼登场
+
+- 官方 Windows 包改用守一工作室委托 JPXxxxxx 制作的守一大肥鱼，提供 82 项表情与组合。角色模型仅供在守一桌伴内个人非商业使用，详见随包的 LICENSE-current-model.txt。发行标识只与正式包一同提供，用于沿用旧发行版的 Distribution 档案。源码构建仍使用独立的 Public 档案。
+- 关闭「保存本地对话」会清除当前档案已保存的聊天。重新开启后只保存新消息。长期记忆在「性格与记忆」中单独管理。
+- 从 0.8.23 升级请先退出旧版，备份档案后将新包解压到另一个文件夹。已有用户角色和自定义设置会保留。
 
 ## 0.8.23 · 手势抓取与弹指
 
@@ -37,7 +45,7 @@
 - **安静陪伴时偶尔动一动。** 站立陪伴时，角色可以轻轻换重心。导入合适的动作后，还能歪头托腮、侧头倾听。这类陪伴动作之间至少间隔 90 秒，保留全屏静默和「先别动」。
 - **动作权限分开设置。** 打开「管理 → 动作与行为 → 动作库」，用「自主行为」控制本机行为规则，用「扩展调用」单独授权插件。聊天选动作仍由「对话用法」控制。升级不会自动给插件新增动作授权。
 
-可选动作取决于已安装的动作库和角色当前姿势。发行包沿用上版内置素材，示例中的部分动作需自行导入。
+旧版 v0.8.23 发行包仍采用原有动作目录。上方数量对应本分支构建，实际可选动作取决于姿态、权限和已安装内容。
 
 ## 全屏视觉与对话演出
 
@@ -174,7 +182,7 @@ $env:MORI_BUILD_OUTPUT = Join-Path $PWD 'Windows-offline'
 
 默认角色 Vivi（ビビ）出自 pixiv 的 VRoid β Ver AvatarSample_2。模型、角色预览和图标均来自该 CC0 版本。公开版使用独立的 Windows 用户档案和托盘实例，可以与自用版并存。
 
-20 个内置动作分别来自 Quaternius 和 KayKit 的 CC0 动作包。逐文件来源、许可和校验值见[素材清单](Notices/ASSETS.md)。构建会将 Notices 一并放入 Windows 输出目录。宿主和官方核心的授权范围见上文「使用与商业授权」。
+基础目录使用 Quaternius 和 KayKit 的 20 个 VRMA 文件，其中一个与新增动作包共享。逐文件来源、许可和校验值见[素材清单](Notices/ASSETS.md)。构建会将 Notices 一并放入 Windows 输出目录。宿主和官方核心的授权范围见上文「使用与商业授权」。
 
 ## 匿名使用统计
 

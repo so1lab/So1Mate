@@ -1,7 +1,7 @@
 using UnityEngine;
 namespace Mori {
  public sealed partial class PetBody {
-  sealed class HandRig {
+  internal sealed class HandRig {
    internal Transform wrist;
    internal Quaternion frame;
    internal Transform[] joint=new Transform[15];
@@ -16,10 +16,15 @@ namespace Mori {
    leftHandRig=BindHand(true);rightHandRig=BindHand(false);
   }
   HandRig BindHand(bool left){
+   var hand=MeasureHand(left,animator.GetBoneTransform);
+   if(hand!=null)foreach(var j in hand.joint)if(j!=null)DigitCount++;
+   return hand;
+  }
+  internal static HandRig MeasureHand(bool left,System.Func<HumanBodyBones,Transform> bone){
    var rig=new HandRig();
-   var wrist=rig.wrist=animator.GetBoneTransform(left?HumanBodyBones.LeftHand:HumanBodyBones.RightHand);
+   var wrist=rig.wrist=bone(left?HumanBodyBones.LeftHand:HumanBodyBones.RightHand);
    int first=(int)(left?HumanBodyBones.LeftThumbProximal:HumanBodyBones.RightThumbProximal);
-   for(int i=0;i<15;i++)rig.joint[i]=animator.GetBoneTransform((HumanBodyBones)(first+i));
+   for(int i=0;i<15;i++)rig.joint[i]=bone((HumanBodyBones)(first+i));
    var index=rig.joint[3];var little=rig.joint[12];
    if(!wrist||!index||!little)return null;
    var along=((index.position+little.position)*.5f-wrist.position).normalized;
@@ -34,12 +39,19 @@ namespace Mori {
     rig.bend[i]=j.InverseTransformDirection(Vector3.Cross(dir.normalized,i<3?palm*.75f-across:palm).normalized);
     rig.fan[i]=j.InverseTransformDirection(axis);
     rig.neutral[i]=j.localRotation;
-    DigitCount++;
+
    }
    return rig;
   }
   static readonly float[] BendAngles={32,38,45,62,77,44};
   static readonly float[] FanAngles={0,14,-7,-4,-9};
+  internal static void RelaxHand(HandRig rig,float curl){
+   if(rig==null)return;
+   for(int i=0;i<15;i++){
+    var j=rig.joint[i];
+    if(j)j.localRotation=rig.neutral[i]*Quaternion.AngleAxis(BendAngles[i<3?i:3+i%3]*curl,rig.bend[i]);
+   }
+  }
   static bool ApplyHand(HandRig rig,float[] values,Vector3 palmGoal){
    if(rig==null||values==null&&!rig.active&&palmGoal.z<=0)return false;
    float gain=1-Mathf.Exp(-21*Time.unscaledDeltaTime);

@@ -134,7 +134,8 @@ namespace Mori {
   }
 
   void InterruptBodyChannels(string reason,long started=0){
-   MarkInterruption(stage?.owner??pendingTurnCue?.Owner??activeDialogueClip??seatedGestureOwner??dialogueNodOwner??dialogueWalk?.response??(session.WaitingForReply?currentResponse:null),reason,started);
+   MarkInterruption(stage?.owner??dailyOwner??pendingTurnCue?.Owner??activeDialogueClip??seatedGestureOwner??dialogueNodOwner??dialogueWalk?.response??(session.WaitingForReply?currentResponse:null),reason,started);
+   EndDaily("interrupted");
    bodyEpoch++;
    CancelAnchoredGesture(reason);
    if(activeDialogueClip!=null)SetGestureReceipt(activeDialogueClip,"interrupted",reason);

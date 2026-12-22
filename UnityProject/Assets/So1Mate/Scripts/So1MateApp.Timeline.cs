@@ -19,6 +19,8 @@ namespace Mori {
   void ObserveVoice(ControlRequest request){
    // Editor session identity has already been checked. A draft is never a command.
    if(request.action!="desktop_editor_draft"||!request.voiceCapturing){
+    if(request.voiceUnclear&&request.action=="desktop_editor_draft"&&recordingSession==request.id&&desktopEditing&&
+       !QuietCompany&&!Settings.focus&&!mind.Quiet&&!perched&&CanNod)StartDaily(3);
     recordingSession=null;recordingStart=0;return;
    }
    if(!desktopEditing||!ValidVoiceTime(request.voiceStartedTicks,DateTime.UtcNow.Ticks)||
@@ -30,6 +32,7 @@ namespace Mori {
    bool clip=activeDialogueClip!=null;
    InterruptBodyChannels("voice_start",recordingStart);
    if(clip)motions.Stop("语音输入");
+   if(!QuietCompany&&!Settings.focus&&!mind.Quiet&&CanNod)StartDaily(perched?15:1);
    if(!expressionPlayback.Manual)expressionPlayback.Clear();
    // Keep the task and any verified result. Do not submit or act on partial transcripts.
   }

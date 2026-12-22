@@ -33,7 +33,7 @@ internal sealed partial class ManagerForm {
    settingHistory=true;
    try{
     bool enabled=saveHistory.Checked;
-    if(!enabled&&MessageBox.Show(this,"关闭保存并删除这台电脑上已保存的对话记录？","本地对话",
+    if(!enabled&&MessageBox.Show(this,"关闭保存并删除当前档案的本地对话记录？\n\n本次聊天仍可继续，重新开启后只保存新对话。长期记忆需在「性格与记忆」中另行管理。","本地对话",
        MessageBoxButtons.OKCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.OK){
      saveHistory.Checked=true;return;
     }

@@ -26,7 +26,7 @@ namespace Mori {
    var question=response.valueQuestion;
    line.selfChoice=response.pendingChoice;
    response.valueQuestion=response.pendingLine=response.pendingChoice=null;
-   if(!UseStyleArchive)return;
+   if(!UseStyleArchive||line.historyExcluded)return;
    if(!string.IsNullOrEmpty(line.selfChoice))StyleForTurn(line.selfChoice);
    if(!string.IsNullOrEmpty(question))QueueValueReview(question,line.text);
   }
@@ -115,6 +115,7 @@ namespace Mori {
    if(response!=null&&string.IsNullOrEmpty(response.turnId))response.turnId=response.id;
    if(role=="assistant"&&response!=null&&string.IsNullOrEmpty(response.replyReadyUtc))response.replyReadyUtc=DateTime.UtcNow.ToString("o");
    var line=new ChatLine{response=response,personaId=response?.personaId??memory.CurrentPersonaId,role=role,text=text,time=DateTime.Now.ToString("MM-dd HH:mm"),source=source};
+   if(!Settings.saveLocalConversation||response?.historyExcluded==true)ExcludeFromHistory(line);
    conversation.Add(line);
    CommitDeliveredValues(line);
    TrimConversation();
@@ -196,6 +197,7 @@ namespace Mori {
    if(StopFollowChat(prompt))return;
    if(HandleDialogueInterruption(prompt))return;
    if(TryTaskDirective(prompt))return;
+   if(proneDesktopRest&&!holdDialoguePose&&!mind.Quiet)motions.ListenOnSide();
    AttendLifeChat();
    if(modelStatusLive.pending||waitingInputs.Count>0&&!drainingInput){
     AcceptDuringRequest(prompt);return;

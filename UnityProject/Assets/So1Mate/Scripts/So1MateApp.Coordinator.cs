@@ -14,7 +14,7 @@ namespace Mori {
   void BodyFact(BodyActivity a,string phase,string reason){
    if(!Coordinated||a.persona!=memory.CurrentPersonaId||a.avatar!=Settings.avatarId)return;
    if(phase=="paused"){
-    lastInterrupted=LifeAction(a.kind)??a.kind;bodyEvent=a.id;lastRecovery="被提起打断，尚未恢复";
+    lastInterrupted=a.prone?"趴着休息":LifeAction(a.kind)??a.kind;bodyEvent=a.id;lastRecovery="被提起打断，尚未恢复";
    }else if(bodyEvent!=a.id)return;
    else if(phase=="running"&&a.resumed)lastRecovery="放下后已实际恢复";
    else if(phase=="cancelled")lastRecovery=(a.resumed?"恢复过，后来已结束":"未恢复")+" ("+reason+")";

@@ -19,7 +19,7 @@ internal sealed partial class ManagerForm {
   import.Anchor=AnchorStyles.Top|AnchorStyles.Right;
   var query=Input(card,"查找动作",actionQuery,20,51,197);
   query.AccessibleName="搜索动作";
-  var filter=Choice(card,"分类",20,115,197,new[]{"全部","内置动作","导入动作","自主行为","对话自动筛选","按语境选择","扩展调用"},null);
+  var filter=Choice(card,"分类",20,115,197,new[]{"全部","内置动作","导入动作","自主行为","对话自动筛选","按语境选择","扩展调用","随包 · 原创","随包 · CC0","随包 · 日常","随包 · 场景"},null);
   filter.SelectedIndex=actionFilter;filter.AccessibleName="动作分类";
   var entries=LibraryList(card,"动作列表",20,181,197,257,33);
   var count=Place(card,TextLabel("",8.5f,false,Muted),21,449,196,20);
@@ -43,9 +43,11 @@ internal sealed partial class ManagerForm {
   Action reload=()=>{
    actionFilter=filter.SelectedIndex;actionQuery=query.Text;
    var term=actionQuery.Trim();
-   visible=state.actions.Where(item=>(actionFilter==0||actionFilter==1&&!IsImported(item)||actionFilter==2&&IsImported(item)||
+   visible=state.actions.Where(item=>(actionFilter==0||actionFilter==1&&(!IsImported(item)||!string.IsNullOrEmpty(item.packKey))||actionFilter==2&&IsImported(item)&&string.IsNullOrEmpty(item.packKey)||
     actionFilter==3&&item.localMotion||actionFilter==4&&item.chatMode==GestureChatMode.Auto||
-    actionFilter==5&&item.chatMode==GestureChatMode.Context||actionFilter==6&&item.autonomous)&&(Matches(item.label,term)||Matches(item.description,term))).ToArray();
+    actionFilter==5&&item.chatMode==GestureChatMode.Context||actionFilter==6&&item.autonomous||
+    actionFilter==7&&item.packKind=="original"||actionFilter==8&&item.packKind=="cc0"||
+    actionFilter==9&&item.packSection=="daily"||actionFilter==10&&item.packSection=="scene")&&(Matches(item.label,term)||Matches(item.description,term))).ToArray();
    reloading=true;entries.BeginUpdate();
    entries.Items.Clear();entries.Items.AddRange(visible.Select(item=>(object)item.label).ToArray());
    var index=Array.FindIndex(visible,item=>item.id==actionId);
@@ -63,7 +65,8 @@ internal sealed partial class ManagerForm {
  void ActionDetails(Panel panel,ActionProfile selected){
   var title=Place(panel,TextLabel(selected.label,15,true),3,2,panel.Width-3,35);
   title.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
-  Place(panel,TextLabel(IsImported(selected)?"导入的 VRMA 动作":"内置动作",8.5f,false,Muted),3,38,175,20);
+  Place(panel,TextLabel(selected.packKind=="original"?"随包 · 守一原创":selected.packKind=="cc0"?
+   (selected.packSection=="scene"?"随包 · CC0 · 场景":"随包 · CC0 · 日常"):IsImported(selected)?"导入的 VRMA 动作":"内置动作",8.5f,false,Muted),3,38,225,20);
   At(panel,selected.restSequence?"播放一次":"循环试播",3,64,()=>Send("motion_play",id:selected.id),true,93);
   At(panel,"停止",105,64,()=>Send("stop_motion"),false,67);
   motionLive=Place(panel,TextLabel("",8.5f,false,Muted),3,101,panel.Width-3,22);

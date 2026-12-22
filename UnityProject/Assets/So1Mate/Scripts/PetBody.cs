@@ -40,6 +40,7 @@ namespace Mori {
    internal bool mirrorHead;
    internal float step,lift,weightShift,knee,bend,twist,braceLeft,braceRight,lean,mouth;
    internal float footPlant,leftTravel,rightTravel,turn;
+   internal float wall,wallSide,toWall;
    internal float flickAir,flickDown,flickPush,flickYaw;
    internal Vector2 eyes;
    internal Vector3 forward;
@@ -104,6 +105,8 @@ namespace Mori {
    backGrip=Root.InverseTransformPoint(upperBack-model.forward*.17f);
 
    CompanionRig.ApplyDesktopMaterials(model,ownsMaterials:imported);
+   hem=model.gameObject.AddComponent<DesktopHem>();hem.Bind();
+   model.gameObject.AddComponent<HairHandoff>().Bind(vrm.Humanoid.GetBoneTransform(HumanBodyBones.Head));
    legacyArms=new SeatedArms(vrm.Humanoid,Fit);
    // Procedural gestures run before UniVRM writes the displayed skeleton.
    // Solve on the animator's control bones so the next Process preserves the target.
@@ -178,18 +181,20 @@ namespace Mori {
   }
   // Foot targets are expressed in leg lengths so a small avatar can take a full stride.
   // The stance foot stays on the floor while the other follows a heel-to-toe arc.
-  sealed class ApproachLeg {
+  internal sealed class ApproachLeg {
    readonly Transform thigh,knee;
    internal readonly Transform ankle;
    readonly Vector3 neutral;
    readonly Quaternion sole;
    readonly float upper,lower;
    internal float Span=>upper+lower;
+   internal Quaternion RestFoot=>sole;
 
-   internal ApproachLeg(Animator rig,Transform root,bool left){
-    thigh=rig.GetBoneTransform(left?HumanBodyBones.LeftUpperLeg:HumanBodyBones.RightUpperLeg);
-    knee=rig.GetBoneTransform(left?HumanBodyBones.LeftLowerLeg:HumanBodyBones.RightLowerLeg);
-    ankle=rig.GetBoneTransform(left?HumanBodyBones.LeftFoot:HumanBodyBones.RightFoot);
+   internal ApproachLeg(Animator rig,Transform root,bool left):this(rig.GetBoneTransform,root,left){}
+   internal ApproachLeg(System.Func<HumanBodyBones,Transform> bone,Transform root,bool left){
+    thigh=bone(left?HumanBodyBones.LeftUpperLeg:HumanBodyBones.RightUpperLeg);
+    knee=bone(left?HumanBodyBones.LeftLowerLeg:HumanBodyBones.RightLowerLeg);
+    ankle=bone(left?HumanBodyBones.LeftFoot:HumanBodyBones.RightFoot);
     neutral=root.InverseTransformPoint(ankle.position);
     sole=Quaternion.Inverse(root.rotation)*ankle.rotation;
     upper=Vector3.Distance(thigh.position,knee.position)/root.lossyScale.y;
@@ -362,6 +367,8 @@ namespace Mori {
     foot.y<knee.y&&Mathf.Abs(Root.InverseTransformPoint(hips.position).y)<.45f;
   }
 
+  DesktopHem hem;
+  float phraseWeight,phraseFollow;
   internal void Animate(float t,string state,Vector2 gaze,float direction,bool carrying,float speed,float dragSway=0,bool watchCard=false,float nod=0,float perchProgress=0,float fallClearance=-1,float focusTuck=0,float focusSide=0,float focusRecover=0,(SeatedGesture kind,float progress) seatedGesture=default,float dialogueAttention=0,float gazeYaw=12,float headTilt=0,(float left,float right) handsOnHips=default,float upperBodyTurn=0,So1MateApp.ContactPose contact=default,ScreenPose screen=default,bool dozing=false,float seatSwing=1){
    float leanIn=screen.lean;
    bool running=state=="Run";
@@ -373,14 +380,27 @@ namespace Mori {
    // A brief shift in the dangling limbs on a sustained hold. The grip and tail limits stay fixed.
    float shift=drag?Mathf.Sin(Mathf.PI*Mathf.Clamp01((elapsed-2.1f)/1.05f))*
     Mathf.Sin((elapsed-2.1f)*9):0;
-   float dangle=drag?Mathf.Sin(elapsed*5):hover?Mathf.Sin(elapsed*2.5f)*.42f:0;
+   // A short protective startle then a damped pendulum. A second pull re-excites it.
+   float startle=drag?BeatCurve.Hold(elapsed,0,.12f,.22f,.58f):0;
+   float swayEnergy=Mathf.Clamp01(Mathf.Exp(-elapsed*1.6f)+Mathf.Abs(dragSway)*.86f);
+   shift*=swayEnergy;
+   float dangle=drag?Mathf.Sin(elapsed*6.3f)*swayEnergy:hover?Mathf.Sin(elapsed*2.5f)*.42f:0;
    float dt=Time.deltaTime;
    float seatTarget=sit?Ease((perchProgress-.31f)/.69f):0;
    seatWeight=Mathf.MoveTowards(seatWeight,seatTarget,dt*(drag?14:7));
    float seat=seatWeight;
+   hem.Guard=seat>.01f||walk;
    seat=Mathf.Max(seat,screen.flickDown);
    float seatTransfer=sit?Ease(perchProgress/.25f)*(1-Ease((perchProgress-.67f)/.33f)):0;
-   float swing=seat*seatSwing*Mathf.Sin(elapsed*5.2f)*Mathf.Lerp(1,.28f,Ease((elapsed-.50f)/.8f));
+   if(daily?.id is -21 or -30 or -31)seatSwing*=1-daily.weight;
+   if(daily?.id==8)seatSwing*=1-daily.weight*.86f;
+   // Momentum after sitting, then pairs of gentle kicks separated by quiet stretches.
+   float cycle=elapsed*4.42f+.24f*Mathf.Sin(elapsed*1.37f);
+   float burst=Mathf.Pow(.5f+.5f*Mathf.Cos(elapsed*1.05f-1.1f),2);
+   float activity=seat*seatSwing*(.12f+.72f*burst+.29f*(1-Ease(elapsed/1.4f)))*(1-.65f*Mathf.Abs(dialogueAttention));
+   float swing=activity*Mathf.Sin(cycle);
+   float otherSwing=-activity*.88f*Mathf.Sin(cycle-.24f);
+   float ankle=activity*Mathf.Sin(cycle-.55f);
    hit.center=new Vector3(0,1.4f-seat*seatDrop*.72f,0);
    hit.height=Mathf.Lerp(2.85f,2.12f,seat);
    float motion=walk?Mathf.Clamp01(speed/54f):0;
@@ -410,7 +430,7 @@ namespace Mori {
    float catchBreath=drag?Mathf.Sin(Mathf.PI*Mathf.Clamp01((elapsed-.03f)/.28f)):0;
    Root.localRotation=Quaternion.Slerp(Root.localRotation,Quaternion.Euler(13*screen.flickAir,approaching?direction+stride*5:Mathf.Lerp(Mathf.Lerp(-7,-focusSide*32,focusTuck),-direction*50,gaitWeight)+stride*3+screen.flickYaw,hover?dangle*2:0),1-Mathf.Exp(-dt*7));
    // Keep the upper-back pivot fixed while the whole character hangs below it.
-   float liftWeight=drag?Ease((elapsed-.035f)/.20f):0;
+   float liftWeight=drag?Ease((elapsed-.035f)/.30f):0;
    var hangPose=Quaternion.Euler(-87+dangle*3+catchBreath*8,61-dragSway*9,-dragSway*7+dangle*2);
    var hanging=Quaternion.Slerp(Quaternion.identity,hangPose,liftWeight);
    liftPivot.localRotation=Quaternion.Slerp(liftPivot.localRotation,hanging,1-Mathf.Exp(-dt*(falling?19:15)));
@@ -422,10 +442,28 @@ namespace Mori {
     contactOffset+=hips.parent.InverseTransformVector(supportShift*Root.localScale.y);
    }
    var hipTarget=hipOrigin+new Vector3(transfer*.015f,hipHeight,0)+contactOffset;
+   if(daily?.id==-32)hipTarget+=DanceOffset(daily);
+   if(daily?.id is -23 or -28 or -29)hipTarget+=EverydayOffset(daily);
    hips.localPosition=Vector3.Lerp(hips.localPosition,hipTarget,1-Mathf.Exp(-dt*22));
+   // A slow phrase envelope, not one nod per syllable. Authored gestures have priority.
+   var mouth=expressionPlayback.Mouth;
+   bool roomForSpeech=(state=="Idle"||sit)&&!carrying&&daily==null&&!dozing&&!screen.mirrorHead&&
+    !watchCard&&seatedGesture.kind==SeatedGesture.None&&Mathf.Abs(nod)<.1f&&Mathf.Abs(screen.bend)<.5f&&leanIn==0;
+   float voice=roomForSpeech&&mouth.Active?mouth.Articulation:0;
+   phraseWeight=Mathf.Lerp(phraseWeight,voice,1-Mathf.Exp(-dt*(voice>phraseWeight?8:3)));
+   phraseFollow=Mathf.Lerp(phraseFollow,phraseWeight,1-Mathf.Exp(-dt*5));
+   if(roomForSpeech){
+    screen.bend+=2.8f*phraseFollow;
+    screen.twist+=1.6f*phraseFollow*Mathf.Sin(t*1.9f);
+    nod+=4.5f*(phraseWeight-phraseFollow);
+   }
    DistributeMirror(ref screen);
    screen.bend+=screen.mirrorTorso.x;
    screen.turn+=screen.mirrorTorso.y;
+   if(sit&&seatedGesture.kind==SeatedGesture.None&&daily==null&&!screen.mirrorHead){
+    screen.twist+=1.8f*activity*Mathf.Sin(cycle*.5f);
+    headTilt+=2.6f*seat*Mathf.Sin(elapsed*1.57f-.3f);
+   }
    screen.twist+=screen.mirrorTorso.z*Mathf.Sign(model.forward.z);
    Pose(HumanBodyBones.Spine,drag?0:sleep?8:land*23+brace*9+seatTransfer*13+breath*120+screen.bend+seat*5+focusTuck*13+(running?11:0),-stride*(approaching?10:5)+seat*3+upperBodyTurn+screen.turn,drag?dangle:-transfer*3+seat*2.5f+focusRecover*5+screen.twist);
    float listening=Mathf.Max(0,-dialogueAttention),thinking=Mathf.Max(0,dialogueAttention);
@@ -458,11 +496,19 @@ namespace Mori {
     rightForearm=new Vector3(rightSide*.19f,.19f,.92f);
    }
    if(drag){
-    float follow=Ease((elapsed-.075f)/.19f);
+    float follow=Ease((elapsed-.075f)/.28f);
     leftUpper=Vector3.Lerp(leftUpper,gravity+new Vector3(leftSide*(.27f+catchBreath*.28f),0,.02f),follow);
     rightUpper=Vector3.Lerp(rightUpper,gravity+new Vector3(rightSide*(.25f+catchBreath*.15f),0,-.04f),follow);
     leftForearm=Vector3.Lerp(leftForearm,gravity+new Vector3(leftSide*.19f,.06f,dangle*.09f+shift*.19f),follow);
     rightForearm=Vector3.Lerp(rightForearm,gravity+new Vector3(rightSide*.16f,.03f,-dangle*.1f-shift*.19f),follow);
+   }
+   if(drag){
+    float inertia=dragSway*.34f;
+    var across=model.InverseTransformDirection(Vector3.right);
+    leftUpper=Vector3.Lerp(leftUpper,new Vector3(leftSide,-.21f,.42f),startle)-across*inertia;
+    rightUpper=Vector3.Lerp(rightUpper,new Vector3(rightSide,-.35f,.48f),startle)-across*inertia;
+    leftForearm=Vector3.Lerp(leftForearm,new Vector3(leftSide*.87f,.26f,.44f),startle)-across*inertia;
+    rightForearm=Vector3.Lerp(rightForearm,new Vector3(rightSide*.88f,.09f,.5f),startle)-across*inertia;
    }
    leftUpper=Vector3.Lerp(leftUpper,new Vector3(leftSide*.91f,-.36f,.32f),balance);
    rightUpper=Vector3.Lerp(rightUpper,new Vector3(rightSide*.91f,-.40f,.27f),balance);
@@ -538,6 +584,7 @@ namespace Mori {
     MirrorArmPose(leftOnLeft?screen.mirrorLeft:screen.mirrorRight,leftSide,ref leftUpper,ref leftForearm);
     MirrorArmPose(leftOnLeft?screen.mirrorRight:screen.mirrorLeft,rightSide,ref rightUpper,ref rightForearm);
    }
+   DailyAxes(ref leftUpper,ref leftForearm,ref rightUpper,ref rightForearm);
    Aim(HumanBodyBones.LeftUpperArm,HumanBodyBones.LeftLowerArm,leftUpper);
    Aim(HumanBodyBones.RightUpperArm,HumanBodyBones.RightLowerArm,rightUpper);
    Aim(HumanBodyBones.LeftLowerArm,HumanBodyBones.LeftHand,leftForearm);
@@ -545,8 +592,8 @@ namespace Mori {
    if(drag){
     // Keep the legs angled away from the torso rather than folding them directly below the waist.
     var legHang=Vector3.Slerp(Vector3.down,gravity,.62f);
-    Aim(HumanBodyBones.LeftUpperLeg,HumanBodyBones.LeftLowerLeg,legHang+new Vector3(leftSide*.17f,0,dangle*.09f+shift*.13f));
-    Aim(HumanBodyBones.RightUpperLeg,HumanBodyBones.RightLowerLeg,legHang+new Vector3(rightSide*.17f,0,-dangle*.09f-shift*.13f));
+    Aim(HumanBodyBones.LeftUpperLeg,HumanBodyBones.LeftLowerLeg,legHang+new Vector3(leftSide*(.17f+.28f*startle),0,dangle*.09f+shift*.13f));
+    Aim(HumanBodyBones.RightUpperLeg,HumanBodyBones.RightLowerLeg,legHang+new Vector3(rightSide*(.17f+.24f*startle),0,-dangle*.09f-shift*.13f));
     Aim(HumanBodyBones.LeftLowerLeg,HumanBodyBones.LeftFoot,legHang+new Vector3(leftSide*.14f,.12f,0));
     Aim(HumanBodyBones.RightLowerLeg,HumanBodyBones.RightFoot,legHang+new Vector3(rightSide*.14f,.10f,0));
     Pose(HumanBodyBones.LeftFoot,10+dangle*4,0,0);
@@ -565,19 +612,26 @@ namespace Mori {
     float bent=Mathf.Clamp01(land+brace*.38f);
     var thigh=new Vector3(0,-1,.22f+bent*.8f+screen.flickAir*.64f);
     var shin=new Vector3(0,-1,-.12f-bent*.78f-screen.flickAir*.32f);
+    float lap=sit?seat:0;
+    float together=lap*Mathf.Lerp(.27f,.33f,Fit.Weight);
     Aim(HumanBodyBones.LeftUpperLeg,HumanBodyBones.LeftLowerLeg,
-     Vector3.Lerp(thigh,new Vector3(leftSide*.16f,-.14f,1),liftKnees));
+     Vector3.Lerp(thigh,new Vector3(leftSide*(.16f-together)+lap*.10f,-.14f,1),liftKnees));
     Aim(HumanBodyBones.RightUpperLeg,HumanBodyBones.RightLowerLeg,
-     Vector3.Lerp(thigh,new Vector3(rightSide*.17f,-.18f,1),liftKnees));
+     Vector3.Lerp(thigh,new Vector3(rightSide*(.17f-together)+lap*.10f,-.18f,1),liftKnees));
     if(screen.flickDown>.001f){
      Aim(HumanBodyBones.LeftLowerLeg,HumanBodyBones.LeftFoot,Vector3.Lerp(shin,new Vector3(leftSide*.08f,-.11f,1),screen.flickDown));
      Aim(HumanBodyBones.RightLowerLeg,HumanBodyBones.RightFoot,Vector3.Lerp(shin,new Vector3(rightSide*.23f,-.27f,1),screen.flickDown));
     }else{
-     Aim(HumanBodyBones.LeftLowerLeg,HumanBodyBones.LeftFoot,Vector3.Lerp(shin,new Vector3(0,-1,swing*.16f),seat));
-     Aim(HumanBodyBones.RightLowerLeg,HumanBodyBones.RightFoot,Vector3.Lerp(shin,new Vector3(0,-1,-swing*.16f),seat));
+     if(daily?.id==-31){
+      // Aim from the bind pose. Applying a delta after smoothing would accumulate each frame.
+      float test=PlayBeat.Sway(daily.phase)*daily.side*Mathf.Sign(model.right.x)*leftSide;
+      swing+=test*1.92f;otherSwing-=test*1.92f;
+     }
+     Aim(HumanBodyBones.LeftLowerLeg,HumanBodyBones.LeftFoot,Vector3.Lerp(shin,new Vector3(0,-1,swing*.39f),seat));
+     Aim(HumanBodyBones.RightLowerLeg,HumanBodyBones.RightFoot,Vector3.Lerp(shin,new Vector3(0,-1,otherSwing*.39f),seat));
     }
-    Pose(HumanBodyBones.LeftFoot,swing*8f+air*6f,0,0);
-    Pose(HumanBodyBones.RightFoot,-swing*8f+air*6f,0,0);
+    Pose(HumanBodyBones.LeftFoot,ankle*11f+air*6f,0,0);
+    Pose(HumanBodyBones.RightFoot,-ankle*9f+air*6f,0,0);
    }else{
     Pose(HumanBodyBones.LeftUpperLeg,hover?dangle*10-7:stride*(running?37:19)-19*focusTuck,0,0);
     Pose(HumanBodyBones.RightUpperLeg,hover?-dangle*10-7:-stride*(running?37:19)-19*focusTuck,0,0);
@@ -588,13 +642,16 @@ namespace Mori {
    }
    if(approaching&&screen.footPlant>0)PlantApproachFeet(screen);
    bool screenL=leftSide*model.right.x<0;
-   if(sit&&!carrying)seatedArms.RestOnLegs(model,seat*.93f,true,
-    (1-Mathf.Max(armWave,shrug))*(1-handsOnHips.left)*(1-screen.braceLeft)*(1-(screenL?screen.mirrorLeft:screen.mirrorRight).z),(1-shrug)*(1-handsOnHips.right)*(1-screen.braceRight)*(1-(screenL?screen.mirrorRight:screen.mirrorLeft).z));
+   if(sit&&!carrying)seatedArms.RestOnLegs(model,seat*.93f*(daily!=null&&daily.id!=29&&daily.id!=-21?1-daily.weight:1),true,
+    (daily?.id==-21?1:1-Mathf.Max(armWave,shrug))*(1-handsOnHips.left)*(1-screen.braceLeft)*(1-(screenL?screen.mirrorLeft:screen.mirrorRight).z),(daily?.id==-21?1-daily.weight:1-shrug)*(1-handsOnHips.right)*(1-screen.braceRight)*(1-(screenL?screen.mirrorRight:screen.mirrorLeft).z));
    if(!drag&&!carrying)seatedArms.HandsOnHips(model,handsOnHips.left,handsOnHips.right);
    if(!ApplyHand(leftHandRig,screenL?screen.leftDigits:screen.rightDigits,screenL?mirrorPalmL:mirrorPalmR))AimSeatedPalm(HumanBodyBones.LeftHand,HumanBodyBones.LeftIndexProximal,HumanBodyBones.LeftLittleProximal,-1,shrug);
    if(!ApplyHand(rightHandRig,screenL?screen.rightDigits:screen.leftDigits,screenL?mirrorPalmR:mirrorPalmL))AimSeatedPalm(HumanBodyBones.RightHand,HumanBodyBones.RightIndexProximal,HumanBodyBones.RightLittleProximal,1,shrug);
+   DailyFinish();
+   PeekAtEdge(screen);
    if(screen.braceLeft>0)BraceScreen(true,screen.braceLeft,seat);
    if(screen.braceRight>0)BraceScreen(false,screen.braceRight,seat);
+   if(daily?.id==21)Root.rotation=Quaternion.Euler(0,Mathf.LerpAngle(daily.initialYaw,-daily.side*83,Mathf.SmoothStep(0,1,Mathf.InverseLerp(.15f,.86f,daily.phase))),0);
    if(Tail!=null){
     float sway=Mathf.Sin(t*2.2f)*(sleep?5:14);
     float targetYaw=sway+stride*24+waveWeight*Mathf.Sin(elapsed*7)*18;
@@ -612,8 +669,10 @@ namespace Mori {
    }
    float phase=t%4.3f;float blink=sleep?1:phase<.16f?Mathf.Sin(phase/.16f*Mathf.PI)*(1-CompanionExpressions.SpokenEyeWeight(screen.eyes)):0;
    expressionSmile=Mathf.Lerp(expressionSmile,Mathf.Lerp(carrying?.25f:.12f,.65f,waveWeight),1-Mathf.Exp(-dt*8));
-   Expressions.ApplyIdle(expressionPlayback,Mathf.Max(blink,contact.blink),Mathf.Clamp01(expressionSmile+contact.smile),
-    sleep?.6f:seat*.22f,Mathf.Max(catchBreath*.6f,air*.38f),contact.face,contact.weight,screen.eyes);
+   // Some VRMs use overrideBlink=block even at a tiny positive happy weight.
+   bool eyelids=daily?.id is 24 or 28&&contact.blink>.01f;
+   Expressions.ApplyIdle(expressionPlayback,Mathf.Max(blink,contact.blink),eyelids?0:Mathf.Clamp01(expressionSmile+contact.smile),
+    eyelids?0:sleep?.6f:seat*.22f,Mathf.Max(Mathf.Max(startle*.7f,catchBreath*.6f),air*.38f),contact.face,contact.weight,screen.eyes);
    if(leanIn>0&&!expressionPlayback.Mouth.Active)Expressions.CloseSpeech(screen.mouth);
    parcel.localScale=watchCard?new Vector3(.46f,.31f,.055f):new Vector3(.64f,.44f,.10f);
    parcel.localRotation=watchCard?Quaternion.Euler(-10,0,3):Quaternion.identity;

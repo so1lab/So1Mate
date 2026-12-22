@@ -38,6 +38,7 @@ namespace Mori {
   IEnumerable<MotionCapabilityView> CatalogEntries(string posture){
    var seated=posture=="ledge";
    if(seated||posture=="standing"){
+    foreach(var e in DailyEntries(seated))yield return e;
     yield return new MotionCapabilityView{id=DialogueNod,label="轻轻点头",intent="nod",role="social",posture=posture,
      bodyParts="head",strength="gentle",adapter="nod",description="轻点一次，保留当前姿态。"};
    }
@@ -75,6 +76,7 @@ namespace Mori {
 
   string CatalogState(MotionCapabilityView entry,bool requested,AvatarProfile avatar,bool named=false) {
    if(entry.posture!=CatalogPosture)return "posture_or_busy";
+   if(entry.adapter=="daily")return DailyReady(entry)?"ready":"posture_or_busy";
    if(entry.adapter!="vrma"){
     if(!(entry.adapter is "nod" or "bow"?CanNod:CanUseSeatedGesture))return "posture_or_busy";
     return "ready";
@@ -128,6 +130,7 @@ namespace Mori {
 
   bool StartCatalogMotion(GestureHint hint,ResponseRecord response){
    return hint.variant.adapter switch{
+    "daily"=>StartDailyHint(hint,response),
     "bow"=>StartDialogueNod(response,true),
     "nod"=>StartDialogueNod(response),
     "ledge_wave"=>StartSeatedGesture(response,hint.id==SeatedWaveGentle?SeatedGesture.GentleWave:SeatedGesture.Wave),

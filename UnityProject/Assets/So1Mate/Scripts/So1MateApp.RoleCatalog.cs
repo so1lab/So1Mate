@@ -201,9 +201,9 @@ namespace Mori {
   }
   MotionOffer[] OfferMotions(GesturePlan plan){
    if(plan.menu!=null)return plan.menu;
-   if(plan.still||DialoguePosture!="standing"||plan.actions.Any(h=>h.requested))return Array.Empty<MotionOffer>();
-   var ready=plan.actions.Where(h=>!h.requested&&h.state=="ready"&&h.variant?.adapter=="vrma"&&
-    h.cues?.Any(RoleVocabulary.Known)==true&&memory.Action(h.id) is {restSequence:false})
+   if(plan.still||(!perched&&DialoguePosture!="standing")||plan.actions.Any(h=>h.requested))return Array.Empty<MotionOffer>();
+   var ready=plan.actions.Where(h=>!h.requested&&h.state=="ready"&&(h.variant?.adapter is "vrma" or "daily")&&
+    h.cues?.Any(RoleVocabulary.Known)==true&&(h.variant.adapter=="daily"||memory.Action(h.id) is {restSequence:false}))
     .OrderByDescending(h=>h.variant.preferred).ThenBy(h=>DailyPenalty(h.id)).ThenByDescending(h=>RoleVocabulary.Authored(h.variant)).ToArray();
    var menu=new List<MotionOffer>();
    var families=new HashSet<string>();
@@ -283,10 +283,10 @@ namespace Mori {
     if(!wanted&&!h.variant.preferred)score-=DailyPenalty(h.id);
     return score-72*recent.Count(id=>id==h.id||id==h.variant.intent);
    }
-   return plan.actions.Where(h=>!h.requested&&h.state=="ready"&&h.variant!=null&&(!clipsOnly||h.variant.adapter=="vrma"))
+   return plan.actions.Where(h=>!h.requested&&h.state=="ready"&&h.variant!=null&&(!clipsOnly||h.variant.adapter is "vrma" or "daily"))
     .Select(h=>(h,score:Score(h))).Where(t=>t.score> -500).OrderByDescending(t=>t.score)
     .Select(t=>t.h).FirstOrDefault(h=>CatalogState(h.variant,false,avatar)=="ready"&&
-     (!clipsOnly||memory.Action(h.id) is {restSequence:false}));
+     (!clipsOnly||h.variant.adapter=="daily"||memory.Action(h.id) is {restSequence:false}));
   }
  }
 }

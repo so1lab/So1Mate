@@ -25,7 +25,14 @@ namespace Mori {
   GameObject source;
   Transform facing;
   MotionAuditSampler auditSampler;
-  WalkSleeveClearance sleeveClearance;
+  DesktopHem hem;
+  DesktopKinetics kinetics;
+  internal void ListenOnSide()=>kinetics?.ListenOnSide();
+  internal bool RestingOnSide=>kinetics!=null&&kinetics.OnSide;
+  internal void RestOnElbows(bool playful)=>kinetics?.RestOnElbows(playful);
+  internal void Drift()=>kinetics?.Drift();
+  internal bool Musing=>kinetics!=null&&kinetics.Musing;
+  internal bool Paddling=>kinetics!=null&&kinetics.Paddling;
   FittedMotion fitted;
   readonly BodyFit fit;
   MotionTailDriver tailDriver;
@@ -94,7 +101,7 @@ namespace Mori {
   internal CompanionExpressions MotionFace=>MotionVisible?expressions:null;
   internal UniHumanoid.Humanoid VisibleHumanoid=>MotionVisible?avatar.Humanoid:normal.GetComponent<Vrm10Instance>().Humanoid;
   internal CompanionTail VisibleTail=>MotionVisible?motionRig.Tail:normalRig.Tail;
-  public void PrepareFrame(){transition.RestoreTargetPose();fitted?.Restore();seatedPosture?.RestoreHead();}
+  public void PrepareFrame(){transition.RestoreTargetPose();kinetics?.Restore();fitted?.Restore();seatedPosture?.RestoreHead();}
 
   // Only construct the hidden animation rig. Never start a clip or claim a channel.
   internal async void PrepareDialogueRig(){
@@ -109,9 +116,7 @@ namespace Mori {
      CompanionRig.ApplyDesktopMaterials(loaded.transform,ownsMaterials:true);
      auditSampler=loaded.gameObject.AddComponent<MotionAuditSampler>();
 
-     sleeveClearance=loaded.gameObject.AddComponent<WalkSleeveClearance>();
-     if(modelPath==null)sleeveClearance.Bind(loaded.Humanoid);
-     sleeveClearance.enabled=false;
+
      var tail=CompanionTail.Bind(loaded);
      motionRig=new MotionTransition.Rig(loaded.Humanoid,tail);
      seatedPosture=loaded.gameObject.AddComponent<SeatedPosture>();
@@ -128,6 +133,10 @@ namespace Mori {
      foreach(var part in facing.GetComponentsInChildren<Transform>(true))part.gameObject.layer=root.gameObject.layer;
      loaded.transform.localPosition=normal.localPosition;
      loaded.transform.localScale=normal.localScale;
+     kinetics=loaded.gameObject.AddComponent<DesktopKinetics>();
+     kinetics.Bind(root,motionRig,fit);
+     loaded.gameObject.AddComponent<HairHandoff>().Bind(loaded.Humanoid.GetBoneTransform(HumanBodyBones.Head));
+     hem=loaded.gameObject.AddComponent<DesktopHem>();hem.Bind();
      if(tail!=null){
       // UniVRM caches the pivot parent and world segment lengths. The desktop scale and hierarchy must be final.
       runtime.SpringBone.ReconstructSpringBone();
@@ -170,11 +179,13 @@ namespace Mori {
     var motion=source.GetComponent<Vrm10AnimationInstance>();
     motion.BoxMan.enabled=false;
     runtime.VrmAnimation=expressions.WithPlayback(motion,expressionPlayback);
-    sleeveClearance.enabled=index==1&&modelPath==null;
 
     auditSampler.Started=Time.time;
+    // The hidden rig may have moved a whole screen since its previous simulation.
+    bool entering=!facing.gameObject.activeSelf;
     normal.gameObject.SetActive(false);
     facing.gameObject.SetActive(true);
+    if(entering)runtime.SpringBone.RestoreInitialTransform();
     // Authored loops can wrap directly. Other previews hold their last pose, then blend into the next cycle.
     bool authoredLoop=index>=0&&clipId.EndsWith("_Loop",StringComparison.Ordinal);
     bool holdAndBlend=loopPreview&&!authoredLoop;
@@ -189,6 +200,8 @@ namespace Mori {
     state.speed=speed;
     state.wrapMode=automaticWalk||loopPreview&&authoredLoop||!loopPreview&&repetitions>1?WrapMode.Loop:WrapMode.ClampForever;
     Playback=state;
+    kinetics.Begin(index,clipId,state,automaticWalk);
+    hem.Guard=automaticWalk||index==1||clipId=="VRMA_Focus_Jog"||restSequence||softSeat;
     fitted?.Begin(index,label,intent,automaticWalk,restSequence||softSeat||danceTail||index==18,state);
     if(softSeat)seatedPosture.Play(state);
     if(holdAndBlend){
@@ -208,6 +221,7 @@ namespace Mori {
    }
   }
 
+  internal float TravelFacing=>facingDegrees;
   public void SetFacing(float degrees) {
    facingDegrees=degrees;
    if(facing!=null)facing.localRotation=Quaternion.Euler(0,180+degrees,0);
@@ -218,7 +232,7 @@ namespace Mori {
   float facingDegrees;
 
   public void UpdateWalkSpeed(float speed,float referenceSpeed=54){
-   if(Walking)Playback.speed=Mathf.Clamp(speed/(referenceSpeed*fit.Stride),0,1.5f);
+   if(Walking&&!kinetics.Advance(speed))Playback.speed=Mathf.Clamp(speed/(referenceSpeed*fit.Stride),0,1.5f);
   }
 
   public void StopAutomatic(){if(automatic)Stop();}
@@ -262,11 +276,12 @@ namespace Mori {
 
   void ClearClip(){
    if(runtime!=null)runtime.VrmAnimation=null;
+   kinetics?.End();
+   if(hem!=null)hem.Guard=false;
    fitted?.Stop();
    tailDriver?.Stop();
    seatedPosture?.Stop();
    if(tailFloor!=null)tailFloor.enabled=false;
-   if(sleeveClearance!=null)sleeveClearance.enabled=false;
    if(auditSampler!=null){auditSampler.Audit?.Close();auditSampler.Audit=null;}
    if(source!=null)UnityEngine.Object.Destroy(source);
    source=null;

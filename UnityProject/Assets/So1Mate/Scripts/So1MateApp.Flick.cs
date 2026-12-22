@@ -197,6 +197,7 @@ namespace Mori {
     if(feet.y<Ground()-3)StartFall("收住动作，落回桌面。");
     else mind.Set("Idle",complete?"爬起来跑回原处了。":"停下来。",3);
    }
+   if(complete&&SafeDaily&&!placedHigh)StartDaily(11,null,null,dir);
    BodyFeedback(flickTicket,"flick",complete?"returned":"cancelled");flickTicket=null;
    if(desktop.IsolatedContact)Debug.Log("FLICK end complete="+complete+" "+feet);
   }

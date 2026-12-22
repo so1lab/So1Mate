@@ -78,6 +78,7 @@ try {
     foreach($voiceId in 'Spark','Mochi','Soda'){
         Copy-Item -LiteralPath "$PSScriptRoot/UnityProject/VoiceWorker/Voices/$voiceId.wav" -Destination $refs -Force
     }
+    & "$PSScriptRoot/Test-MotionPack.ps1" -PlayerRoot $output
     if ($useHistory) {
         foreach ($file in 'So1Mate.exe','So1MateCore.exe','build-result.txt') {
             if (!(Test-Path -LiteralPath (Join-Path $output $file) -PathType Leaf)) { throw "Missing build result: $file" }

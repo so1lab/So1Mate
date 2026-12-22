@@ -17,6 +17,7 @@ namespace Mori {
    public string id,label,name,description,mode,state,role;
    public string[] tones,cues;
    public bool requested,named;
+   internal bool keepPosition;
    public MotionCapabilityView variant;
   }
 
@@ -101,12 +102,12 @@ namespace Mori {
    string explicitIntent=RequestedSpokenAction(prompt);
    var entries=CatalogEntries(CatalogPosture);
    if(CatalogPosture!="standing")entries=entries.Concat(CatalogEntries("standing").Where(entry=>entry.adapter=="vrma"));
-   foreach(var candidate in entries.Select(entry=>(entry,score:memory.Action(entry.id)==null?0:GestureMemory.Match(memory.Action(entry.id),cue)))
+   foreach(var candidate in entries.Select(entry=>(entry,score:entry.adapter=="daily"&&prompt.Contains(entry.label)?20:memory.Action(entry.id)==null?0:GestureMemory.Match(memory.Action(entry.id),cue)))
      .OrderByDescending(x=>CatalogPreferred(avatar,x.entry)).ThenByDescending(x=>x.score)){
     var entry=candidate.entry;
     bool requested=cue.RequestsSkill(candidate.score)||explicitIntent!=null&&entry.intent==explicitIntent;
     string state=plan.still?"asked_to_keep_still":cue.Blocks(entry.id,entry.intent,entry.label)?"excluded_by_user":CatalogState(entry,requested,avatar);
-    var hint=new GestureHint{id=entry.id,label=entry.label,description=state=="ready"?entry.description:null,mode=memory.Action(entry.id)?.chatMode??GestureChatMode.Context,
+    var hint=new GestureHint{keepPosition=cue.KeepPosition||cue.Still||StayPut.IsMatch(prompt),id=entry.id,label=entry.label,description=state=="ready"?entry.description:null,mode=memory.Action(entry.id)?.chatMode??GestureChatMode.Context,
      state=state,requested=requested,role=entry.role,variant=entry,cues=RoleVocabulary.Move(entry)};
     if(state=="ready")entry.preferred=CatalogPreferred(avatar,entry);
     (state=="ready"?plan.actions:plan.unavailableActions).Add(hint);
@@ -123,6 +124,8 @@ namespace Mori {
 
   bool TryNamedChatGesture(string prompt) {
    string concise=prompt.TrimEnd('。','！','？','!');
+   // Procedural entries live in the role catalog, not the user's imported-file list.
+   if(TryNamedDaily(concise))return true;
    if(concise is "挥手" or "挥挥手" or "窗沿挥手" or "窗沿轻挥手"){
     var planForWave=PlanGestures(prompt);
     var wave=concise.StartsWith("窗沿",StringComparison.Ordinal)?

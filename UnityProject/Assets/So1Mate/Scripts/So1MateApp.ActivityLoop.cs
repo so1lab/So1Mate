@@ -13,7 +13,7 @@ namespace Mori {
    internal IntPtr window;
    internal uint process;
    internal float fraction,remaining,progress,changed,due,deadline;
-   internal bool ambient,resumed;
+   internal bool ambient,resumed,prone,sideRest,drift;
   }
   BodyActivity activity;
 
@@ -54,7 +54,7 @@ namespace Mori {
    if(activity==null){
     activity=new BodyActivity{kind=kind,persona=memory.CurrentPersonaId,avatar=Settings.avatarId,
      window=perchedWindow,process=DesktopBridge.SeatOwner(perchedWindow),fraction=perchFraction,
-     clip=activeDesktopRest,ambient=ambientDesktopRest};
+     clip=activeDesktopRest,ambient=ambientDesktopRest,prone=proneDesktopRest,drift=daydreamRest};
     TransitionActivity(activity,"running","observed");
    }
   }
@@ -66,7 +66,10 @@ namespace Mori {
    if(a.persona!=memory.CurrentPersonaId||a.avatar!=Settings.avatarId){EndActivity("identity");return;}
    if(a.phase=="running"){
     if(a.kind=="nap")a.remaining=Mathf.Max(0,mind.Until-Time.time);
-    if(a.clip!=null)a.progress=motions.Playback?.normalizedTime??1;
+    if(a.clip!=null){
+     a.progress=motions.Playback?.normalizedTime??1;
+     a.sideRest=a.prone&&motions.RestingOnSide;
+    }
     a.peer=SocialGaze?stablePeer:null;
     // The drag flag is set on press. Preserve the last confirmed attention during the press.
     if(pressPeer!=null&&pressPeer==stablePeer)a.peer=pressPeer;
@@ -144,7 +147,7 @@ namespace Mori {
    TransitionActivity(a,"returning","accepted");a.deadline=Time.realtimeSinceStartup+4;
    if(a.kind=="window")StartWindowSeat(a.window,perchName,edge,edge.x+edge.width*a.fraction);
    else if(a.kind=="nap")mind.Set("Sleep","接着刚才的盹。",a.remaining);
-   else if(!PlayDesktopRest(memory.Action(a.clip),a.ambient,a.progress))EndActivity("failed");
+   else if(!PlayDesktopRest(memory.Action(a.clip),a.ambient,a.progress,a.prone,a.sideRest,a.drift))EndActivity("failed");
    else ResumeConversationSeat(a);
   }
   // Offline fallback only. Connected models receive facts, never a prepared line.

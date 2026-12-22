@@ -168,7 +168,7 @@ namespace Mori {
    internal ResponseRecord owner;
    internal float expires,since,pointed;
    internal Rect bounds;
-   internal bool reached,external;
+   internal bool checkedBack,reached,external;
    internal VisualPatch picture;
    internal FollowState follow;
    internal int side;
@@ -247,7 +247,7 @@ namespace Mori {
    if(changed){
     if(a.step!=null&&!GuidePath(spec).StartsWith(GuidePath(Spec(a.step))+" → ",StringComparison.Ordinal)){EndGuide("left_page");return;}
     if(dialogueWalk?.option.id==GuideMove)FinishDialogueWalk(false,"next_step");
-    a.step=spec.id;a.since=now;a.reached=false;a.side=0;
+    a.step=spec.id;a.since=now;a.reached=false;a.checkedBack=false;a.side=0;
     a.expires=now+22;pet.GuideArm=Vector2.zero;pointAtUntil=0;
    }
    a.bounds=box;
@@ -293,6 +293,8 @@ namespace Mori {
    float weight=Mathf.SmoothStep(0,1,(elapsed-.12f)/.42f)*(1-Mathf.SmoothStep(0,1,(elapsed-3.55f)/.8f));
    if(tracking)weight=Mathf.SmoothStep(0,1,(elapsed-.08f)/.36f)*Mathf.SmoothStep(.28f,1,Mathf.Clamp01(Mathf.Abs(iconPoint.x-feet.x)/50));
    pet.GuideArm=new Vector2(delta.x,-delta.y).normalized*weight;
+   if(elapsed>=1.1f&&!a.checkedBack&&(!tracking||a.follow.visible)&&SafeDaily&&dailyId==0)
+    a.checkedBack=StartDaily(13,null,null,delta.x);
   }
   void DrawGuide(){
    var a=guidance;

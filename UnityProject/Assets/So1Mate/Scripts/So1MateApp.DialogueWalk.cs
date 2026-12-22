@@ -99,6 +99,7 @@ namespace Mori {
    groundSitScheduledAt=float.PositiveInfinity;
    mind.Set("Walk","正在配合对话走动。",Mathf.Abs(x-feet.x)/54+4);
    goal=new Vector2(x,Ground());
+   if(Mathf.Abs(x-feet.x)>72&&option.id!=PeerMove&&option.id!=GuideMove)StartDaily(10,null,null,x-feet.x);
    SetDialogueWalkReceipt(response,option.id,"started",trip.from,feet.x);
    return true;
   }
@@ -131,13 +132,20 @@ namespace Mori {
    if(!arrived&&trip.option.id==GuideMove&&reason!="next_step")EndGuide(reason??"interrupted");
    if(mind.State=="Walk")mind.Set("Idle",arrived?"走到了，停一会儿。":"停下脚步。",4);
    SetDialogueWalkReceipt(trip.response,trip.option.id,arrived?"arrived":"interrupted",trip.from,feet.x);
+   if(arrived&&trip.option.id!=GuideMove&&trip.option.icon==null&&!placedHigh&&SafeDaily)StartDaily(11,null,null,dir);
    if(arrived&&trip.option.icon!=null){
     iconPoint=desktop.ToOverlay(trip.option.icon.x,trip.option.icon.y)/Scale;pointAtUntil=Time.time+4;
    }
   }
 
   void StopDialogueTravelForTurn(string prompt){
+   bool glance=mind.State=="Walk"&&motions.Walking&&SafeDaily&&!QuietCompany&&!TaskBusy&&
+    !FocusEdgeWalking&&!StayPut.IsMatch(prompt)&&!ExplicitTravel.IsMatch(prompt)&&!DialogueInterruption.IsStop(prompt);
    if(dialogueWalk!=null)FinishDialogueWalk(false);
+   if(glance){
+    if(mind.State=="Walk")mind.Set("Idle","停步听你说。",3);
+    StartDaily(22,null,null,dir);
+   }
    if(StayPut.IsMatch(prompt)){
     holdDialogueTravelUntil=Time.unscaledTime+8;
     if(mind.State=="Walk")mind.Set("Idle","按你的意思，停在原地。",8);

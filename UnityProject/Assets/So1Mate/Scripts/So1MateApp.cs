@@ -29,6 +29,8 @@ namespace Mori {
    string[] args=Environment.GetCommandLineArgs();
    var vivi=ApplicationAsset("Vivi.vrm");
    bundledViviPath=File.Exists(vivi)?vivi:null;
+   if(!SelectProfileScope(args))return;
+   if(args.Contains("--qa-profile-root"))Debug.Log("PLAYER version="+Application.version);
    if(!args.Any(a=>a.StartsWith("--qa-",StringComparison.Ordinal))&&Application.platform==RuntimePlatform.WindowsPlayer&&!ClaimDesktopInstance())return;
    Application.runInBackground=true;
    camera3d=new GameObject("Portrait camera").AddComponent<Camera>();camera3d.transform.position=new Vector3(0,0,-12);camera3d.orthographic=true;camera3d.clearFlags=CameraClearFlags.SolidColor;camera3d.backgroundColor=Color.clear;camera3d.allowHDR=false;camera3d.allowMSAA=true;
@@ -63,6 +65,8 @@ namespace Mori {
    files=new DemoFiles(Path.Combine(startupScope,"DemoFiles"));files.Seed();goal=feet;speechUntil=0;
    AddEvent("启动 · 本地行为引擎就绪");AddEvent("文件工具 · 仅限自建演示目录");
    StartCoroutine(EnterDesktop());
+   if(args.Contains("--qa-history-only")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckConversationPersistence(isolatedTest));
+   if(args.Contains("--qa-motion-pack")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(VerifyMotionPack(isolatedTest));
    if(args.Contains("--qa-room")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckRoom(isolatedTest));
    if(args.Contains("--qa-vision")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckScreenVision());
    if(args.Contains("--qa-variety")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckVariety());
@@ -392,8 +396,8 @@ namespace Mori {
    TickHands();
    TickFlick();
    SmoothHandHint();
-   if(TickRoom(mouse))return;
-   if(TickEncore(mouse)||TickCloseUp(mouse))return;
+   pet.daily=null;
+   if(TickRoom(mouse)||TickEncore(mouse)||TickCloseUp(mouse)){EndDaily("interrupted");return;}
    TickFocusEdge(mouse);
    UpdateRingAnchor(mouse);
    RaycastHit petHit;bool overPet=activeDesktopRest!=null&&motions.Playback!=null?HitDesktopRestBody(mouse):Physics.Raycast(camera3d.ScreenPointToRay(new Vector3(mouse.x*Scale,Screen.height-mouse.y*Scale,0)),out petHit,100)&&petHit.transform.IsChildOf(pet.Root);bool ui=UIHit(mouse);
@@ -419,9 +423,12 @@ namespace Mori {
    TickGuide();
    TickDialogueWalk();
    if(taskRunning&&!dragging&&Time.time>=landingUntil&&mind.State!="Fall"&&mind.State!="Deliver")mind.Set("Deliver","继续刚才尚未完成的搬运。",1000);
-   if((mind.State=="Walk"&&!QuestionPinned&&(dialogueWalk!=null||PresentationNow.AmbientMovement))||
+   if((!DailyTurning&&mind.State=="Walk"&&!QuestionPinned&&(dialogueWalk!=null||PresentationNow.AmbientMovement))||
       (mind.State=="Deliver"&&!motions.ManualBusy&&!controlsVisible&&!dragging&&!perched&&!placedHigh)){
-    dir=goal.x>=feet.x?1:-1;feet=Vector2.MoveTowards(feet,goal,(GuideJog?150:dialogueWalk?.option.id==PeerMove?150:taskRunning?135:54*pet.Fit.Travel)*Time.deltaTime);
+    float pace=GuideJog||dialogueWalk?.option.id==PeerMove?150:taskRunning?135:54*pet.Fit.Travel;
+    if(dialogueWalk!=null&&!GuideJog&&dialogueWalk.option.id!=PeerMove)
+     pace*=Mathf.Lerp(.42f,1,Mathf.Clamp01(Mathf.Abs(goal.x-feet.x)/23));
+    dir=goal.x>=feet.x?1:-1;feet=Vector2.MoveTowards(feet,goal,pace*Time.deltaTime);
     if(mind.State=="Walk"&&dialogueWalk?.option.id!=PeerMove&&Vector2.Distance(feet,goal)<2){
      if(dialogueWalk!=null)FinishDialogueWalk(true);
      else{mind.Set("Idle","这里不错，停一会儿。",5);OnDesktopWalkArrived();}
@@ -440,6 +447,7 @@ namespace Mori {
    }
    TickSocialPeer();
    TickComplaintPose();
+   DailyUpdate(mouse);
    var lookingAt=SocialGaze?peerLookTarget:desktopEditing?new Vector2(feet.x,feet.y-185):expressionPlayback.Manual?new Vector2(feet.x,feet.y-170):
     Time.time<pointAtUntil&&CanPerform?iconPoint:handGrip?handTip:lifeMouse;
    pet.Root.position=Flicking?FlickWorld():World(feet-Vector2.up*SeatFootClearance());Vector2 gaze=new Vector2(Mathf.Clamp((lookingAt.x-feet.x)/260,-1,1),Mathf.Clamp((feet.y-170-lookingAt.y)/220,-1,1));
@@ -457,10 +465,10 @@ namespace Mori {
    if(guidance?.reached==true)gaze=new Vector2(Mathf.Clamp((iconPoint.x-feet.x)/130,-1,1),Mathf.Clamp((feet.y-145-iconPoint.y)/180,-1,1));
    bool peerJog=dialogueWalk?.option.id==PeerMove||GuideJog;
    bool focusJog=FocusEdgeWalking||peerJog||FlickJog;
-   bool walking=!focusJog&&mind.State=="Walk"&&(dialogueWalk!=null||PresentationNow.AmbientMovement);
+   bool walking=!DailyTurning&&!focusJog&&mind.State=="Walk"&&(dialogueWalk!=null||PresentationNow.AmbientMovement);
    if(walking!=requestedWalk||focusJog!=requestedFocusJog){
     requestedWalk=walking;requestedFocusJog=focusJog;
-    if(focusJog&&(Settings.avatarId=="builtin"||peerJog)&&System.IO.File.Exists(ApplicationAsset("So1MateMotions/VRMA_Focus_Jog.vrma")))
+    if(focusJog&&System.IO.File.Exists(ApplicationAsset("So1MateMotions/VRMA_Focus_Jog.vrma")))
      motions.Play(-1,Debug.LogWarning,automaticWalk:true,customPath:ApplicationAsset("So1MateMotions/VRMA_Focus_Jog.vrma"));
     else if(walking&&MotionApproved(memory.Avatar(Settings.avatarId),DesktopMotions.BuiltInId(1)))motions.Play(1,_=>{},automaticWalk:true);
     else motions.StopAutomatic();
@@ -468,9 +476,9 @@ namespace Mori {
    float speed=FlickJog?148*flickPace*flickRate:Mathf.Abs(feet.x-walkStartX)/Mathf.Max(.0001f,Time.deltaTime);
    if(motions.Walking){
     motions.UpdateWalkSpeed(speed,focusJog?128:54);
-    pet.Root.rotation=Quaternion.Slerp(pet.Root.rotation,Quaternion.Euler(0,-dir*62,0),1-Mathf.Exp(-Time.deltaTime*8));
+    pet.Root.rotation=Quaternion.Slerp(pet.Root.rotation,Quaternion.Euler(0,-dir*(focusJog?67:64)-motions.TravelFacing,0),1-Mathf.Exp(-Time.deltaTime*8));
    }else if(!motions.ManualBusy){
-    string pose=focusJog?"Run":placedHigh&&mind.State=="Idle"?"Hover":mind.State;
+    string pose=DailyTurning?"Idle":focusJog?"Run":placedHigh&&mind.State=="Idle"?"Hover":mind.State;
     bool watchCard=!dragging&&mind.State!="Fall"&&(memory.Value.task?.phase=="checking"||Time.time<watchReportUntil);
     float nod=watchCard&&Time.time<watchNodUntil?12*Mathf.Sin(Mathf.PI*(watchNodUntil-Time.time)/.48f):0;
     float perchProgress=perched?Mathf.Clamp01((Time.time-seatStarted)/seatDuration):0;
@@ -494,10 +502,12 @@ namespace Mori {
     if(Flicking)gaze=FlickGaze();
     if(stage!=null&&!watchCard&&!carrying&&!maidBeat&&!complaint)
      ComposeStage(ref gaze,ref nod,ref contact,ref stagedArms,ref stagedBody);
+    ShapeAttention(ref gaze,ref stagedBody,ref contact);
+    DailyStyle(ref gaze,ref nod,ref contact,ref stagedBody);
     ComposeImitation(ref stagedBody,carrying||watchCard||maidBeat||complaint);
     pet.Animate(Time.time,pose,gaze,dir,carrying||watchCard,speed,dragSway,watchCard,nod,perchProgress,fallClearance,
      FocusTuckWeight,focusEdgeSide,FocusRecoverMotion,stagedArms,maidBeat||complaint||stage!=null?0:dialogueAttention,
-     maidBeat?30:12,maidBeat?MaidHeadTilt:complaint?9:contact.lean,hands,maidBeat?-gaze.x*6:0,contact,stagedBody);
+     maidBeat?30:dailyId==9?33:dailyId==2?24:12,maidBeat?MaidHeadTilt:complaint?9:contact.lean,hands,maidBeat?-gaze.x*6:0,contact,stagedBody);
     if(!maidBeat&&!complaint&&!watchCard&&!carrying)StampAttention(gaze);
    }
    if(dialogueNodOwner!=null&&Time.time>=dialogueNodUntil){
@@ -528,6 +538,7 @@ namespace Mori {
     contactOrigin=feet;
     liftedFrom=activity?.kind??(mind.State=="Sleep"?"nap":perched?"window":living?.choice.kind);
     OpenEpisode(gripId);
+    OnDailyLift();
     PauseOnPickup(gripId);
     InterruptDesktopRest("拖起角色");
     InterruptBodyChannels("lifted");

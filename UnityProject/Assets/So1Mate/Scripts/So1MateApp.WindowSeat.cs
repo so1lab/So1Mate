@@ -67,7 +67,7 @@ namespace Mori {
    perchedWindow=window;perchName=title;perch=edge;perched=true;placedHigh=false;
    perchFraction=(x-edge.xMin)/edge.width;
    seatOrigin=feet;
-   seatStarted=Time.time;
+   seatStarted=Time.time;edgeDrift=0;
    seatFromGrip=fromGrip;
    goal=new Vector2(x,edge.y);
    seatDuration=fromGrip?.34f:Mathf.Clamp(.48f+Vector2.Distance(feet,goal)/3500,.48f,.76f);
@@ -84,6 +84,7 @@ namespace Mori {
    if(x<DesktopEdgeInset||x>W-DesktopEdgeInset){
     StartFall("窗口移出了可停靠范围，回到桌面。");return;
    }
+   SenseLedge(x-goal.x);
    perch=edge;goal=new Vector2(x,edge.y);
    float progress=Mathf.Clamp01((Time.time-seatStarted)/seatDuration);
    var approach=Vector2.Lerp(seatOrigin,goal,Mathf.SmoothStep(0,1,progress));

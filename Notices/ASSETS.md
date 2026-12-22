@@ -10,6 +10,8 @@ Vivi（ビビ），pixiv Inc. / VRoid Project。使用旧版 β Ver AvatarSample
 
 ## 动作
 
+本表只列基础文件。另随附 38 条原创和 216 条 CC0 动作，其中小跑复用基础文件。增补来源见 [动作资源包](../LICENSES/MOTION-PACK.md)，逐项信息与 SHA-256 见 StreamingAssets/So1MatePacks/manifest.json。
+
 下表记录工程使用的 VRMA 转换文件。20 个文件均无网格、图像或音轨。Quaternius 来源为 Universal Animation Library，KayKit 来源为 Kay Lousberg 的 Character Animations 免费包，两位作者均标注 CC0。
 
 [Quaternius 原始许可](https://quaternius.com/packs/universalanimationlibrary.html) · [KayKit 原始许可](https://kaylousberg.itch.io/kaykit-character-animations)

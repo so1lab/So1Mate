@@ -7,7 +7,7 @@ using System.Windows.Forms;
 
 internal sealed partial class DesktopInputForm {
  long voiceStartedTicks,pendingVoiceStart;
- bool pendingVoiceSync;
+ bool pendingVoiceSync,pendingUnclear;
  async void SyncVoiceCapture(){
   if(closing||IsDisposed)return;
   if(voiceActive)pendingVoiceStart=voiceStartedTicks;
@@ -219,7 +219,7 @@ internal sealed partial class DesktopInputForm {
   int epoch=++voiceEpoch;
   voiceOriginal=editor.Text;voiceCaret=editor.SelectionStart+editor.SelectionLength;
   voiceAuto=voiceOriginal.Length==0&&!state.waiting&&ResidentTray.AutoVoiceSend();
-  voiceRejected=false;voiceCountdown=false;
+  pendingUnclear=false;voiceRejected=false;voiceCountdown=false;
   voiceStartedTicks=DateTime.UtcNow.Ticks;
   voiceActive=true;voiceReady=voiceStopping=false;
   SyncVoiceCapture();
@@ -296,6 +296,7 @@ internal sealed partial class DesktopInputForm {
  }
  void FinishVoice(string notice){
   if(!voiceActive)return;
+  pendingUnclear=notice==null&&(voiceRejected||string.IsNullOrWhiteSpace(voiceAccepted));
   voiceHoldKey=0;voiceActive=voiceStopping=voiceReady=false;voiceEpoch++;
   ReleaseRecognizer();
   editor.ReadOnly=false;voicePartial="";ShowTranscript();
