@@ -2,6 +2,13 @@ using System;
 using System.Collections.Generic;
 
 namespace Mori {
+ internal static class StockAvatar {
+#if SO1MATE_OFFICIAL_AVATAR
+  public const string Name="守一大肥鱼";
+#else
+  public const string Name="我的桌伴";
+#endif
+ }
  public static class DialogueInterruption {
   const string StopWords=@"(?:请\s*)?(?:你\s*)?(?:就|这回|现在|暂时)?\s*(?:先\s*)?(?:别动|不要动|不许动|停下动作|先停一下|只说话|别做动作|不要做动作)";
   static readonly System.Text.RegularExpressions.Regex Stop=new System.Text.RegularExpressions.Regex(@"(?:^|[，,。；;！!\n])\s*"+StopWords+@"(?=$|[，,。；;！!？?\s]|了|吧)");
@@ -274,7 +281,7 @@ namespace Mori {
   public bool disableScreenVision;
   public bool senseMusic,senseAudio,allowFullscreenActivity;
   public DesktopOperationSettings desktopOperations;
-  public string name="Vivi", tone="俏皮", deepSeekModel="deepseek-flash";
+  public string name=StockAvatar.Name, tone="俏皮", deepSeekModel="deepseek-flash";
   public string avatarId="builtin", quietFrom="23:00", quietTo="07:00";
   public bool disableIdeas,modelIdeas,disableDiary,disableDiaryAI,disableWishes,disableAttention,disableInquiry,disableReflection;
   public long ideaNextUtc;
@@ -451,8 +458,8 @@ namespace Mori {
   public List<MotionApproval> motionApprovals;
   public List<MotionPreference> motionPreferences;
   public bool staged;
-  public string id="builtin", name="Vivi · VRoid";
-  public float size=.55f, light=.65f, facing;
+  public string id="builtin", name=StockAvatar.Name;
+  public float size=.63f, light=.56f, facing;
   public AvatarNotes notes;
   public bool notesInitialized;
  }
@@ -469,8 +476,19 @@ namespace Mori {
   public string personaId,text,action,expression,detail;
   public bool pending;
  }
+ // WinForms uses CRLF, while stored drafts and external clients can also use LF.
+ // Normalize before counting so opening a multiline profile never consumes extra space.
+ public static class ProfileText {
+  public static string Normalize(string text){return (text??"").Replace("\r\n","\n").Replace('\r','\n');}
+  public static string Checked(string text,string label,int limit){
+   string normalized=Normalize(text);
+   if(normalized.Length>limit)throw new ArgumentException(label+"最多 "+limit+" 字。");
+   return normalized.Trim();
+  }
+ }
+
  [Serializable] public sealed class PersonaProfile {
-  public const int SelfDescriptionLimit=1200;
+  public const int SelfDescriptionLimit=5000;
   public const string PreviousDefaultSelfDescription="我调皮可爱，还有点呆。偶尔慢半拍，接上话又会突然冒一句抽象发言，或者对眼前的事轻轻毒舌一句。我会偷懒、耍皮、做鬼脸捣乱，也会拒绝反复表演。熟了以后我会更皮一点。你在认真办事，或者心情不好时，我会收起玩笑，把事情说清楚，或者安静陪着你。";
   public string selfDescription;
   public const string DefaultSelfDescription=PreviousDefaultSelfDescription+"我还有点爱吃醋。发现你桌边多了一只大肥鱼，会瞄它一眼，酸溜溜地问一句怎么又来了一只。你解释了我就收住。";
@@ -493,6 +511,7 @@ namespace Mori {
  }
 
  [Serializable] public sealed class AvatarNotes {
+  public const int RoleLimit=10000;
   public const int MaxLength=2000;
   public string role,design,appearance;
  }

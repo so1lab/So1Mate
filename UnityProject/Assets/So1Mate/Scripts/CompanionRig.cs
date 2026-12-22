@@ -3,7 +3,39 @@ using UnityEngine;
 using UniVRM10;
 
 namespace Mori {
+ // A Resources prefab shares its material assets between instances. Clone each
+ // unique material once per rig, before UniVRM binds its expressions by name.
+ // User-imported avatars already have a RuntimeGltfInstance that owns theirs.
+ internal sealed class CompanionMaterialOwner : MonoBehaviour {
+  readonly System.Collections.Generic.Dictionary<Material,Material> copies=new();
+  internal void Bind(){
+   foreach(var renderer in GetComponentsInChildren<Renderer>(true)){
+    var materials=renderer.sharedMaterials;
+    for(int i=0;i<materials.Length;i++){
+     var original=materials[i];if(!original)continue;
+     if(!copies.TryGetValue(original,out var copy)){
+      copy=new Material(original){name=original.name};
+      copies.Add(original,copy);
+     }
+     materials[i]=copy;
+    }
+    renderer.sharedMaterials=materials;
+   }
+  }
+  void OnDestroy(){foreach(var copy in copies.Values)if(copy)Destroy(copy);}
+ }
+
  public static class CompanionRig {
+  internal static GameObject InstantiateBuiltIn(){
+   var prefab=Resources.Load<GameObject>("Companion");
+   if(prefab==null||!prefab.TryGetComponent<Vrm10Instance>(out _))
+    throw new InvalidOperationException("Companion VRM prefab is missing");
+   // Never clone the live body. Its control bones can already be in a gesture.
+   var instance=UnityEngine.Object.Instantiate(prefab);
+   try{instance.AddComponent<CompanionMaterialOwner>().Bind();return instance;}
+   catch{UnityEngine.Object.Destroy(instance);throw;}
+  }
+
   public static Transform CreateFacingPivot(Transform avatar, Transform parent){
    if(Quaternion.Angle(avatar.rotation,Quaternion.identity)>.01f)
     throw new InvalidOperationException("Initialize the avatar in its neutral orientation.");
@@ -14,11 +46,11 @@ namespace Mori {
    return pivot;
   }
 
-  public static void ApplyDesktopMaterials(Transform avatar, bool ownsMaterials){
+  internal static void ApplyDesktopMaterials(Transform avatar){
    var adjusted=new System.Collections.Generic.HashSet<Material>();
    foreach(var renderer in avatar.GetComponentsInChildren<Renderer>(true)){
-    // Runtime import owns its materials. Keep those instances for VRM expression bindings.
-    foreach(var material in ownsMaterials?renderer.sharedMaterials:renderer.materials){
+    // Both loaders own their materials. Preserve the objects bound to the expressions.
+    foreach(var material in renderer.sharedMaterials){
      if(material==null||!adjusted.Add(material))continue;
      if(material.HasProperty("_EmissionColor"))material.SetColor("_EmissionColor",Color.black);
 

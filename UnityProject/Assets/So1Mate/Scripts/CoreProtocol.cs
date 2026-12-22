@@ -48,7 +48,7 @@ namespace Mori {
   public bool wonderEnabled,reflectEnabled,diaryReady,storyEnabled,topicsEnabled,allowTalkTopics;
   public bool allowFullscreen,attend,held,task,responding,audioPermission;
   public bool enabled,window,sit,music,engaged,game,ledgeNearby,goals,suppressed,sharing,canShare;
-  public string running,attention,description;
+  public string running,attention,description,avatarRoleNote;
  }
  [Serializable] public sealed class LifeChoice {
   public string motivation;

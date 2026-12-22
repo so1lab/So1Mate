@@ -1,17 +1,25 @@
 # 守一桌伴（So1Mate）
 
+![守一大肥鱼 · 守一桌伴 Windows 版实机角色](Notices/so1mate-cover.png)
+
 **当前源码 · 动作包 1.2.0**　全新档案含 273 项动作。本次发行只提供主包。另有 147 项 CC0 场景动作可选装，已持有选装包的用户可将 So1Mate-Scenes 文件夹与 So1Mate.exe 放在一起，重启生效。升级保留本地动作文件。[来源、许可与升级说明](LICENSES/MOTION-PACK.md) · [逐项清单](UnityProject/Assets/StreamingAssets/So1MatePacks/manifest.json)
 
 官方行为决策核心为 **So1Mate Core**，Windows 程序为 `So1MateCore.exe`。
 
 
-**0.8.24 · Windows x64 · 公开宿主工程。** 这是一个 Unity 3D 桌宠。Unity 宿主负责鼠标交互、角色表现、桌面对话、插件授权与执行回执。根目录的 `So1MateCore.exe` 是唯一随工程提供的预编译程序，负责情绪决策、长期记忆和模型对话。可以直接使用它，也可以接入自己的核心。
+**0.8.25 · Windows x64 · 公开宿主工程。** 这是一个 Unity 3D 桌宠。Unity 宿主负责鼠标交互、角色表现、桌面对话、插件授权与执行回执。根目录的 `So1MateCore.exe` 是唯一随工程提供的预编译程序，负责情绪决策、长期记忆和模型对话。可以直接使用它，也可以接入自己的核心。
 
 ## 下载 Windows 版
 
 [最新正式发行版](https://github.com/so1lab/So1Mate/releases/latest) · [全部版本](https://github.com/so1lab/So1Mate/releases)
 
-在正式发布页下载 So1Mate-Windows-x64.zip，完整解压到新目录后运行 So1Mate.exe。请以发布页的版本和说明为准。源码工程使用 Vivi 作为示例，不含守一大肥鱼的模型文件。官方核心只提供预编译 EXE。
+在正式发布页下载 So1Mate-Windows-x64.zip，完整解压到新目录后运行 So1Mate.exe。请以发布页的版本和说明为准。官方程序仅内置守一大肥鱼。定制角色仅随官方程序提供，公开工程不含角色模型。官方核心只提供预编译 EXE。
+
+## 0.8.25 · 内置角色与角色设定
+
+- 官方程序仅内置守一大肥鱼，待机与动作播放共用内置角色资源。公开工程仅提供宿主代码、官方核心程序和配套资源，编译时请[自备角色](#编译并启动)。
+- 自述最多 5000 字，角色设定最多 10000 字，编辑时显示实时字数。
+- 升级时将新版完整解压到新目录，保留本机已有的角色和个人档案。
 
 ## 0.8.24 · 守一大肥鱼登场
 
@@ -104,6 +112,15 @@ So1Mate/
 
 ## 编译并启动
 
+公开工程需要自备有权使用的 Humanoid VRM（0.x 或 1.0）。将本地文件放到 `UnityProject/Assets/Resources/Companion.vrm`，或在 PowerShell 中指定路径。脚本不会联网获取角色，也不会覆盖已有的不同模型。
+
+~~~powershell
+$env:SO1MATE_AVATAR_PATH = "D:\Models\MyAvatar.vrm"
+.\Prepare-Companion.ps1
+~~~
+
+用 Unity 编辑器打开前请先准备好角色。运行 `.\build.ps1` 时会自动执行这项检查。自备模型仅在本地参与 Unity 构建，Git 默认忽略 VRM 文件。发布自己的构建前，请确认模型及预览图的许可并替换相应素材和署名。
+
 在 Windows x64 上安装并激活 Unity `6000.0.62f1`，通过 Unity Hub 安装 Windows Build Support（Mono）。准备 Python 3.12（`python`、`venv`、`pip`）和 Windows .NET Framework 4.x 编译器。首次构建需要能访问 Unity 与 Python 的包源，或具备相应缓存。
 
 未配置本机构建盘时，在含有本 README 的目录打开 PowerShell，依次运行以下两条命令。
@@ -180,7 +197,7 @@ $env:MORI_BUILD_OUTPUT = Join-Path $PWD 'Windows-offline'
 
 ## 公开版素材
 
-默认角色 Vivi（ビビ）出自 pixiv 的 VRoid β Ver AvatarSample_2。模型、角色预览和图标均来自该 CC0 版本。公开版使用独立的 Windows 用户档案和托盘实例，可以与自用版并存。
+守一大肥鱼由守一工作室委托 JPXxxxxx 制作。角色、预览与实机截图适用[角色使用许可](LICENSE-current-model.txt)，请勿单独分发或将其用于其他产品。公开版使用独立的 Windows 用户档案和托盘实例，可以与自用版并存。
 
 基础目录使用 Quaternius 和 KayKit 的 20 个 VRMA 文件，其中一个与新增动作包共享。逐文件来源、许可和校验值见[素材清单](Notices/ASSETS.md)。构建会将 Notices 一并放入 Windows 输出目录。宿主和官方核心的授权范围见上文「使用与商业授权」。
 

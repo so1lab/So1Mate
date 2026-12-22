@@ -51,10 +51,22 @@ public static class DemoBuild {
   if(AssetDatabase.LoadAssetAtPath<Material>(motionMaterial)==null)
    AssetDatabase.CreateAsset(new Material(UniGLTF.BuiltInGltfPbrMaterialImporter.Shader),motionMaterial);
   AssetDatabase.SaveAssets();
-  AssetDatabase.ImportAsset("Assets/Resources/Companion.vrm",ImportAssetOptions.ForceUpdate);
+  const string modelPath="Assets/Resources/Companion.vrm";
+  const string officialHash="1C53AE96A283AEDF6B3E198A153FC643A3B64969D7E3E71A00F660B00C3270EB";
+  if(!File.Exists(modelPath))throw new FileNotFoundException("Supply a licensed humanoid VRM 0.x or 1.x at "+modelPath);
+  bool official;
+  using(var stream=File.OpenRead(modelPath))
+  using(var sha=System.Security.Cryptography.SHA256.Create())
+   official=BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","")==officialHash;
+  AssetDatabase.ImportAsset(modelPath,ImportAssetOptions.ForceSynchronousImport);
+  EditorUtility.UnloadUnusedAssetsImmediate();
   var companion=AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Resources/Companion.vrm");
   if(companion==null)throw new Exception("Avatar import failed");
-  CompanionRig.Validate(companion.GetComponent<Animator>());
+  var animator=companion.GetComponent<Animator>();
+  if(companion.GetComponent<UniVRM10.Vrm10Instance>()==null||animator==null||animator.avatar==null||!animator.avatar.isValid||!animator.isHuman)
+   throw new InvalidDataException("Companion.vrm must import as a humanoid VRM. Enable UniVRM migration for VRM 0.x.");
+  // The official reference pose includes optional toe bones. Other valid humanoids need not.
+  if(official)CompanionRig.Validate(animator);
   SelfTest();
   string outDir=Environment.GetEnvironmentVariable("MORI_BUILD_OUTPUT");
   if(string.IsNullOrWhiteSpace(outDir))outDir=DefaultOutput();
@@ -63,12 +75,22 @@ public static class DemoBuild {
    ??Path.GetFullPath(Path.Combine(Application.dataPath,"../../So1MateCore.exe"));
   if(!File.Exists(coreBinary))throw new FileNotFoundException("Set SO1MATE_CORE_BINARY to a built v1 core.",coreBinary);
   File.Copy(coreBinary,Path.Combine(outDir,"So1MateCore.exe"),true);
-  CompileManager(outDir);
-  var report=BuildPipeline.BuildPlayer(new BuildPlayerOptions{scenes=new[]{"Assets/So1Mate/Scenes/Demo.unity"},locationPathName=Path.Combine(outDir,"So1Mate.exe"),target=BuildTarget.StandaloneWindows64,options=BuildOptions.None});
+  CompileManager(outDir,official);
+  var report=BuildPipeline.BuildPlayer(new BuildPlayerOptions{scenes=new[]{"Assets/So1Mate/Scenes/Demo.unity"},locationPathName=Path.Combine(outDir,"So1Mate.exe"),target=BuildTarget.StandaloneWindows64,options=BuildOptions.None,
+   extraScriptingDefines=official?new[]{"SO1MATE_OFFICIAL_AVATAR"}:Array.Empty<string>()});
   if(report.summary.result!=BuildResult.Succeeded)throw new Exception("Build failed: "+report.summary.result);
   var streaming=Path.Combine(outDir,"So1Mate_Data","StreamingAssets");
   Directory.CreateDirectory(streaming);
-  File.Copy("Assets/Resources/Companion.vrm",Path.Combine(streaming,"MoriMotionAvatar.vrm"),true);
+  // Both the resting and VRMA rigs instantiate the Resources prefab. Reject a stale
+  // output directory instead of publishing a loose model from a previous build.
+  if(Array.Exists(Directory.GetFiles(streaming,"*.vrm",SearchOption.AllDirectories),file=>String.Equals(Path.GetExtension(file),".vrm",StringComparison.OrdinalIgnoreCase)))
+   throw new InvalidOperationException("Loose avatar in StreamingAssets. Build into a fresh output directory.");
+  if(official){
+   const string terms="LICENSE-current-model.txt";
+   var sourceTerms=Path.GetFullPath(Path.Combine(Application.dataPath,"../..",terms));
+   File.Copy(sourceTerms,Path.Combine(outDir,terms),true);
+   File.Copy(sourceTerms,Path.Combine(streaming,terms),true);
+  }
   BuildExtensionSamples(streaming);
   var notices=Path.Combine(outDir,"Notices");Directory.CreateDirectory(notices);
   foreach(var file in Directory.GetFiles(Path.GetFullPath("../Notices")))File.Copy(file,Path.Combine(notices,Path.GetFileName(file)),true);
@@ -101,7 +123,7 @@ public static class DemoBuild {
    File.Copy(source,destination,true);
   }
  }
- static void CompileManager(string outDir){
+ static void CompileManager(string outDir,bool official){
   string framework=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"Microsoft.NET","Framework64","v4.0.30319");
   string project=Path.GetFullPath(Path.Combine(Application.dataPath,".."));
   string Quote(string path)=>"\""+path.Replace('/','\\')+"\"";
@@ -113,7 +135,9 @@ public static class DemoBuild {
   args.Add("/resource:"+Quote(Path.Combine(Application.dataPath,"So1Mate/Editor/So1MateLogo.png"))+",So1MateManager.Logo.png");
   foreach(string reference in refs)args.Add("/reference:"+Quote(Path.Combine(framework,reference)));
   foreach(string source in Directory.GetFiles(Path.Combine(project,"NativeManager"),"*.cs"))args.Add(Quote(source));
-  args.Add("/resource:"+Quote(Path.Combine(project,"NativeManager/Assets/companion-preview.png"))+",MoriManager.CompanionPreview.png");
+  // Never present the studio character as the user's own avatar in third-party builds.
+  if(official)args.Add("/define:SO1MATE_OFFICIAL_AVATAR");
+  if(official)args.Add("/resource:"+Quote(Path.Combine(project,"NativeManager/Assets/companion-preview.png"))+",MoriManager.CompanionPreview.png");
   args.Add(Quote(Path.Combine(Application.dataPath,"So1Mate/Scripts/So1MateControlData.cs")));
   args.Add(Quote(Path.Combine(Application.dataPath,"So1Mate/Scripts/So1MateExtensionData.cs")));
   args.Add(Quote(Path.Combine(Application.dataPath,"So1Mate/Scripts/ModelEndpoint.cs")));

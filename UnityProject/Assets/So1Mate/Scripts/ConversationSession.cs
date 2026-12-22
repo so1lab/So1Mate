@@ -25,6 +25,7 @@ namespace Mori {
   internal TaskOffer[] taskMenu;
   internal TaskRecovery recovery;
   public ScreenFrame[] screens;
+  public string personaDescription,avatarRoleNote;
   public bool performanceV2;
   public readonly string Context,Prompt;
   public readonly bool Test,AfterChoice;

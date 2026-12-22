@@ -14,8 +14,7 @@ namespace Mori {
   PersonaProfile SelfDescriptionDraft(ControlRequest request){
    var current=memory.CurrentPersona;
    if(request.id!=current.id)throw new InvalidOperationException("角色已切换，请重新编辑。");
-   string description=(request.description??"").Trim();
-   if(description.Length>PersonaProfile.SelfDescriptionLimit)throw new ArgumentException("自述最多 1200 字。");
+   string description=ProfileText.Checked(request.description,"自述",PersonaProfile.SelfDescriptionLimit);
    return new PersonaProfile{id=current.id,name=Required(request.text,24,"角色名字"),selfDescription=description,
     tone=current.tone,initiative=current.initiative,expressionStrength=current.expressionStrength};
   }

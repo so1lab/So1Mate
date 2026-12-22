@@ -56,10 +56,8 @@ namespace Mori {
   public static Material MakeMaterial(Color c){var m=new Material(Shader.Find("Mori/SoftToy"));m.color=c;return m;}
   internal PetBody(ExpressionPlayback expressionPlayback,GameObject imported=null){
    this.expressionPlayback=expressionPlayback;
-   var prefab=imported??Resources.Load<GameObject>("Companion");
-   if(prefab==null)throw new System.Exception("Companion VRM prefab is missing");
+   model=(imported??CompanionRig.InstantiateBuiltIn()).transform;
    Root=new GameObject("Companion").transform;
-   model=(imported??Object.Instantiate(prefab)).transform;
    model.SetParent(Root,false);
    try { Bind(imported!=null); }
    catch { Object.Destroy(Root.gameObject);throw; }
@@ -104,7 +102,7 @@ namespace Mori {
    var upperBack=Vector3.Lerp(hips.position,shoulderCenter,.80f);
    backGrip=Root.InverseTransformPoint(upperBack-model.forward*.17f);
 
-   CompanionRig.ApplyDesktopMaterials(model,ownsMaterials:imported);
+   CompanionRig.ApplyDesktopMaterials(model);
    hem=model.gameObject.AddComponent<DesktopHem>();hem.Bind();
    model.gameObject.AddComponent<HairHandoff>().Bind(vrm.Humanoid.GetBoneTransform(HumanBodyBones.Head));
    legacyArms=new SeatedArms(vrm.Humanoid,Fit);

@@ -20,6 +20,9 @@ namespace Mori {
     attachment=turn.Prompt.StartsWith("【用户提供的附件资料】",StringComparison.Ordinal),directory=directory(),persona=persona()};
    job.taskMenu=turn.taskMenu;job.selfChoices=turn.selfChoices;job.aesthetic=turn.aesthetic;job.valueLedger=turn.valueLedger;job.relationshipLedger=turn.relationshipLedger;job.promiseLedger=turn.promiseLedger;job.world=turn.world;
    job.recovery=turn.recovery;
+   if(vision&&profile.includeMemory){
+    job.personaDescription=turn.personaDescription;job.avatarRoleNote=turn.avatarRoleNote;
+   }
    var frames=turn.Progress==null?null:new System.Collections.Concurrent.ConcurrentQueue<string>();
    if(frames!=null){job.liveProtocol=1;job.prepareAudio=turn.prepareAudio;}
    string payload=JsonUtility.ToJson(job);

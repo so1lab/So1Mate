@@ -33,6 +33,7 @@ namespace Mori {
    public ExpressionProfile Profile;
    public Dictionary<Entry,float> Parts;
    public Entry GazePart;
+   public ExpressionKey? SpeechVariant;
   }
 
   readonly Vrm10Instance avatar;
@@ -62,6 +63,14 @@ namespace Mori {
      OverridesEyes=clip.OverrideLookAt!=ExpressionOverrideType.none||clip.OverrideBlink!=ExpressionOverrideType.none};
     entries.Add(entry);byId.Add(profile.id,entry);Profiles.Add(profile);
    }
+   // A paired expression replaces only the mouth artwork for the duration of speech.
+   // The user and dialogue planner see a single stable expression ID.
+   const string suffix="custom:__So1MateSpeech_";
+   foreach(var variant in entries.Where(e=>e.Profile.id.StartsWith(suffix,StringComparison.Ordinal)).ToArray()){
+    if(!byId.TryGetValue("custom:"+variant.Profile.id.Substring(suffix.Length),out var face))continue;
+    face.SpeechVariant=variant.Key;
+    byId.Remove(variant.Profile.id);entries.Remove(variant);Profiles.Remove(variant.Profile);
+   }
    AddRecipes();
   }
 
@@ -81,8 +90,13 @@ namespace Mori {
 
   internal void ApplyIdle(ExpressionPlayback playback,float blink,float happy,float relaxed,float surprised,string cue=null,float strength=0,Vector2 eyes=default) {
    var expression=avatar.Runtime.Expression;
+   void Apply(Entry entry,float weight){
+    bool speaking=entry.SpeechVariant.HasValue&&playback.Mouth.Active;
+    expression.SetWeight(entry.Key,speaking?0:MixSpeech(playback,entry,weight));
+    if(entry.SpeechVariant is ExpressionKey partner)expression.SetWeight(partner,speaking?weight:0);
+   }
    if(Active(playback,out var selected)) {
-    foreach(var entry in entries)expression.SetWeight(entry.Key,MixSpeech(playback,entry,ChannelWeight(selected,entry,playback.Weight)));
+    foreach(var entry in entries)Apply(entry,ChannelWeight(selected,entry,playback.Weight));
     avatar.Runtime.LookAt.LookAtInput=Gaze(selected,playback.Weight);
    } else {
     float attention=SpokenEyeWeight(eyes);
@@ -100,7 +114,7 @@ namespace Mori {
       else if(entry.Key.IsLookAt||entry.OverridesEyes)weight*=1-attention;
       else if(entry.Key.Preset is ExpressionPreset.happy or ExpressionPreset.relaxed)weight*=1-.45f*attention;
      }
-     expression.SetWeight(entry.Key,MixSpeech(playback,entry,weight));
+     Apply(entry,weight);
     }
     avatar.Runtime.LookAt.LookAtInput=eyes.sqrMagnitude>.00001f?SpokenLook(eyes):NeutralGaze;
    }
@@ -177,7 +191,9 @@ namespace Mori {
     var weights=new Dictionary<ExpressionKey,Func<float>>();
     foreach(var entry in model.entries) {
      source.ExpressionMap.TryGetValue(entry.Key,out var original);
-     weights.Add(entry.Key,()=>model.MixSpeech(playback,entry,model.Active(playback,out var active)?ChannelWeight(active,entry,playback.Weight):original?.Invoke()??0));
+     float Weight()=>model.Active(playback,out var active)?ChannelWeight(active,entry,playback.Weight):original?.Invoke()??0;
+     weights.Add(entry.Key,()=>entry.SpeechVariant.HasValue&&playback.Mouth.Active?0:model.MixSpeech(playback,entry,Weight()));
+     if(entry.SpeechVariant is ExpressionKey partner)weights.Add(partner,()=>playback.Mouth.Active?Weight():0);
     }
     ExpressionMap=weights;
    }
@@ -203,6 +219,7 @@ namespace Mori {
    ExpressionPreset.aa=>"A 口型", ExpressionPreset.ih=>"I 口型", ExpressionPreset.ou=>"U 口型",
    ExpressionPreset.ee=>"E 口型", ExpressionPreset.oh=>"O 口型",
    _=>key.Name switch {
+    "SoftSmile"=>"浅浅一笑", "ClosedSmile"=>"闭眼甜笑",
     "Taffy smiles"=>"塔菲笑", "daze"=>"发呆", "dislike"=>"嫌弃",
     "surprise"=>"惊讶（自定义）", "think"=>"思考", "❤️"=>"爱心", _=>key.Name
    }

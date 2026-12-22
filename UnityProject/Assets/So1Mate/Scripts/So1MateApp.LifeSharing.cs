@@ -201,7 +201,7 @@ namespace Mori {
   void RequestShare(CoreEvent e,float stamp,AutonomousExperience item,ShareFacts facts){
    facts.mood=Feeling?.feeling;
    var job=new ModelJob{traceId=item?.ticket??e.id,parentId=e.id,profile=Settings.connection,prompt=facts.kind,context=JsonUtility.ToJson(facts),
-    shareLife=true,askTopic=facts.topicSource!=null,shareReflection=facts.reviewId!=null,persona=e.persona,directory=profileDirectory};
+    avatarRoleNote=memory.Avatar(Settings.avatarId)?.notes?.role,shareLife=true,askTopic=facts.topicSource!=null,shareReflection=facts.reviewId!=null,persona=e.persona,directory=profileDirectory};
    // Bound provider work independently of delivered messages.
    if(Settings.shareAttemptDay!=ShareDay){Settings.shareAttemptDay=ShareDay;Settings.shareAttempts=0;}
    Settings.shareAttempts++;Settings.shareRetryUtc=DateTime.UtcNow.AddMinutes(15).Ticks;

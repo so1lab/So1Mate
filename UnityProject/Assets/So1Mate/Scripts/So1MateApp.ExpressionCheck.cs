@@ -19,13 +19,22 @@ namespace Mori {
    }
    var faces=pet.Expressions.Profiles;
    var model=pet.Model.GetComponent<Vrm10Instance>();
-   if(!Check(faces.Any(f=>f.id=="preset:happy")&&faces.Any(f=>f.id=="preset:angry")&&faces.Select(f=>f.id).Distinct().Count()==faces.Count,
-    "catalog contains distinct facial expressions authored for Vivi"))yield break;
+#if SO1MATE_OFFICIAL_AVATAR
+   if(!Check(faces.Count(f=>f.id.StartsWith("preset:"))==18&&faces.Count(f=>f.category=="自定义")==47&&
+    faces.Count(f=>f.category=="组合")==17&&faces.Select(f=>f.id).Distinct().Count()==82,
+    "18 presets, 47 custom channels and 17 recipes"))yield break;
+#else
+   if(!Check(faces.Select(f=>f.id).Distinct().Count()==faces.Count,"unique expression identifiers"))yield break;
+#endif
    foreach(var face in faces) {
     HandleControl(new ControlRequest{action="expression",id=face.id,value=.65f,flag=true});
     yield return null;
     yield return new WaitForEndOfFrame();
-    if(!Check(HasRenderedExpression(model,face,face.binary?1:.65f),"preview reaches actual mesh: "+face.id))yield break;
+    if(!Check(face.category=="组合"?pet.Expressions.CheckRecipe(face.id,.65f):HasRenderedExpression(model,face,face.binary?1:.65f),"preview reaches actual mesh: "+face.id))yield break;
+   }
+   if(!faces.Any(f=>f.id=="preset:angry")||!faces.Any(f=>f.id=="preset:happy")){
+    Debug.Log("No angry/happy presets on this avatar. Verified available expressions.");
+    Application.Quit();yield break;
    }
    var saved=new ReactionProfile{name="表情验收",expression="preset:angry",enabled=true};
    SaveReaction(saved);
@@ -96,6 +105,19 @@ namespace Mori {
      Debug.LogWarning($"Blend shape {binding.RelativePath}[{binding.Index}]: {renderer?.GetBlendShapeWeight(binding.Index):F2}.");
      return false;
     }
+   }
+   return true;
+  }
+ }
+ internal sealed partial class CompanionExpressions {
+  internal bool CheckRecipe(string id,float amount){
+   var parts=byId[id].Parts;
+   if(parts==null||parts.Count<2)return false;
+   var actual=avatar.Runtime.Expression.ActualWeights;
+   foreach(var pair in parts){
+    var entry=pair.Key;
+    float expected=Mathf.Clamp01(pair.Value*amount);
+    if(!actual.TryGetValue(entry.Key,out float result)||Mathf.Abs(result-expected)>.02f)return false;
    }
    return true;
   }

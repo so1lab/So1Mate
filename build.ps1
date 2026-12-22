@@ -7,6 +7,8 @@ try {
     if ($storage) {
         $buildLock = [IO.File]::Open((Join-Path $storage 'Cache\build.lock'),'OpenOrCreate','ReadWrite','None')
     }
+    & "$PSScriptRoot/Prepare-Companion.ps1"
+    & "$PSScriptRoot/Test-Companion.ps1"
     $editor = if ($env:MORI_UNITY_EDITOR) { $env:MORI_UNITY_EDITOR } else { Join-Path $env:ProgramFiles 'Unity/Hub/Editor/6000.0.62f1/Editor/Unity.exe' }
     $project = Join-Path $PSScriptRoot 'UnityProject'
     $runId = New-So1MateRunId
@@ -79,6 +81,7 @@ try {
         Copy-Item -LiteralPath "$PSScriptRoot/UnityProject/VoiceWorker/Voices/$voiceId.wav" -Destination $refs -Force
     }
     & "$PSScriptRoot/Test-MotionPack.ps1" -PlayerRoot $output
+    & "$PSScriptRoot/Test-Companion.ps1" -PlayerRoot $output
     if ($useHistory) {
         foreach ($file in 'So1Mate.exe','So1MateCore.exe','build-result.txt') {
             if (!(Test-Path -LiteralPath (Join-Path $output $file) -PathType Leaf)) { throw "Missing build result: $file" }

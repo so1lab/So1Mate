@@ -520,7 +520,7 @@ internal sealed partial class ManagerForm {
   if(!secondModel){ClickOnPage("外观");return;}
 
   var fixture=Environment.GetEnvironmentVariable("MORI_MANAGER_ROLE_FIXTURE");
-  if(string.IsNullOrEmpty(fixture))fixture=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"So1Mate_Data","StreamingAssets","MoriMotionAvatar.vrm");
+  if(!File.Exists(fixture))throw new InvalidOperationException("Set MORI_MANAGER_ROLE_FIXTURE to an external test VRM for import verification.");
   var import=await Exchange(new Mori.ControlRequest{action="models_import",text=fixture},false);
   if(import==null||!import.ok)throw new InvalidOperationException("Second test model was not accepted.");
   await Until(()=>state.settings.avatarId!="builtin"&&!state.busy,"Second test model imported");

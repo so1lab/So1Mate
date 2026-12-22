@@ -36,7 +36,8 @@ namespace Mori {
    Settings.ideaCount++;Settings.ideaNextUtc=DateTime.UtcNow.AddMinutes(45).Ticks;
    try{memory.Save();}catch(Exception){ReturnIdea(e,e.id,"local");return;}
    var job=new ModelJob{planLife=true,idea=offer,persona=e.persona,directory=profileDirectory,
-      context=Limit(memory.CurrentPersona.SelfDescription(),420),profile=Settings.connection};
+      context=memory.CurrentPersona.SelfDescription(),avatarRoleNote=memory.Avatar(Settings.avatarId)?.notes?.role,
+      profile=Settings.connection};
    StartCoroutine(RequestIdea(e,JsonUtility.ToJson(job),chatRevision));
   }
   IEnumerator RequestIdea(CoreEvent e,string payload,int revision){

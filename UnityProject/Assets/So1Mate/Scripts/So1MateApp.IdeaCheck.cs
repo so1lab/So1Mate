@@ -49,7 +49,7 @@ namespace Mori {
     if(v!=null&&v.progress!=last){
      last=v.progress;key=key??v.id;Debug.Log("IDEAS stage "+Time.time+" "+JsonUtility.ToJson(v));
      if(v.id!=key){Debug.LogError("IDEAS ticket changed");Application.Quit(1);yield break;}
-     if(v.phase=="paused")paused=true;
+     if(v.phase=="paused"||lifted&&v.phase=="deferred"&&actual>v.done)paused=true;
     }
     if(v!=null&&v.phase=="ready"&&remove&&!closed&&v.route.Contains("坐窗沿")){
      closed=desktop.CloseIsolatedLedge();Debug.Log("IDEAS removed ledge="+closed);
@@ -64,7 +64,12 @@ namespace Mori {
       liftCheckRunning=true;var pos=BackGripOnScreen();
       BeginDrag(pos);UpdateDrag(pos+new Vector2(34,-65));
       lifted=moved&&mind.State=="Dragged";
-      yield return new WaitForSecondsRealtime(.85f);
+      // Sample during the lift too. The next snapshot after landing may already be deferred.
+      float liftedUntil=Time.realtimeSinceStartup+.85f;
+      while(Time.realtimeSinceStartup<liftedUntil){
+       if(CurrentLifeView?.idea?.id==key&&CurrentLifeView.idea.phase=="paused")paused=true;
+       yield return null;
+      }
       EndDrag();liftCheckRunning=false;Debug.Log("IDEAS lifted="+lifted);
      }
     }
@@ -74,7 +79,8 @@ namespace Mori {
      Debug.Log("IDEAS END "+ok+" actual="+actual+" paused="+paused+" chat="+conversation.Count+" calls="+Settings.ideaCount);
      if(cloud&&ok){
       BeginChat("你刚才给自己安排了什么？我中途把你提起来以后，后来做完了吗？");
-      float until=Time.time+80;while(modelStatusLive.pending&&Time.time<until)yield return null;
+      float until=Time.time+80;
+      while((modelStatusLive.pending||stage!=null||conversation.LastOrDefault()?.role!="assistant")&&Time.time<until)yield return null;
       var answer=conversation.LastOrDefault();
       Debug.Log("IDEAS recall "+answer?.source+" "+answer?.text);
       ok&=answer?.source=="deepseek-flash"&&answer.text==desktopReply;

@@ -54,6 +54,7 @@ function New-So1MateBuildProject($Storage, $RunId) {
     }
     $notices = Join-Path $PSScriptRoot 'Notices'
     if (Test-Path -LiteralPath $notices) { Copy-Item -LiteralPath $notices -Destination $work -Recurse }
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LICENSE-current-model.txt') -Destination $work -ErrorAction Stop
     $library = [IO.Directory]::CreateDirectory((Join-Path $Storage 'Cache\UnityLibrary'))
     $null = New-Item -ItemType Junction -Path (Join-Path $stage 'Library') -Target $library.FullName
     $global:LASTEXITCODE = 0 # Robocopy also returns 1 for a successful copy.

@@ -12,28 +12,72 @@ internal sealed partial class ManagerForm {
  string knowledgeSearch="";
  Label personaTrialLabel;
  Button personaTrialButton;
+ bool personaDraftFits;
+
+ // Keep a pasted draft intact, including its ending. Native MaxLength otherwise drops
+ // excess text before the editor can tell the user how much needs shortening.
+ static string EditProfileText(string value){return ProfileText.Normalize(value).Replace("\n",Environment.NewLine);}
+ static Label ProfileCounter(Panel card,TextBox editor,int limit){
+  var counter=Place(card,TextLabel("",9,false,Muted),20,20,132,22);
+  counter.AccessibleName=editor.AccessibleName+"字数";
+  counter.TextAlign=System.Drawing.ContentAlignment.MiddleRight;
+  Action refresh=()=>{
+   int count=ProfileText.Normalize(editor.Text).Length;
+   counter.Text=count+" / "+limit+" 字";
+   counter.ForeColor=count>limit?Alert:count==limit?LinkInk:Muted;
+  };
+  editor.TextChanged+=(_,__)=>refresh();
+  refresh();
+  return counter;
+ }
 
  void SelfDescriptionPage(){
   var persona=state.persona;
-  var card=Card("她的自述",333,true);
+  var card=Card("她的自述",378,true);
   var name=Input(card,"角色名字",persona.name,20,44,236);
   name.MaxLength=24;
   var intro=Strong(card,"我叫"+persona.name+"。",106);
+  intro.Width-=144;
   name.TextChanged+=(_,__)=>intro.Text=string.IsNullOrWhiteSpace(name.Text)?"给她取个名字。":"我叫"+name.Text.Trim()+"。";
-  var self=Place(card,new TextBox{Multiline=true,ScrollBars=ScrollBars.Vertical,WordWrap=true,Font=Face(10),
-   AccessibleName="角色自述",Text=persona.SelfDescription(),MaxLength=PersonaProfile.SelfDescriptionLimit},20,144,card.Width-40,104);
+  var self=Place(card,new TextBox{Multiline=true,AcceptsReturn=true,ScrollBars=ScrollBars.Vertical,WordWrap=true,Font=Face(10),
+   AccessibleName="角色自述",Text=EditProfileText(persona.SelfDescription()),MaxLength=int.MaxValue},20,144,card.Width-40,141);
   self.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
-  var status=Description(card,"保存后，名字和自述从下一轮对话生效。",261,21);
-  Button save=null;
-  save=At(card,"保存性格",20,288,async ()=>{
-   await SaveFrom(save,status,new ControlRequest{action="persona_profile",id=persona.id,text=name.Text,description=self.Text});
-  },true,107);
-  At(card,"恢复默认自述",140,288,()=>self.Text=PersonaProfile.DefaultSelfDescription,false,128);
-  At(card,showPersonaTuning?"收起细调":"细调",280,288,async ()=>{
-   bool changed=name.Text.Trim()!=state.persona.name||self.Text.Trim()!=state.persona.SelfDescription();
-   if(changed&&!await SaveFrom(save,status,new ControlRequest{action="persona_profile",id=persona.id,text=name.Text,description=self.Text}))return;
+  var count=ProfileCounter(card,self,PersonaProfile.SelfDescriptionLimit);
+  count.Location=new System.Drawing.Point(card.Width-20-count.Width,108);
+  count.Anchor=AnchorStyles.Top|AnchorStyles.Right;
+  const string hint="保存后，名字和自述从下一轮对话生效。";
+  var status=Description(card,hint,299,21);
+  Button save=null,tuning=null;
+  bool saving=false;
+  Action refresh=()=>{
+   int excess=ProfileText.Normalize(self.Text).Length-PersonaProfile.SelfDescriptionLimit;
+   personaDraftFits=excess<=0;
+   save.Enabled=tuning.Enabled=!saving&&personaDraftFits;
+   status.Text=excess>0?"已超出 "+excess+" 字，缩短后即可保存和试聊。":hint;
+   status.ForeColor=excess>0?Alert:Muted;
+   UpdatePersonaTrial();
+  };
+  Func<Task<bool>> submit=async ()=>{
+   if(saving||!personaDraftFits)return false;
+   var draft=new ControlRequest{action="persona_profile",id=persona.id,text=name.Text,description=self.Text};
+   saving=true;tuning.Enabled=false;
+   bool saved;
+   try{saved=await SaveFrom(save,status,draft);}
+   finally{saving=false;}
+   if(card.IsDisposed)return false;
+   tuning.Enabled=personaDraftFits;
+   if(self.Text!=draft.description||name.Text!=draft.text){refresh();return false;}
+   return saved;
+  };
+  save=At(card,"保存性格",20,330,async ()=>await submit(),true,107);
+  At(card,"恢复默认自述",140,330,()=>self.Text=PersonaProfile.DefaultSelfDescription,false,128);
+  tuning=At(card,showPersonaTuning?"收起细调":"细调",280,330,async ()=>{
+   bool changed=name.Text.Trim()!=state.persona.name||ProfileText.Normalize(self.Text).Trim()!=ProfileText.Normalize(state.persona.SelfDescription());
+   if(changed&&!await submit())return;
    showPersonaTuning=!showPersonaTuning;Render();
   },false,87);
+  self.TextChanged+=(_,__)=>refresh();
+  name.TextChanged+=(_,__)=>refresh();
 
   var trial=Card("试一句",218);
   var line=Input(trial,"想对她说什么","再跳第三遍",20,43,trial.Width-175);
@@ -45,14 +89,15 @@ internal sealed partial class ManagerForm {
   },true,108);
   personaTrialButton.Anchor=AnchorStyles.Top|AnchorStyles.Right;
   personaTrialLabel=Description(trial,"看看她会怎么回，以及适合的表情和动作。",105,96);
+  refresh();
   if(showPersonaTuning)PersonalityEditor();
  }
 
  void UpdatePersonaTrial(){
   if(personaTrialLabel==null)return;
   var trial=state.personaTrial;
-  if(trial==null||trial.personaId!=state.persona.id){personaTrialButton.Enabled=true;return;}
-  personaTrialButton.Enabled=!trial.pending;
+  if(trial==null||trial.personaId!=state.persona.id){personaTrialButton.Enabled=personaDraftFits;return;}
+  personaTrialButton.Enabled=personaDraftFits&&!trial.pending;
   personaTrialLabel.Text=trial.pending?"她正在想……":string.IsNullOrEmpty(trial.text)?trial.detail:
    trial.text+Environment.NewLine+"表情 · "+trial.expression+"    动作 · "+trial.action+Environment.NewLine+trial.detail;
  }

@@ -155,6 +155,14 @@ namespace UniVRM10
             }
         }
 
+        // Prefab instances do not pass through Vrm10Importer. Select the same
+        // retargeting rig as LoadPathAsync before creating the playback runtime.
+        public void EnablePrefabControlRig()
+        {
+            if (m_runtime != null) throw new InvalidOperationException("Configure the VRMA rig before accessing Runtime.");
+            m_useControlRig = true;
+        }
+
         internal void InitializeAtRuntime(
             bool useControlRig,
             IVrm10SpringBoneRuntime springBoneRuntime,

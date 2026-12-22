@@ -17,7 +17,6 @@ namespace Mori {
    public List<PersonaProfile> personas=new List<PersonaProfile>();
    public List<ActionProfile> actions=new List<ActionProfile>();
    public bool dailyActionDefaultsChecked,catalogActionDefaultsChecked;
-   public bool bundledViviAdded;
    public string motionPackRevision;
    public List<ActionProfile> shelvedMotions=new List<ActionProfile>();
    public bool manualMotionDefaultsApplied;
@@ -79,7 +78,11 @@ namespace Mori {
    if(Value.avatars.Find(a=>a.id=="builtin")==null)Value.avatars.Insert(0,new AvatarProfile());
    if(Avatar(Value.settings.avatarId)==null)Value.settings.avatarId="builtin";
    if(LoadNotice==null)RecoverAvatarDeletions();
-   bool initializedNotes=false;
+   bool initializedNotes=AvatarAttribution.MigrateStockProfile(Avatar("builtin"),()=>{
+    if(settings.name=="Vivi")settings.name=StockAvatar.Name;
+    var existing=Value.personas.Find(persona=>persona.id=="builtin");
+    if(existing?.name=="Vivi")existing.name=StockAvatar.Name;
+   });
    foreach(var avatar in Value.avatars){
     if(avatar.notesInitialized)continue;
     avatar.notes=avatar.id=="builtin"?AvatarAttribution.BuiltIn():new AvatarNotes{
@@ -104,27 +107,6 @@ namespace Mori {
   }
 
   public AvatarProfile Avatar(string id)=>Value.avatars.Find(a=>a.id==id);
-  internal const string BundledViviId="8d75a412f6de49d3a84c45b996cbca53";
-  internal void InstallBundledVivi(string source){
-   if(Value.bundledViviAdded||LoadNotice!=null)return;
-   var existing=Avatar(BundledViviId);
-   var avatar=existing??new AvatarProfile{id=BundledViviId,name="Vivi",notesInitialized=true,notes=AvatarAttribution.Vivi()};
-   var target=AssetPath(avatar.id,".vrm");
-   if(!File.Exists(target)){
-    string staging=target+".installing";
-    File.Copy(source,staging,true);
-    File.Move(staging,target);
-   }
-   if(existing==null)Value.avatars.Add(avatar);
-   Value.bundledViviAdded=true;
-   try{Save();}
-   catch{
-    Value.bundledViviAdded=false;
-    if(existing==null)Value.avatars.Remove(avatar);
-    throw;
-   }
-  }
-
   public ActionProfile Action(string id)=>Value.actions.Find(a=>a.id==id);
   internal static string DesktopRestRole(string label)=>label switch {
    "地坐·坐下再起身"=>"sit",
@@ -140,15 +122,15 @@ namespace Mori {
    return new PersonaProfile{id=id,name=id=="builtin"?settings.name:Avatar(id)?.name??settings.name,
     tone=settings.tone,initiative=settings.initiative};
   }
-  internal string RoleNote=>Avatar(CurrentPersonaId)?.notes?.role;
+  internal string RoleNote=>Avatar(Value.settings.avatarId)?.notes?.role;
   internal bool Applies(MemoryItem item)=>string.IsNullOrEmpty(item.personaId)||item.personaId==CurrentPersonaId;
 
   internal bool SaveAvatarNotes(string id,AvatarNotes notes){
    var avatar=Avatar(id)??throw new ArgumentException("找不到这个角色。");
    if(notes==null)throw new ArgumentException("缺少角色档案内容。");
-   var role=NormalizeAvatarNote(notes.role,"角色设定");
-   var design=NormalizeAvatarNote(notes.design,"模型来源");
-   var appearance=NormalizeAvatarNote(notes.appearance,"外观描述");
+   var role=ProfileText.Checked(notes.role,"角色设定",AvatarNotes.RoleLimit);
+   var design=ProfileText.Checked(notes.design,"模型来源",AvatarNotes.MaxLength);
+   var appearance=ProfileText.Checked(notes.appearance,"外观描述",AvatarNotes.MaxLength);
    var previous=avatar.notes;
    bool roleChanged=(previous?.role??"")!=role;
    roleChanged|=(previous?.appearance??"")!=appearance;
@@ -157,12 +139,6 @@ namespace Mori {
    try{Save();}
    catch{avatar.notes=previous;throw;}
    return roleChanged;
-  }
-
-  static string NormalizeAvatarNote(string value,string label){
-   var text=(value??"").Replace("\r\n","\n").Replace('\r','\n').Trim();
-   if(text.Length>AvatarNotes.MaxLength)throw new ArgumentException(label+"最多 "+AvatarNotes.MaxLength+" 字。");
-   return text;
   }
 
   readonly GestureClipProbe dailyProbe=new();

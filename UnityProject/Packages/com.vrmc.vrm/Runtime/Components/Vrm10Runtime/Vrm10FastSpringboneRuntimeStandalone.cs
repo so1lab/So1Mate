@@ -106,11 +106,12 @@ namespace UniVRM10
         public void RestoreInitialTransform()
         {
             // Spring の joint に対応する transform の回転を初期状態
-            var instance = m_instance.GetComponent<RuntimeGltfInstance>();
+            // Shared rest pose source supports both editor prefabs and runtime imports.
+            var rest = m_instance.DefaultTransformStates;
             foreach (var logic in m_fastSpringBoneBuffer.Logics)
             {
                 var transform = m_fastSpringBoneBuffer.Transforms[logic.headTransformIndex];
-                transform.localRotation = instance.InitialTransformStates[transform].LocalRotation;
+                if (rest.TryGetValue(transform, out var state)) transform.localRotation = state.LocalRotation;
             }
 
             // jobs のバッファにも反映する必要あり

@@ -18,7 +18,7 @@ namespace Mori {
   ManagementPipe management;
   Process managementProcess;
   Light portraitLight;
-  string managerNotice,modelStatus="已载入 Vivi";
+  string managerNotice,modelStatus="已载入"+StockAvatar.Name;
   string previewMotionId;
   bool avatarLoading,iconScanning;
   float nextQuietCheck,pointAtUntil;
@@ -26,7 +26,7 @@ namespace Mori {
   bool wasNear;
   Vector2 iconPoint;
   readonly List<DesktopIcon> desktopIcons=new List<DesktopIcon>();
-  string startupScope,profileDirectory,bundledViviPath;
+  string startupScope,profileDirectory;
   DesktopProfileScope profileScope;
   string ManagerPath=>Path.GetFullPath(Path.Combine(Application.dataPath,"../So1MateManager.exe"));
   bool CanPerform=>!TaskBusy&&!dragging&&!perched&&mind.State!="Fall"&&Time.time>=landingUntil&&!avatarLoading;
@@ -42,7 +42,7 @@ namespace Mori {
     bool directTest=test&&!testRoot&&!string.IsNullOrEmpty(isolated);
     string root=testRoot||directTest?Path.GetFullPath(isolated):Application.persistentDataPath;
     profileScope=new DesktopProfileScope(Path.GetFullPath(Path.Combine(Application.dataPath,"..")),
-     Application.streamingAssetsPath,bundledViviPath!=null,root,test,directTest);
+     Application.streamingAssetsPath,false,root,test,directTest);
     startupScope=profileScope.DirectoryPath;
     if(testRoot)Debug.Log($"PROFILE channel={profileScope.Channel} instance={profileScope.InstanceName} scope={startupScope}");
     return true;
@@ -59,13 +59,6 @@ namespace Mori {
    catch(IOException){managerNotice="旧版档案暂时不可读取，当前使用默认设置。";}
    catch(UnauthorizedAccessException){managerNotice="当前无法读取旧版档案，当前使用默认设置。";}
    memory=new PetMemory(profileDirectory);
-   if(bundledViviPath!=null){
-    try{memory.InstallBundledVivi(bundledViviPath);}
-    catch(Exception error)when(error is IOException or UnauthorizedAccessException){
-     Debug.LogWarning("Bundled Vivi: "+error.GetType().Name);
-     managerNotice="随包角色 Vivi 暂时无法安装。";
-    }
-   }
    try{
     memory.InstallMotionPack(Application.streamingAssetsPath);
     if(memory.ScenePackRejected)managerNotice="场景选装包不完整或版本不匹配，已加载默认动作。请重新解压配套的选装包。";
@@ -353,7 +346,7 @@ namespace Mori {
      try{memory.Save();}catch{targetBody.originalMotion=beforeFit;throw;}
      if(Settings.avatarId==targetBody.id)pet.Fit.Original=targetBody.originalMotion;
      if(portraitId==targetBody.id&&portraitBody!=null)portraitBody.Fit.Original=targetBody.originalMotion;
-     return targetBody.id=="builtin"?"工装版沿用原有专属校准。":targetBody.originalMotion?"已还原此角色的原始动作设置。":"已按此角色的骨架与衣袖自动适配。";
+     return targetBody.id=="builtin"?"当前外观使用内置角色校准。":targetBody.originalMotion?"已还原此角色的原始动作设置。":"已按此角色的骨架与衣袖自动适配。";
     case "expression_reanalyze":
      return ReanalyzeFaces(request.id);
     case "expression_save":

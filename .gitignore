@@ -14,3 +14,7 @@ __pycache__/
 *.pairing.json
 *.morimemory
 /.so1mate-storage
+
+# Local avatar assets must stay out of source control.
+*.[vV][rR][mM]
+*.[vV][rR][mM].meta

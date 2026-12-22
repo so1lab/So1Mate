@@ -98,6 +98,7 @@ namespace Mori {
 
   bool MotionVisible=>facing!=null&&facing.gameObject.activeSelf;
   public bool Blending=>transition.Active;
+  internal bool RetargetingActive=>MotionVisible&&runtime?.ControlRig!=null&&runtime.VrmAnimation!=null;
   internal CompanionExpressions MotionFace=>MotionVisible?expressions:null;
   internal UniHumanoid.Humanoid VisibleHumanoid=>MotionVisible?avatar.Humanoid:normal.GetComponent<Vrm10Instance>().Humanoid;
   internal CompanionTail VisibleTail=>MotionVisible?motionRig.Tail:normalRig.Tail;
@@ -111,9 +112,12 @@ namespace Mori {
   }
   async System.Threading.Tasks.Task EnsureRig(int request){
     if(avatar==null){
-     var loaded=await Vrm10.LoadPathAsync(modelPath??Path.Combine(Application.streamingAssetsPath,"MoriMotionAvatar.vrm"),canLoadVrm0X:true,awaitCaller:new ImmediateCaller());
+     var loaded=modelPath==null?CompanionRig.InstantiateBuiltIn().GetComponent<Vrm10Instance>():
+      await Vrm10.LoadPathAsync(modelPath,canLoadVrm0X:true,awaitCaller:new ImmediateCaller());
+     if(loaded==null)throw new InvalidOperationException("Missing VRM animation rig");
      if(request!=generation||root==null||avatar!=null){UnityEngine.Object.Destroy(loaded.gameObject);return;}
-     CompanionRig.ApplyDesktopMaterials(loaded.transform,ownsMaterials:true);
+     if(modelPath==null)loaded.EnablePrefabControlRig();
+     CompanionRig.ApplyDesktopMaterials(loaded.transform);
      auditSampler=loaded.gameObject.AddComponent<MotionAuditSampler>();
 
 
@@ -126,6 +130,7 @@ namespace Mori {
       fitted.Bind(loaded.Humanoid,fit);
      }
      runtime=loaded.Runtime;
+     if(runtime.ControlRig==null)throw new InvalidOperationException("VRMA playback requires a control rig");
      expressions=new CompanionExpressions(loaded);
      facing=CompanionRig.CreateFacingPivot(loaded.transform,null);
      SetFacing(facingDegrees);

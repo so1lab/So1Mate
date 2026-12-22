@@ -52,15 +52,23 @@ internal sealed partial class ManagerForm {
   AvatarNotes draft;
   avatarNoteDrafts.TryGetValue(current.id,out draft);
   var notes=draft??current.notes;
-  var card=Card("角色档案",386);
-  var role=NoteField(card,"角色设定","描述角色的身份、性格和说话方式。",notes==null?null:notes.role,false);
-  var design=NoteField(card,"模型来源","记录制作者、发布出处和授权信息。",notes==null?null:notes.design,true);
-  var appearance=NoteField(card,"当前模型外观","只描述这套模型的发色、衣着和造型。",notes==null?null:notes.appearance,false,140);
-  var message=Place(card,TextLabel(draft==null?"档案可留空。":"有未保存的修改。",9,false,Muted),151,338,card.Width-172,33);
+  var card=Card("角色档案",446);
+  var role=NoteField(card,"角色设定","描述角色的身份、性格和说话方式。",notes==null?null:notes.role,AvatarNotes.RoleLimit);
+  var appearance=NoteField(card,"当前模型外观","只描述这套模型的发色、衣着和造型。",notes==null?null:notes.appearance,AvatarNotes.MaxLength,0);
+  var design=NoteField(card,"模型来源","记录制作者、发布出处和授权信息。",notes==null?null:notes.design,AvatarNotes.MaxLength,1);
+  var message=Place(card,TextLabel(draft==null?"档案可留空。":"有未保存的修改。",9,false,Muted),151,395,card.Width-172,33);
   message.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
   Button save=null;
   bool saving=false;
-  save=At(card,"保存档案",20,338,async ()=>{
+  Action refresh=()=>{
+   var over=ProfileText.Normalize(role.Text).Length>AvatarNotes.RoleLimit?role:
+    ProfileText.Normalize(appearance.Text).Length>AvatarNotes.MaxLength?appearance:
+    ProfileText.Normalize(design.Text).Length>AvatarNotes.MaxLength?design:null;
+   save.Enabled=!saving&&over==null;
+   message.Text=over==null?"有未保存的修改。":over.AccessibleName+"超过字数上限，请缩短后保存。";
+   message.ForeColor=over==null?LinkInk:Alert;
+  };
+  save=At(card,"保存档案",20,395,async ()=>{
    if(saving)return;
    AvatarNotes submitted;
    avatarNoteDrafts.TryGetValue(current.id,out submitted);
@@ -69,38 +77,39 @@ internal sealed partial class ManagerForm {
    bool saved;
    try{saved=await SaveFrom(save,message,new ControlRequest{action="avatar_notes_save",id=current.id,avatarNotes=submitted});}
    finally{saving=false;}
-   if(!saved)return;
-   bool cleared=ClearSubmittedDraft(avatarNoteDrafts,current.id,submitted);
-   if(!save.IsDisposed){
-    save.Enabled=!cleared;
-    if(!cleared){message.Text="有未保存的修改。";message.ForeColor=LinkInk;}
-   }
+   bool cleared=saved&&ClearSubmittedDraft(avatarNoteDrafts,current.id,submitted);
+   if(save.IsDisposed)return;
+   if(cleared)save.Enabled=false;
+   else if(avatarNoteDrafts.ContainsKey(current.id)&&!ReferenceEquals(avatarNoteDrafts[current.id],submitted))refresh();
   },true,111);
   save.Enabled=draft!=null;
   EventHandler changed=(_,__)=>{
    avatarNoteDrafts[current.id]=new AvatarNotes{role=role.Text,design=design.Text,appearance=appearance.Text};
-   save.Enabled=!saving;
-   message.Text="有未保存的修改。";message.ForeColor=LinkInk;
+   refresh();
   };
+  if(draft!=null)refresh();
   role.TextChanged+=changed;
   design.TextChanged+=changed;appearance.TextChanged+=changed;
  }
 
- TextBox NoteField(Panel card,string title,string hint,string value,bool secondColumn,int offset=0){
+ TextBox NoteField(Panel card,string title,string hint,string value,int limit,int column=-1){
   var label=Place(card,TextLabel(title,10,true),20,53,1,22);
   var description=Place(card,TextLabel(hint,9,false,Muted),20,77,1,23);
   var input=Place(card,new TextBox{
-   Text=(value??"").Replace("\r\n","\n").Replace("\n",Environment.NewLine),
+   Text=EditProfileText(value),
    Multiline=true,AcceptsReturn=true,WordWrap=true,ScrollBars=ScrollBars.Vertical,
    Font=Face(10),BackColor=Paper,ForeColor=Ink,BorderStyle=BorderStyle.FixedSingle,
-   AccessibleName=title,AccessibleDescription=hint,MaxLength=AvatarNotes.MaxLength
+   AccessibleName=title,AccessibleDescription=hint,MaxLength=int.MaxValue
   },20,102,1,84);
+  var count=ProfileCounter(card,input,limit);
   Action layout=()=>{
-   int width=(card.ClientSize.Width-60)/2;
-   int x=secondColumn?40+width:20;
-   label.SetBounds(x,53+offset,width,22);
+   int width=column<0?card.ClientSize.Width-40:(card.ClientSize.Width-60)/2;
+   int x=column==1?40+width:20;
+   int offset=column<0?0:193;
+   label.SetBounds(x,53+offset,width-count.Width-4,22);
+   count.Location=new System.Drawing.Point(x+width-count.Width,53+offset);
    description.SetBounds(x,77+offset,width,23);
-   SetFieldBounds(input,x,102+offset,width,84);
+   SetFieldBounds(input,x,102+offset,width,column<0?122:84);
   };
   card.SizeChanged+=(_,__)=>layout();
   layout();
@@ -179,7 +188,7 @@ internal sealed partial class ManagerForm {
   },onFrame:frame=>{
    var fit=frame.bodyFit;
    if(fit==null||fitCard.IsDisposed)return;
-   fitMode.Text=fit.builtin?"工装版专属校准":fit.original?"已还原 · 原始动作":fit.weight<=0?"自动 · 保持原姿态":"自动 · 已适配";
+   fitMode.Text=fit.builtin?"内置角色校准":fit.original?"已还原 · 原始动作":fit.weight<=0?"自动 · 保持原姿态":"自动 · 已适配";
    measures.Text=String.Format("臂长 / 肩宽  {0:0.00}     ·     腿长占比  {1:0%}     ·     站姿外展  {2:0}°     ·     步幅  {3:0%}",
     fit.armRatio,fit.legRatio,fit.armDegrees,fit.stride);
    if(!savingFit&&!String.IsNullOrEmpty(frame.notice))fitNotice.Text=frame.notice;

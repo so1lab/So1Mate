@@ -48,7 +48,9 @@ namespace Mori {
    BeginWatch(null,true);memory.CancelCheck();
    yield return new WaitForSeconds(1.15f);
    if(!Check(memory.Value.task.phase=="cancelled","cancelled scan cannot report later"))yield break;
-   HandleControl(new ControlRequest{action="models_import",text=Path.Combine(Application.streamingAssetsPath,"MoriMotionAvatar.vrm")});
+   var fixture=Environment.GetEnvironmentVariable("MORI_MANAGER_ROLE_FIXTURE");
+   if(!Check(File.Exists(fixture),"set MORI_MANAGER_ROLE_FIXTURE to an external test VRM for import verification"))yield break;
+   HandleControl(new ControlRequest{action="models_import",text=fixture});
    float loadBy=Time.time+10;
    while(avatarLoading&&Time.time<loadBy)yield return null;
    if(!Check(!avatarLoading&&Settings.avatarId!="builtin"&&memory.Value.avatars.Count==2,"local VRM copied and activated"))yield break;
@@ -69,10 +71,11 @@ namespace Mori {
    var reloaded=new PetMemory(profileDirectory).Value.settings.looks.Find(item=>item.id==savedLook.id);
    if(!Check(reloaded!=null&&reloaded.size==.63f&&reloaded.facing==15,"a named look is persisted in the existing profile"))yield break;
    string vrma=Path.Combine(Application.streamingAssetsPath,"So1MateMotions","VRMA_Idle_Loop.vrma");
+   int previousActions=memory.Value.actions.Count;
    HandleControl(new ControlRequest{action="motion_import",text=vrma});
    loadBy=Time.time+7;
-   while(memory.Value.actions.Count<=DesktopMotions.Labels.Length&&Time.time<loadBy)yield return null;
-   if(!Check(memory.Value.actions.Count==DesktopMotions.Labels.Length+1,"local VRMA validated and listed"))yield break;
+   while(memory.Value.actions.Count<=previousActions&&Time.time<loadBy)yield return null;
+   if(!Check(memory.Value.actions.Count==previousActions+1,"local VRMA validated and listed"))yield break;
    if(!Check(TryPlay(memory.Value.actions[^1].id,"验收：本地导入动作"),"local VRMA started on a loaded model"))yield break;
    yield return new WaitForSeconds(.65f);
    if(!Check(motions.ManualBusy,"local VRMA visible playback"))yield break;

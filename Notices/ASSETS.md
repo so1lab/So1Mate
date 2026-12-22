@@ -2,9 +2,7 @@
 
 ## 角色和界面图像
 
-Vivi（ビビ），pixiv Inc. / VRoid Project。使用旧版 β Ver AvatarSample_2 原始 VRM。管理页预览直接取自其内嵌 Thumbnail。作者明确以 CC0 1.0 提供此版本。文件内的 VRoid Hub 使用条件也标记允许再分发、修改及商用。
-
-[作者许可](https://vroid.pixiv.help/hc/en-us/articles/360014900273) · [官方角色页](https://hub.vroid.com/characters/945152946522067123/models/1622417912888236740) · [本次获取的固定版本](https://github.com/zz85/midiviz/blob/c5bba4054012c0a49aa06b2e6b5a083e1a815cf6/pianist/assets/models/vroid-avatarsample-e-vivi.vrm) · [CC0 全文](CC0-1.0.txt)
+守一大肥鱼为守一工作室委托 JPXxxxxx 制作。角色模型、角色预览图与实机演示素材用于守一桌伴。个人非商业使用及相关限制见[角色使用许可](../LICENSE-current-model.txt)。请勿单独分发角色素材。
 
 应用、托盘和推荐页使用守一提供的 SO1LAB 标志。推荐二维码由守一提供，位于 FeedRecommendation，相关来源与许可声明随目录附带。
 

@@ -110,6 +110,8 @@ namespace Mori {
   }
  }
  [Serializable] public sealed class ModelJob {
+  // Optional current character inputs for non-chat paths. Never include model credits.
+  public string personaDescription,avatarRoleNote;
   public TaskRecovery recovery;
   public TaskOffer[] taskMenu;
   public string traceId,parentId,turnId,batchId;

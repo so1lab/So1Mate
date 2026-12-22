@@ -70,6 +70,12 @@ namespace Mori {
   }
 
   readonly Dictionary<string,(long size,long stamp,string description)> visualCatalog=new();
+  const string ReviewedBuiltInAppearance="蓝色长发、蓝眼睛、橙色花饰，穿浅色连帽工装，领口有橙色蝴蝶结，浅棕色百褶裙，身后有蓝色鱼尾";
+#if SO1MATE_OFFICIAL_AVATAR
+  const string BundledDescription=ReviewedBuiltInAppearance;
+#else
+  const string BundledDescription=null;
+#endif
   const string ReviewedMaidAppearance="蓝色长发，戴白色女仆头饰，穿深色裙子和白围裙，是小小的 Q 版造型";
 
   // Descriptions reviewed against the actual reference image or VRM. Match by content, never by display name.
@@ -81,6 +87,7 @@ namespace Mori {
     using var stream=f.OpenRead();using var sha=SHA256.Create();
     var key=BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","").ToLowerInvariant();
     var description=key switch{
+     "1c53ae96a283aedf6b3e198a153fc643a3b64969d7e3e71a00f660b00c3270eb"=>ReviewedBuiltInAppearance,
      "a2492c1301d98286dca1c7b7c365d19aefa217810985294d41b75e80c743426d"=>"蓝色长发、蓝眼睛，头上有橙色花饰，穿着浅色工装上衣和橙色格裙",
      "aea824cc43a95dd022a57d460ed901534a45fc2ac195f26ffc4d0d5beb0d7911"=>"棕色短发、齐刘海，眼睛是青绿色，穿着带绿色装饰的浅色衣裙",
      "90e6d4b2fe01e1ead9a02827ac9a9cc249161b4474dc61c37cee9034f72e8ebf"=>ReviewedMaidAppearance,
@@ -93,7 +100,7 @@ namespace Mori {
    if(a==null)return null;
    var custom=a.notes?.appearance;
    return new ActorDescription{id=a.id,name=a.name,appearance=!string.IsNullOrWhiteSpace(custom)?custom:
-    ReviewedAppearance(a.id=="builtin"?ApplicationAsset("MoriMotionAvatar.vrm"):memory.AssetPath(a.id,".vrm")),
+    a.id=="builtin"?BundledDescription:ReviewedAppearance(memory.AssetPath(a.id,".vrm")),
     source=!string.IsNullOrWhiteSpace(custom)?"user_profile":"model_reference"};
   }
   static JObject ActorConfig(string file){

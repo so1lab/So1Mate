@@ -14,10 +14,11 @@ namespace Mori {
   string MotionRevision(AvatarProfile avatar,string actionId){
    if(avatar==null||memory.Action(actionId)==null)return null;
    int index=DesktopMotions.BuiltInIndex(actionId);
-   var model=avatar.id=="builtin"?ApplicationAsset("MoriMotionAvatar.vrm"):memory.AssetPath(avatar.id,".vrm");
+   // The embedded prefab is immutable for the lifetime of this player build.
+   var modelRevision=avatar.id=="builtin"?"Companion@"+Application.buildGUID:AssetRevision(memory.AssetPath(avatar.id,".vrm"));
    if(index<0&&!Guid.TryParseExact(actionId,"N",out _))return null;
    var clip=index<0?memory.AssetPath(actionId,".vrma"):ApplicationAsset("So1MateMotions/VRMA_"+actionId+".vrma");
-   string modelRevision=AssetRevision(model),clipRevision=AssetRevision(clip);
+   string clipRevision=AssetRevision(clip);
    return modelRevision==null||clipRevision==null?null:modelRevision+"/"+clipRevision;
   }
 
@@ -31,20 +32,28 @@ namespace Mori {
    if(!Check(!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MORI_TEST_PROFILE")),"isolated distribution profile"))yield break;
    yield return new WaitForSecondsRealtime(2);
    mind.Autonomous=false;
-   var vivi=memory.Avatar(PetMemory.BundledViviId);
-   if(!Check(overlay&&Settings.avatarId=="builtin"&&memory.Value.avatars.Count==2&&vivi?.name=="Vivi"&&
-     memory.Value.actions.Count==DesktopMotions.Labels.Length,"clean launch with Workwear, Vivi and only bundled motions"))yield break;
-   foreach(var id in new[]{vivi.id,"builtin"}){
+   if(!Check(Settings.avatarId=="builtin"&&memory.Value.avatars.Count==1&&memory.Avatar("builtin")!=null&&
+     memory.Value.actions.Count>=DesktopMotions.Labels.Length,"clean launch with one embedded companion and bundled motions"))yield break;
+#if SO1MATE_OFFICIAL_AVATAR
+   if(!Check(memory.Avatar("builtin").name=="守一大肥鱼"&&pet.Expressions.Profiles.Count==82&&pet.Tail!=null,
+     "official Shouyi avatar with 82 expressions and tail"))yield break;
+#endif
+   {
+    const string id="builtin";
     HandleControl(new ControlRequest{action="models_use",id=id});
     float deadline=Time.unscaledTime+20;
     while(avatarLoading&&Time.unscaledTime<deadline)yield return null;
     mind.Autonomous=false;
     if(!Check(!avatarLoading&&Settings.avatarId==id&&pet.Expressions.Profiles.Count>0,"switched to "+memory.Avatar(id).name+" with expressions"))yield break;
+    if(!Check(MotionRevision(memory.Avatar(id),DesktopMotions.BuiltInId(4))!=null,"bundled wave has an embedded model revision"))yield break;
     HandleControl(new ControlRequest{action="motion_play",id=DesktopMotions.BuiltInId(4)});
     deadline=Time.unscaledTime+15;
     while(motions.Playback==null&&Time.unscaledTime<deadline)yield return null;
     if(!Check(motions.Playback!=null&&motions.LoopingPreview,"played bundled wave on "+memory.Avatar(id).name))yield break;
+    yield return new WaitForSecondsRealtime(.35f);
+    if(!Check(motions.RetargetingActive&&motions.MotionFace!=null&&!pet.Model.gameObject.activeSelf&&motions.Playback!=null&&motions.Playback.time>0,"motion rig advanced independently of idle body"))yield break;
     HandleControl(new ControlRequest{action="stop_motion"});
+    if(!Check(pet.Model.gameObject.activeSelf&&motions.MotionFace==null,"idle body restored after wave"))yield break;
    }
    Application.Quit();
   }

@@ -7,15 +7,32 @@ using Newtonsoft.Json.Linq;
 
 namespace Mori {
  internal static class AvatarAttribution {
+#if SO1MATE_OFFICIAL_AVATAR
   public static AvatarNotes BuiltIn()=>new AvatarNotes{
-   role="Vivi 喜欢烘焙，性格直率，喜欢看大家品尝点心时的表情。",
-   design="模型制作 pixiv Inc.／VRoid Project\n角色 Vivi（ビビ），β Ver AvatarSample_2\n授权 CC0 1.0\nhttps://vroid.pixiv.help/hc/en-us/articles/360014900273"
+   role="守一大肥鱼，蓝发、橙色小花发饰，穿浅色工装。调皮爱逞强，嘴硬心软，遇到正事会认真帮忙。",
+   design="角色权利人  守一工作室（So1Lab）\n模型制作  JPXxxxxx\n工作室已取得商业使用授权。用户可在守一桌伴内个人非商业使用，未经另行授权不得单独分发模型或商用。\n详见 LICENSE-current-model.txt\nhttps://so1lab.com/"
   };
 
-  internal static AvatarNotes Vivi()=>new AvatarNotes{
-   role="Vivi 喜欢烘焙，性格直率，喜欢看大家品尝点心时的表情。",
-   design="模型制作 pixiv Inc.／VRoid Project\n角色 Vivi（ビビ），β Ver AvatarSample_2\n授权 CC0 1.0\nhttps://vroid.pixiv.help/hc/en-us/articles/360014900273"
-  };
+#else
+  public static AvatarNotes BuiltIn()=>new AvatarNotes{role="",design=""};
+#endif
+  internal static bool MigrateStockProfile(AvatarProfile avatar, Action updateName) {
+   if(avatar==null||avatar.id!="builtin")return false;
+   bool changed=false;
+   if(avatar.name=="Vivi · VRoid"){
+    avatar.name=StockAvatar.Name;updateName();changed=true;
+   }
+   if(avatar.notesInitialized&&avatar.notes!=null){
+    var current=BuiltIn();
+    if(avatar.notes.role=="Vivi 喜欢烘焙，性格直率，喜欢看大家品尝点心时的表情。"){
+     avatar.notes.role=current.role;changed=true;
+    }
+    if(avatar.notes.design=="模型制作 pixiv Inc.／VRoid Project\n角色 Vivi（ビビ），β Ver AvatarSample_2\n授权 CC0 1.0\nhttps://vroid.pixiv.help/hc/en-us/articles/360014900273"){
+     avatar.notes.design=current.design;changed=true;
+    }
+   }
+   return changed;
+  }
 
   public static string ReadDesign(string path) {
    try {

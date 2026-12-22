@@ -14,7 +14,7 @@ namespace Mori {
   Transform windowSurface;
   Vector2 feet=new Vector2(635,575),goal,dragOffset,grabMouse,lastDragMouse,dragFollowVelocity;float velocity,dragSway,liftStarted,dir=1,scanAt,speechUntil;
   bool dragging,moved,placedHigh,overlay,outsideClickWasDown=false,controlsVisible=false,hotkeyWasDown=false,perched,taskRunning,planOpen,carrying,cancelRequested;
-  string speech="你好，我是Vivi。\n想和你一起，把桌面变得有趣一点。",command="",taskLabel="还没有任务",lastAction="等待你的第一个指令";
+  string speech="你好，我是"+StockAvatar.Name+"。\n想和你一起，把桌面变得有趣一点。",command="",taskLabel="还没有任务",lastAction="等待你的第一个指令";
   List<DemoFiles.Move> plan=new List<DemoFiles.Move>();readonly List<string> events=new List<string>();
   Rect perch;string perchName="演示窗口";float perchFraction=.5f;IntPtr perchedWindow;
   Texture2D rounded,white;Font font;GUIStyle text,small,title,button,input;bool stylesReady;
@@ -27,8 +27,6 @@ namespace Mori {
   void Start(){
    if(IsMotionTrial){enabled=false;MotionTrial.Run();return;}
    string[] args=Environment.GetCommandLineArgs();
-   var vivi=ApplicationAsset("Vivi.vrm");
-   bundledViviPath=File.Exists(vivi)?vivi:null;
    if(!SelectProfileScope(args))return;
    if(args.Contains("--qa-profile-root"))Debug.Log("PLAYER version="+Application.version);
    if(!args.Any(a=>a.StartsWith("--qa-",StringComparison.Ordinal))&&Application.platform==RuntimePlatform.WindowsPlayer&&!ClaimDesktopInstance())return;
@@ -68,7 +66,10 @@ namespace Mori {
    if(args.Contains("--qa-history-only")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckConversationPersistence(isolatedTest));
    if(args.Contains("--qa-motion-pack")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(VerifyMotionPack(isolatedTest));
    if(args.Contains("--qa-room")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckRoom(isolatedTest));
-   if(args.Contains("--qa-vision")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckScreenVision());
+   if(args.Contains("--qa-persona-vision")&&!string.IsNullOrEmpty(isolatedTest)){
+    visionFixture=()=>new[]{VisionProbe.Fixture(true,"LX217"),VisionProbe.Fixture(false,"RY937")};
+    Debug.Log("PERSONA QA synthetic vision ready");
+   }else if(args.Contains("--qa-vision")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckScreenVision());
    if(args.Contains("--qa-variety")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckVariety());
    if(args.Contains("--qa-conversation-window")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckInvitationWindow());
    if(args.Contains("--qa-performance")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckStage(isolatedTest));
@@ -365,7 +366,7 @@ namespace Mori {
   IEnumerator QaDemo(){
    string output=Environment.GetEnvironmentVariable("MORI_QA");if(string.IsNullOrEmpty(output))yield break;
    Directory.CreateDirectory(output);mind.Autonomous=false;
-   yield return new WaitForSeconds(2);mind.Set("Wave","运行验证：回应招呼。",4);Say("嗨，我是Vivi。",4);
+   yield return new WaitForSeconds(2);mind.Set("Wave","运行验证：回应招呼。",4);Say("嗨，我是"+StockAvatar.Name+"。",4);
    yield return new WaitForSeconds(1);ScreenCapture.CaptureScreenshot(Path.Combine(output,"wave.png"));
    yield return new WaitForSeconds(2);RequestPerch();
    yield return new WaitForSeconds(1);ScreenCapture.CaptureScreenshot(Path.Combine(output,"perch.png"));

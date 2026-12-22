@@ -410,7 +410,7 @@ namespace Mori {
    Check(ComposeArc(new DialogueArc{accent="tease"},new string('甲',48),false,false,false)==null,"no invented midword boundary");
    Check(!WantsScreen("昨天我换了屏幕壁纸。")&&!WantsScreen("这张图是副屏上的截图。")&&
     WantsScreen("我屏幕上有什么？")&&WantsScreen("看看副屏上的报错")&&WantsScreen("你看看桌面上的两条鱼 都是什么穿搭呀")&&
-    !WantsScreen("先别看我的屏幕")&&!WantsScreen("看一下桌面有几个图标"),"screen consent only for visual requests");
+    WantsScreen("看屏，请分别读出两台显示器的标题")&&!WantsScreen("别读屏幕上的字")&&!WantsScreen("先别看我的屏幕")&&!WantsScreen("看一下桌面有几个图标"),"screen consent only for visual requests");
    var extended="开头。转折在此，"+new string('甲',19)+"。"+new string('乙',24)+"。";
    var anchored=ComposeArc(new DialogueArc{pivot="转折",setup="blank",accent="proud",gesture="tilt"},extended,false,false,false);
    Check(anchored!=null&&BeatClock.Valid(anchored,extended)&&anchored.segments.Length==3&&
