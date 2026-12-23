@@ -83,7 +83,7 @@ namespace Mori {
     float target=FocusSideX(goingIn?FocusSafeInset:FocusBodyHeight*.48f);
     dir=target>=feet.x?1:-1;
     float distanceToGoal=Mathf.Abs(target-feet.x);
-    float runSpeed=Mathf.Clamp(distanceToGoal*4,65,goingIn?150:185);
+    float runSpeed=TravelPace(goingIn?150:185,distanceToGoal,true);
     feet=new Vector2(Mathf.MoveTowards(feet.x,target,runSpeed*Time.deltaTime),Ground());
     if(Mathf.Abs(feet.x-target)>.1f)return;
     focusEdgePhase=goingIn?FocusEdgePhase.None:FocusEdgePhase.Tucked;

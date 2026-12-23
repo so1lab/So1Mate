@@ -11,6 +11,7 @@ namespace Mori {
   const int MaxQueuedInputs=8,MaxMergedLength=8000;
   sealed class PendingInput {
    internal string persona,text,root;
+   internal ListeningReceipt hearing;
    internal int count;
    internal float readyAt;
    internal ResponseRecord owner;
@@ -26,7 +27,7 @@ namespace Mori {
    }
    pendingInput=null;waitingInputs.Clear();return any;
   }
-  void AcceptDuringRequest(string text){
+  void AcceptDuringRequest(string text,ListeningReceipt hearing=null){
    var active=session.Active;
    bool plain=active!=null&&!active.Test&&!active.AfterChoice&&active.screens==null&&
     !active.Prompt.StartsWith(AttachmentMarker,StringComparison.Ordinal)&&active.traceId==currentResponse?.id&&
@@ -34,7 +35,7 @@ namespace Mori {
    var batch=pendingInput;
    if(batch==null&&(!plain||waitingInputs.Count!=0)){
     if(waitingInputs.Count>=MaxQueuedInputs)throw new InvalidOperationException("待回复的消息已满，内容已保留，请稍后重发。");
-    waitingInputs.Enqueue(new PendingInput{persona=memory.CurrentPersonaId,text=text});
+    waitingInputs.Enqueue(new PendingInput{persona=memory.CurrentPersonaId,text=text,hearing=hearing});
     modelStatusLive.phase="已排队 "+waitingInputs.Count+" 条";return;
    }
    batch??=new PendingInput{persona=memory.CurrentPersonaId,text=active.Prompt,count=active.inputCount,
@@ -48,7 +49,7 @@ namespace Mori {
    AddChat("user",text,"你");
    currentResponse.parentId=parent;currentResponse.traceId=batch.root;
    currentResponse.batchId=batch.root;currentResponse.inputRevision=batch.count+1;
-   batch.owner=currentResponse;batch.text+="\n"+text;batch.count++;
+   batch.owner=currentResponse;batch.text+="\n"+text;batch.count++;batch.hearing=hearing;
    batch.readyAt=Time.realtimeSinceStartup+.24f;pendingInput=batch;
    modelStatusLive.pending=true;modelStatusLive.phase="合并 "+batch.count+" 条消息";
    modelStatusLive.detail="一起处理刚才的补充，未提交的旧回复已作废。";
@@ -61,14 +62,14 @@ namespace Mori {
     if(item.persona!=memory.CurrentPersonaId||item.owner!=currentResponse){ClearInputQueue();return;}
     if(Time.realtimeSinceStartup<item.readyAt)return;
     pendingInput=null;modelStatusLive.pending=false;
-    try{BeginModelRequest(item.text,false,inputCount:item.count);}
+    try{BeginModelRequest(item.text,false,inputCount:item.count,hearing:item.hearing);}
     catch(InvalidOperationException error){modelStatusLive.phase="发送失败";AddChat("notice",error.Message,"本机");}
    }else if(waitingInputs.Count>0&&!modelStatusLive.pending&&stage==null&&pendingQuestion==null&&
       pendingTurnCue==null&&desktopLayoutOwner==null&&Time.unscaledTime>=desktopReplyUntil){
     var item=waitingInputs.Dequeue();
     if(item.persona!=memory.CurrentPersonaId)return;
     drainingInput=true;
-    try{BeginChat(item.text);}
+    try{BeginChat(item.text,hearing:item.hearing);}
     catch(InvalidOperationException error){AddChat("notice",error.Message,"本机");}
     finally{drainingInput=false;}
    }

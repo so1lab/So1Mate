@@ -45,7 +45,9 @@ namespace Mori {
   public bool enabled,automatic,pinned,paired;
   public string[] approvedTools;
   public string lastStatus,lastDetail;
-  public bool managedBinding,accountBound;
+  public bool managedBinding,accountBound,agentOnline;
+  public string delegateLease;
+  public bool delegateAuto,agentRevision;
  }
 
  [Serializable] public sealed class ConnectorInput {

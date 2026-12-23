@@ -108,6 +108,7 @@ internal sealed partial class ManagerForm {
   At(intro,"查找",320,65,()=>{knowledgeSearch=search.Text.Trim();memoryId=null;diaryPage=0;Render();},false,85);
   At(intro,"添加记忆",420,65,()=>{knowledgeSearch="";knowledgeFilter=0;memoryId=null;Render();},false,102);
   At(intro,"导入资料",20,130,ImportKnowledgeFile,true,107);
+  At(intro,"记忆迁徙",348,130,ShowMigration,false,126);
   var filter=Choice(intro,"显示",148,109,179,new[]{"关于我","相处约定","知识库"},null);
   filter.SelectedIndex=knowledgeFilter;
   filter.SelectionChangeCommitted+=(_,__)=>{knowledgeFilter=filter.SelectedIndex;knowledgeSearch=search.Text.Trim();memoryId=null;diaryPage=0;Render();};
@@ -271,7 +272,7 @@ internal sealed partial class ManagerForm {
  }
 
  async void ImportKnowledgeFile(){
-  using(var picker=new OpenFileDialog{Title="导入桌宠的学习资料",Filter="学习资料 (*.txt;*.md;*.docx)|*.txt;*.md;*.docx",Multiselect=false}){
+  using(var picker=new OpenFileDialog{Title="导入大肥鱼的学习资料",Filter="学习资料 (*.txt;*.md;*.docx)|*.txt;*.md;*.docx",Multiselect=false}){
    if(picker.ShowDialog(this)==DialogResult.OK)await ImportKnowledgePath(picker.FileName);
   }
  }

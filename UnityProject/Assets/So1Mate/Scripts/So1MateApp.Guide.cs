@@ -144,6 +144,17 @@ namespace Mori {
    var p=camera3d.WorldToScreenPoint(pet.GuideJoint(hand,side));
    return new Vector2(p.x,Screen.height-p.y)/Scale;
   }
+  // A reference to someone pointing in a story does not authorise a
+  // Windows probe. Leave the whole utterance intact for Core to interpret.
+  internal static bool ReportedPointer(string prompt){
+   if(string.IsNullOrWhiteSpace(prompt)||!Regex.IsMatch(prompt,"指着|指的|所指|我指|指了指"))return false;
+   var visible=Regex.Replace(prompt,"[「“『\"]([^」”』\"\\r\\n]+)[」”』\"]", " ");
+   if(Regex.IsMatch(visible,"指着|指的|所指|我指|指了指")&&!Regex.IsMatch(visible,
+     @"(?:他|她|它|别人|人家|同事|朋友|同学|老师|孩子|有人|大家|对方|刚才|刚刚|刚在|那时|当时|昨天).{0,12}(?:指着|指的|所指|指了指)|(?:指着|指了指).{0,24}(?:说|问|告诉|笑|喊|解释|提醒)"))return false;
+   // A subsequent request, or the user's own real cursor, still works.
+   if(Regex.IsMatch(visible,@"(?:帮我|请你|你能|给我|看看|看下|麻烦你).{0,10}(?:我指|光标|鼠标|按钮|图标|屏幕|指一下)|(?:^|[，。！？,!?]\s*)(?:现在|你看|那|再)?(?:我(?:正|现在|用鼠标)?指|鼠标|光标).{0,16}(?:什么|哪个|哪儿|哪里|做啥|怎么|[?？])"))return false;
+   return !Regex.IsMatch(visible,@"(?:^|[，。！？,!?]\s*)(?:请|麻烦)?(?:帮我|你来|给我|你能)?(?:找一下|指给我|指一下|指一指|看看屏幕|看一下这里|看这里)");
+  }
   bool RouteGuide(string prompt,bool afterChoice){
    if(TryWindowsGuide(prompt,afterChoice))return true;
    var q=CaptureGuide(prompt);

@@ -40,7 +40,7 @@ namespace Mori {
    for(int i=0;i<150&&avatarLoading;i++)yield return new WaitForSecondsRealtime(.1f);
    mind.Autonomous=false;Settings.focus=false;Settings.quietHours=false;
    SaveModelProfile(new ModelProfile{enabled=true,includeMemory=true,desktopBubble=true},null);
-   Check(pet.Expressions.Profiles.Any()&&!avatarLoading,"avatar "+memory.Value.avatars.First(a=>a.id==Settings.avatarId).name);
+   Check(Settings.avatarId!="builtin"&&!avatarLoading,"avatar "+memory.Value.avatars.First(a=>a.id==Settings.avatarId).name);
    string prompt="你看看桌面上的两条鱼 都是什么穿搭呀";
    Check(WantsScreen(prompt)&&WantsScreen("我屏幕上有什么？")&&WantsScreen("看看副屏上的报错"),"visual requests");
    Check(!WantsScreen("先别看我的屏幕")&&!WantsScreen("看一下桌面有几个图标")&&!WantsScreen("今天过得怎么样")&&!WantsScreen("整理我的桌面"),"nonvisual routing");

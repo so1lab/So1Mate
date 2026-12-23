@@ -41,13 +41,17 @@ namespace Mori {
    SuspendDesktopEditor();controlsVisible=ringAnchored=false;ringPage=RingPage.Main;
    pressedRingButton=-1;entryUntil=desktopReplyUntil=speechUntil=0;
    var name=memory.CurrentPersona.name?.Trim();
-   string Face(string id,string fallback)=>pet.Expressions.Find(id)?.id??pet.Expressions.Find(fallback)?.id;
+   // Keep the existing scene timing and expression IDs for other avatars.
+   // For the reviewed fish use a distinct approved pose for each beat.
+   string Face(string id,string fallback,string reviewed=null)=>
+    (pet.Expressions.ReviewedFish?pet.Expressions.Find(reviewed)?.id:null)??
+    pet.Expressions.Find(id)?.id??pet.Expressions.Find(fallback)?.id;
    encore=new EncoreScene{actor=pet,persona=memory.CurrentPersonaId,seated=perched,name=string.IsNullOrEmpty(name)?"大肥鱼":name,
     since=CloseNow,available=CloseNow,deadline=CloseNow+90,
     monday=monday,part=monday?EncorePart.Work:EncorePart.Call,
-    ponder=Face("custom:think","blend:ponder-up"),idea=Face("blend:lightbulb","preset:surprised"),
-    wink=Face("blend:knowing-wink","preset:happy"),puzzled=Face("preset:surprised","blend:hesitant"),
-    smirk=Face("custom:Taffy smiles","preset:happy"),shy=Face("blend:shy-smile","preset:happy"),
+    ponder=Face("custom:think","blend:ponder-up"),idea=Face("blend:lightbulb","preset:surprised","custom:满眼期待"),
+    wink=Face("blend:knowing-wink","preset:happy","preset:blinkRight"),puzzled=Face("preset:surprised","blend:hesitant"),
+    smirk=Face("custom:Taffy smiles","preset:happy","custom:嘴硬忍笑"),shy=Face("blend:shy-smile","preset:happy","custom:ClosedSmile"),
     surprise=Face("custom:surprise","preset:surprised")};
    if(monday){
     encore.priorDraft=desktopDraft;desktopDraft="";desktopEditorSession=null;

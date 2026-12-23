@@ -117,8 +117,8 @@ internal sealed partial class ManagerForm {
     CaptureManagerClient(path,"ai-recommendation.png");
     for(int i=0;i<2;i++){
      BeginInvoke(new Action(()=>ClickOnPage("查看套餐 ›")));
-     await Until(()=>OwnedForms.Any(form=>form.Visible&&form.Text=="投喂桌宠"),"Feed popup has the settings window as owner");
-     var popup=OwnedForms.Single(form=>form.Visible&&form.Text=="投喂桌宠");
+     await Until(()=>OwnedForms.Any(form=>form.Visible&&form.Text=="投喂大肥鱼"),"Feed popup has the settings window as owner");
+     var popup=OwnedForms.Single(form=>form.Visible&&form.Text=="投喂大肥鱼");
      if(i==0)((Button)popup.CancelButton).PerformClick();else popup.Close();
      await Until(()=>Visible&&Enabled&&OwnedForms.All(form=>!form.Visible),"Settings stays open after closing the popup");
      if(page!="AI 与连接"||model.IsDisposed||model.Text!="draft-for-feed-test")
@@ -361,6 +361,7 @@ internal sealed partial class ManagerForm {
     }
     VerifyNavigationFits();
     VerifyPageFits();
+    await VerifyPageBottom(path,"render-minimum");
     File.WriteAllText(report,"PASS: display controls, live FPS, synchronization, reset and minimum window width.");
     Close();
     return;
@@ -453,7 +454,7 @@ internal sealed partial class ManagerForm {
   CaptureManagerClient(path,"role.png");
   OpenPage("概览");ClickOnPage("去桌面对话");
   await Until(()=>WindowState==FormWindowState.Minimized&&
-    FindWindow(null,"桌宠 · 桌面输入")!=IntPtr.Zero,
+    FindWindow(null,"大肥鱼 · 桌面输入")!=IntPtr.Zero,
     "Desktop input handoff");
  }
 
@@ -651,10 +652,12 @@ internal sealed partial class ManagerForm {
   var sync=controls.OfType<ComboBox>().Single(c=>c.AccessibleName=="同步方式");
   var aa=controls.OfType<ComboBox>().Single(c=>c.AccessibleName=="抗锯齿");
   var light=controls.OfType<NumericUpDown>().Single(c=>c.AccessibleName=="全局主光倍率");
+  var render=controls.OfType<ComboBox>().Single(c=>c.AccessibleName=="角色渲染");
+  render.SelectedItem="原版";
   fps.SelectedItem="30 FPS";aa.SelectedItem="关闭";light.Value=85;
   ClickOnPage("应用显示设置");
   await Until(()=>state.settings.display.targetFps==30&&state.displayRuntime.targetFps==30&&
-   state.displayRuntime.msaa==0&&state.displayRuntime.fps>0&&state.settings.display.lightPercent==85,"Lower target FPS, anti-aliasing and light settings");
+   state.displayRuntime.msaa==0&&state.displayRuntime.fps>0&&!state.settings.display.enhancedAvatar&&state.settings.display.lightPercent==85,"Lower target FPS, anti-aliasing and light settings");
   fps.SelectedItem="120 FPS";aa.SelectedItem="4× MSAA";
   ClickOnPage("应用显示设置");
   await Until(()=>state.settings.display.targetFps==120&&state.displayRuntime.targetFps==120&&
@@ -668,7 +671,7 @@ internal sealed partial class ManagerForm {
   ClickOnPage("应用显示设置");
   await Until(()=>state.displayRuntime.synced,"Real vertical sync setting");
   ClickOnPage("恢复默认");ClickOnPage("应用显示设置");
-  await Until(()=>!state.displayRuntime.synced&&state.displayRuntime.targetFps==60&&state.settings.display.lightPercent==100,"Restore display defaults");
+  await Until(()=>!state.displayRuntime.synced&&state.displayRuntime.targetFps==60&&state.settings.display.enhancedAvatar&&state.settings.display.lightPercent==100,"Restore display defaults");
  }
 
  async Task VerifyExtensionPage(string path){

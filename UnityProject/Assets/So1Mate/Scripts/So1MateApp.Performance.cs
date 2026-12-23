@@ -10,10 +10,25 @@ namespace Mori {
   internal Phase phase;
   internal int index;
   internal float elapsed;
+  float breathCredit;
+  internal bool CanJoin=>Speech?.joinSpeech==true&&!Speech.pinned&&NextSpeech!=null&&!NextSpeech.pinned&&At("after_read")==null;
+  internal bool JoinedPrevious {get;private set;}
+  // Preparing a segment cancels localization on the worker. Only a sealed,
+  // anchor-free lead can lend it out before the first phoneme is audible.
+  internal bool MayLendLead=>CanJoin&&phase==Phase.Reveal&&string.IsNullOrEmpty(Speech.focus)&&
+    string.IsNullOrEmpty(At("on_show")?.focusQuote);
+  internal void AccountQuiet(float seconds){
+   if(CanJoin&&!float.IsNaN(seconds)&&seconds>0)breathCredit=Math.Min(.5f,seconds);
+  }
   internal bool shown;
   readonly SpeechBeat[] speech;
   internal SpeechBeat Speech=>speech?[index];
   internal SpeechBeat NextSpeech=>speech!=null&&index+1<speech.Length?speech[index+1]:null;
+  // Only spoken segments with no competing body cue may run during a clip.
+  // Use the validated draft, not the unverified model proposal.
+  internal bool CanOverlapClip=>NextSpeech!=null&&!NextSpeech.pinned&&
+   !Array.Exists(draft.beats,b=>b.segment==draft.segments[index+1].id&&
+     (b.when!="on_show"||!string.IsNullOrEmpty(b.gesture)));
   internal string Pace=>Speech?.pace is "quick" or "steady" or "gentle"?Speech.pace:draft.pace;
   internal float Tempo=>Pace=="quick"?.80f:Pace=="gentle"?1.22f:1f;
   internal float Hold=>Mathf.Clamp(.66f+Part.text.Length*.091f,1.08f,3.15f)*Tempo;
@@ -133,7 +148,11 @@ namespace Mori {
      if(!visible||!lastPage)return;
      elapsed+=dt;
      if(speaking||elapsed<Hold&&!(Speech!=null&&played))return;
-     elapsed=0;phase=Phase.Pause;return;
+     elapsed=played?breathCredit:0;phase=Phase.Pause;
+     if(played&&CanJoin&&elapsed>=Speech.pauseMs*.001f){
+      phase=Phase.Finish;elapsed=1.25f;
+     }
+     return;
     case Phase.Pause:
      if(!visible||!lastPage)return;
      // The inter-segment pause starts at audio end and overlaps the gesture release.
@@ -152,7 +171,8 @@ namespace Mori {
   internal bool Done=>phase==Phase.Finish&&elapsed>=1.2f;
   internal bool Next(){
    if(!Done||index+1>=draft.segments.Length)return false;
-   index++;phase=Phase.Reveal;elapsed=0;shown=false;return true;
+   JoinedPrevious=CanJoin;
+   index++;phase=Phase.Reveal;elapsed=breathCredit=0;shown=false;return true;
   }
  }
 
@@ -171,11 +191,17 @@ namespace Mori {
    internal bool seekFocus,aligned;
    internal int interveningUnits;
    internal bool shortLead;
-   internal TurnEffect clip,pendingEffect;
+   internal PerformanceBeat eyeSample;
+   internal float eyeStart,inkWindow;
+   internal TurnEffect clip,pendingEffect,tailEffect,tailFaceEffect;
+   internal string tailFace;
+   internal GestureHint tail;
+   internal float tailStarted;
    internal TurnEffect[] speechEffects;
    internal TurnEffect CurrentSpeech=>speechEffects?[clock.index];
    internal GestureHint pendingClip;
    internal float clipStart;
+   internal bool layered;
    internal string faceId,stopReason;
    internal PerformanceBeat playing;
    internal readonly List<TurnEffect> channels=new();
@@ -194,7 +220,7 @@ namespace Mori {
   static string[] PlayedChannels(ResponseRecord owner)=>owner.effects?
    .Where(e=>(e.channel is "action" or "expression" or "gaze") && (e.state is "completed" or "shown" or "started"))
    .Select(e=>e.channel+"="+((e.channel=="expression"||e.channel=="action"&&
-     (Guid.TryParseExact(e.variantId,"N",out _)||DesktopMotions.BuiltInIndex(e.variantId??"")>=0))&&!string.IsNullOrEmpty(e.variantId)?e.variantId:e.target)).ToArray()??Array.Empty<string>();
+     (Guid.TryParseExact(e.variantId,"N",out _)||DesktopMotions.BuiltInIndex(e.variantId??"")>=0||e.variantId?.StartsWith("daily.",StringComparison.Ordinal)==true))&&!string.IsNullOrEmpty(e.variantId)?e.variantId:e.target)).ToArray()??Array.Empty<string>();
   void VaryDelivery(PerformanceDraft d){
    if(d.intent is not ("tease" or "curious" or "share" or "surprise"))return;
    var used=RecentShows().SelectMany(PlayedChannels).ToArray();
@@ -246,7 +272,9 @@ namespace Mori {
      if(!string.IsNullOrEmpty(target))run.owner.effects.Add(new TurnEffect{traceId=run.owner.traceId??run.owner.id,parentId=run.owner.id,id=run.owner.id+"/"+beat.id+"/"+channel,
        channel=channel,target=target,state="scheduled",preparedUtc=DateTime.UtcNow.ToString("o"),segmentId=beat.segment});
     }
-    Add("action",beat.gesture);Add("expression",speech==null?beat.tone:beat.cue);Add("gaze",beat.gaze);
+    string faceTarget=speech==null?beat.tone:beat.cue;
+    if(beat.expression!=null&&run.catalog!=null&&run.catalog.faceCues.TryGetValue(beat,out var directed))faceTarget=directed;
+    Add("action",beat.gesture);Add("expression",faceTarget);Add("gaze",beat.gaze);
    }
   }
   static void FinishStageSpeech(TurnEffect e,string state,int played,int total,string reason){
@@ -256,7 +284,11 @@ namespace Mori {
    FinishEffect(e,state,state=="completed"?null:reason??(state=="interrupted"?"replaced":"engine"));
   }
   void SetStageSpeechResult(ResponseRecord owner,string state,int played,int total,string reason){
-   if(stage!=null&&stage.owner==owner)FinishStageSpeech(stage.CurrentSpeech,state,played,total,reason);
+   if(stage==null||stage.owner!=owner)return;
+   FinishStageSpeech(stage.CurrentSpeech,state,played,total,reason);
+   if(stage.CurrentSpeech?.state=="completed"&&state=="completed"&&played>=total&&total>0)
+    stage.clock.AccountQuiet((speechPlayer?.QuietAtEnd??0)+(stage.preparedNext&&stage.clock.CanJoin?
+       speechPlayer?.PreparedLead(stage.clock.NextSpeech)??0:0));
   }
   void CancelNextSpeech(Stage run){
    if(!run.preparedNext)return;
@@ -264,20 +296,21 @@ namespace Mori {
   }
   void PrepareNextSpeech(Stage run,bool visible){
    var next=run.clock.NextSpeech;
-   if(next==null||run.muteRemaining||speechPreview||!MaySpeak||run.owner.delivery=="quiet"||
+   if(next==null||run.muteRemaining||speechPreview||!MaySpeak||AcceptedSchedule?.allowSpeech==false||run.owner.delivery=="quiet"||
       speechPlayer?.Ready!=true||!speechPlayer.options.speechEnabled||
       speechPlayer.options.speechVolume<=0||speechPlayer.Error!=null){
     CancelNextSpeech(run);return;
    }
-   if(run.preparedNext||!visible||!run.lastPage||run.clock.phase!=BeatClock.Phase.Reading||
+   bool early=run.clock.MayLendLead;
+   if(run.preparedNext||!visible||!run.lastPage||(!early&&run.clock.phase!=BeatClock.Phase.Reading)||
       !AllowedVoiceStyle(next.style)||next.pace is not ("steady" or "gentle" or "quick"))return;
    if(speechPlayer.Busy){
-    if(!Voicing(run.owner)||run.CurrentSpeech.state!="started")return;
+    if(!Voicing(run.owner)||run.CurrentSpeech.state!="started"&&(!early||run.CurrentSpeech.state!="scheduled"))return;
     // A new synthesis supersedes the worker's async locator. Wait until
     // this score has resolved the word or neither channel can still retime.
     if(run.playing!=null&&run.seekFocus&&(run.age<run.lookDelay||run.age<run.gestureDelay))return;
    }else if(run.CurrentSpeech.state!="completed")return;
-   run.preparedNext=speechPlayer.PrepareNext(next);
+   run.preparedNext=speechPlayer.PrepareNext(next,early);
   }
   static void AppendStagePart(Stage run){
    var part=run.clock.Part;
@@ -298,7 +331,7 @@ namespace Mori {
     run.line.text+=part.text;CommitDeliveredValues(run.line);chatHistoryDirty=Settings.saveLocalConversation;chatReply=Limit(run.line.text,150);
     SetDesktopReply(part.text,memory.CurrentPersona.name,8);
     if(run.owner.delivery!="quiet"){
-     if(run.preparedNext)speechPlayer.RevealSegment(run.clock.Speech,()=>SpeakReply(part.text,run.owner));
+     if(run.preparedNext)speechPlayer.RevealSegment(run.clock.Speech,()=>SpeakReply(part.text,run.owner),run.clock.JoinedPrevious);
      else SpeakReply(part.text,run.owner);
     }
    }
@@ -341,7 +374,7 @@ namespace Mori {
     run.heard=heard;
     // Use the absolute sample cursor. Rendering stalls and buffering must not
     // accumulate drift, and late alignment must never replay an existing beat.
-    if(run.clip==null&&run.playing?.when=="on_show"){
+    if((run.clip==null||LayeredClip(run))&&run.playing?.when=="on_show"){
      // A measured pause is stronger than a character-count estimate. Do
      // not move channels which have already started. A later aligned word
      // may still replace this provisional bound for the pending channels.
@@ -364,7 +397,33 @@ namespace Mori {
     }
    }
    if(run.clip!=null){
-    if(run.age-run.clipStart>12){CancelStage("clip_timeout");return;}
+    if(LayeredClip(run)){
+     // While the body clip owns the rig, the face and eyes still end on
+     // the sample clock. Retire them before another segment can start.
+     if(!speaking&&CloseSpeechTail(run))StageChanged();
+     if(CloseStageChannels(run))StageChanged();
+    }
+    if(run.clip==run.tailEffect&&(speechPlayer?.Busy==true||!MaySpeak||Time.unscaledTime-run.tailStarted>4)){
+     CancelStage("tail_interrupted");return;
+    }
+    if(Time.unscaledTime-run.clipStart>12){CancelStage("clip_timeout");return;}
+    // Revealing a new clause does not end the active gesture. Its face
+    // must still start at the first audible sample of the new clause.
+    if(LayeredClip(run)&&run.clock.phase==BeatClock.Phase.Reveal){
+     run.clock.Advance(dt,visible,run.lastPage,StartBeat,RevealPart,speaking);
+     return;
+    }
+    // The body still owns its completion callback and can be interrupted.
+    // Do not gate a prepared second sentence on a long first gesture.
+    if(LayeredClip(run)&&run.clip.state=="started"&&run.clock.CanOverlapClip&&
+       !run.muteRemaining&&voice?.state=="completed"&&!speaking&&speechPlayer?.Busy!=true){
+     run.clock.Advance(dt,visible,run.lastPage,StartBeat,RevealPart,false,true);
+     if(run.clock.Done){
+      if(run.playing!=null)EndBeat(null);
+      if(run.clock.Next())RevealPart();
+     }
+     return;
+    }
     if(run.clock.phase==BeatClock.Phase.Reading&&run.clock.elapsed<run.clock.Hold-.11f)
      run.clock.Advance(dt,visible,run.lastPage,StartBeat,RevealPart,speaking);
     return;
@@ -381,8 +440,57 @@ namespace Mori {
    run.clock.Advance(dt,visible,run.lastPage,StartBeat,RevealPart,speaking,voice?.state=="completed");
    if(run.clock.Done&&run.playing==null&&!(speechPlayer?.Busy==true&&!speechPreview)){
     if(run.clock.Next())RevealPart();
-    else {run.owner.completionPosture=DialoguePosture;lastLineAt=Time.realtimeSinceStartup;stage=null;StageChanged();}
+    else if(!StartSpeechTail(run)){run.owner.completionPosture=DialoguePosture;lastLineAt=Time.realtimeSinceStartup;stage=null;StageChanged();}
    }
+  }
+  // Use the existing stage as the sole owner of cancellation, loading and
+  // receipts. A finished speech segment is not necessarily the end of the turn.
+  void ArmSpeechTail(string turn,ConversationReply reply,GestureHint clip){
+   var run=stage;
+   if(EmptyCue(reply.afterSpeechId)||run==null||run.owner.id!=turn||run.tailEffect!=null)return;
+   var owner=run.owner;
+   var effect=run.tailEffect=new TurnEffect{traceId=owner.traceId??owner.id,parentId=owner.id,
+    id=owner.id+"/after-speech/action",channel="action",target="after_speech",variantId=clip?.id,
+    state="scheduled",preparedUtc=DateTime.UtcNow.ToString("o")};
+   owner.effects.Add(effect);
+   if(clip==null||reply.textOnly||reply.isCorrection||reply.receiptOnly||reply.participation is "words" or "face"||
+      reply.actionIntent=="none"||!EmptyCue(reply.bodyRequest)||!EmptyCue(reply.moveId)||reply.describeAction||
+      run.posture!="standing"||run.catalog.still||run.catalog.actions.Any(h=>h.requested||h.named))
+    FinishEffect(effect,"skipped","tail_not_offered");
+   else {
+    run.tail=clip;
+    if(ValidVoiceFace(run.catalog,reply.afterSpeechFace,clip.cues?.FirstOrDefault()))run.tailFace=reply.afterSpeechFace;
+   }
+   Debug.Log($"Speech tail turn={turn} id={clip?.id} state={effect.state} reason={effect.detail}");
+   StageChanged();
+  }
+  bool StartSpeechTail(Stage run){
+   var clip=run.tail;
+   if(clip==null)return false;
+   run.tail=null; // one attempt only, never retry after a busy or failed load
+   var effect=run.tailEffect;
+   var owner=run.owner;
+   var receipt=owner.speech;
+   var a=memory.Action(clip.id);
+   string reason=receipt==null||receipt.state!="completed"||receipt.playedMs<=0||receipt.filtered||
+    receipt.completed!=run.fullLength||receipt.submitted!=receipt.completed||run.muteRemaining||
+    run.speechEffects?.Any(e=>e.state!="completed")==true?"speech_incomplete":
+    owner.interruptedLine||!string.IsNullOrEmpty(owner.interruptSource)||run.owner!=currentResponse||
+    session.WaitingForReply||!MaySpeak||speechPreview||speechPlayer?.options.speechEnabled!=true||
+    speechPlayer.Busy||expressionPlayback.Mouth.Active?"tail_context":
+    !StageFree||!CanPerform||DialoguePosture!="standing"||run.usedClip||run.channels.Count!=0||
+    dailyId!=0||motions.Busy||pendingTurnCue!=null||AcceptedSchedule?.allowGesture==false?"tail_busy":
+    clip.variant.adapter=="vrma"&&(a==null||a.danceTail||a.restSequence||clip.acting==null||
+     clip.acting.millis<=0||clip.acting.millis>3200*Mathf.Clamp(a.speed,.4f,2f))?"tail_duration":
+    !VoiceClipReady(clip)||CatalogState(clip.variant,false,memory.Avatar(Settings.avatarId))!="ready"?"tail_unavailable":null;
+   if(reason!=null){
+    FinishEffect(effect,"skipped",reason);
+    Debug.Log($"Speech tail turn={owner.id} id={clip.id} state=skipped reason={reason}");
+    return false;
+   }
+   effect.segmentId=run.clock.Part.id;run.tailStarted=Time.unscaledTime;
+   StartStageClip(run,clip,effect);
+   return run.clip!=null;
   }
   void CancelStage(string reason){
    var run=stage;if(run==null)return;
@@ -445,6 +553,10 @@ namespace Mori {
     "clip"=>.24f,"blink"=>.089f,"nod" or "shake"=>.058f,
     "lean_forward"=>.038f,"small_laugh" or "shrug"=>.044f,_=>.05f
    };
+   if(run.playing.gesture=="clip"&&run.playing.actionId!=null){
+    var card=run.catalog?.actions.Find(a=>a.id==run.playing.actionId)?.acting;
+    if(card!=null&&card.attack>0)lead=Mathf.Clamp(card.attack/1000f,.11f,.36f);
+   }
    run.lookDelay=Mathf.Max(0,seconds-.094f);
    run.gestureDelay=EmptyCue(run.playing.gesture)?0:Mathf.Max(0,seconds-lead);
   }
@@ -522,8 +634,18 @@ namespace Mori {
     }
    }
    var lookup=Lookup(run.catalog.expressions,b.expression);
-   var cue=b.cue??CueOf(lookup)??CueOf(Lookup(run.catalog.actions,b.actionId))??StageCue(b.tone);
-   string face=b.tone=="neutral"?"neutral":string.IsNullOrEmpty(b.tone)?null:
+   bool separate=run.catalog.faceCues.TryGetValue(b,out var faceCue)&&lookup!=null;
+   var cue=b.cue??(separate?null:CueOf(lookup))??CueOf(Lookup(run.catalog.actions,b.actionId))??StageCue(b.tone);
+   string face;
+   if(separate&&DirectedFace(run.clock.Speech)&&lookup.id==run.clock.Speech.faceId){
+    // The Core has already looked at the last performances. A second
+    // cooldown pass here can erase a deliberate continuation mid-phrase.
+    face=CanStyleFace&&memory.CurrentPersona.expressionStrength>0&&
+      run.catalog.faceRanks?.Any(x=>x!=null&&x.id==lookup.id&&x.bias<=-40)!=true&&
+      ValidVoiceFace(run.catalog,lookup.id,faceCue)?lookup.id:null;
+   }
+   else if(separate)face=ValidVoiceFace(run.catalog,lookup.id,faceCue)?PickFace(run.catalog,faceCue,RoleVocabulary.Tone(faceCue),lookup.id):null;
+   else face=b.tone=="neutral"?"neutral":string.IsNullOrEmpty(b.tone)?null:
     b.cue==null&&lookup==null&&EmptyCue(b.actionId)?StageFace(b.tone):PickFace(run.catalog,cue,RoleVocabulary.Tone(cue),b.expression);
    bool wantsClip=b.gesture=="clip";
    var clip=wantsClip&&!run.usedClip&&(run.posture=="standing"||perched)&&!run.catalog.still&&!Calm(run.catalog)?
@@ -544,7 +666,7 @@ namespace Mori {
     }
     e.variantId=e.channel=="expression"?face:run.posture+"."+e.target;
     if(e.variantId==null){FinishEffect(e,"skipped","face_unavailable");continue;}
-    if(clip!=null&&e.channel=="gaze"){FinishEffect(e,"skipped","clip_owns_head");continue;}
+    if(clip!=null&&e.channel=="gaze"&&!DirectedEyes(run.clock.Speech)){FinishEffect(e,"skipped","clip_owns_head");continue;}
     run.channels.Add(e);
    }
    if(clipEffect!=null){
@@ -556,7 +678,7 @@ namespace Mori {
   }
   static bool FinishStageClip(Stage run,TurnEffect effect,string status){
    if(run.clip!=effect)return false;
-   run.clip=null;
+   run.clip=null;run.layered=false;
    // Loading can be cancelled before the animation ever reaches the avatar.
    if(status is ("interrupted" or "completed")&&string.IsNullOrEmpty(effect.startedUtc))status="skipped";
    FinishEffect(effect,status,run.stopReason);
@@ -565,11 +687,17 @@ namespace Mori {
   }
   void StartStageClip(Stage run,GestureHint clip,TurnEffect effect){
    var owner=run.owner;
-   run.usedClip=true;run.clip=effect;run.clipStart=run.age;
+   run.usedClip=true;run.clip=effect;run.clipStart=Time.unscaledTime;
+   run.layered=effect!=run.tailEffect&&run.playing?.gesture=="clip"&&
+     (DirectedEyes(run.clock.Speech)||DirectedFace(run.clock.Speech));
    effect.target=clip.variant.intent;effect.variantId=clip.id;
    owner.action=clip.id;owner.actionResult="loading";
    void Finish(string status){
     if(!FinishStageClip(run,effect,status))return;
+    if(effect==run.tailEffect){
+     if(run.tailFaceEffect!=null)FinishEffect(run.tailFaceEffect,run.tailFaceEffect.state=="started"?effect.state:"skipped",effect.detail);
+     Debug.Log($"Speech tail turn={owner.id} id={clip.id} state={effect.state} reason={effect.detail}");
+    }
     if(run.faceId!=null&&expressionPlayback.ActiveId==run.faceId&&!expressionPlayback.Manual)expressionPlayback.Clear();
     run.faceId=null;
     StageChanged();
@@ -577,11 +705,18 @@ namespace Mori {
    void Started(){
     if(stage!=run||run.clip!=effect)return;
     effect.state=owner.actionResult="started";effect.startedUtc=DateTime.UtcNow.ToString("o");
+    if(effect==run.tailEffect)Debug.Log($"Speech tail turn={owner.id} id={clip.id} state=started");
     NoteDailyClip(clip.id);
     lastChatMotion=clip.id;nextChatMotion=Time.time+2.4f;lastChatMotionUntil=Time.time+15;
     recentRoleMotions[clip.id]=Time.time+35;
     var face=run.channels.Find(e=>e.channel=="expression");
-    if(face!=null&&face.variantId!="neutral"){
+    if(effect==run.tailEffect&&ValidVoiceFace(run.catalog,run.tailFace,clip.cues?.FirstOrDefault())){
+     face=run.tailFaceEffect=new TurnEffect{traceId=owner.traceId??owner.id,parentId=owner.id,
+      id=owner.id+"/after-speech/expression",channel="expression",target="after_speech",variantId=run.tailFace,
+      segmentId=effect.segmentId,state="scheduled",preparedUtc=effect.startedUtc};
+     owner.effects.Add(face);
+    }
+    if(face!=null&&face.variantId!="neutral"&&!LayeredClip(run)){
      var f=pet.Expressions.Find(face.variantId);
      if(f!=null&&CanStyleFace){
       float length=clip.variant.adapter=="daily"?dailyPose.Length:motions.Playback.length/Mathf.Max(.1f,motions.Playback.speed);
@@ -596,7 +731,7 @@ namespace Mori {
     if(StartDailyHint(clip,owner,Finish))Started();else Finish("skipped");
     return;
    }
-   if(!TryPlay(clip.id,"对话演出",ActionPlayback.Once,Finish,Started))Finish("skipped");
+   if(!TryPlay(clip.id,"对话演出",ActionPlayback.Once,Finish,Started,dialogue:true))Finish("skipped");
   }
   // A sustained face can outlast both the glance and the gesture. Retire each
   // rendered channel once, leaving authored clips to the motion callbacks.
@@ -682,6 +817,42 @@ namespace Mori {
    nod-=follow.y*head*body*(follow.y<0?6:3);
    pose.lean+=follow.x*torso*(gesture=="tilt"?.65f:2.3f);
   }
+  static bool DirectedEyes(SpeechBeat b)=>b!=null&&!b.pinned&&!EmptyCue(b.gaze)&&b.eyePower is >=30 and <=100&&
+    b.gazeMode is "soft" or "glance" or "check" or "ponder";
+  static bool DirectedFace(SpeechBeat b)=>b!=null&&!b.pinned&&b.facePeak is >=35 and <=100&&
+    b.faceRest is >=10 and <=85&&b.faceRest<=b.facePeak&&b.faceAttackMs is >=70 and <=420;
+  static bool LayeredClip(Stage run)=>run?.layered==true&&run.clip!=null;
+  // An animated VRMA replaces the idle rig entirely. Feed its face adapter
+  // the same frame sample, without touching the authored body and neck.
+  void ComposeMotionAccent(){
+   if(!LayeredClip(stage)||motions.MotionFace==null||expressionPlayback.Manual)return;
+   var gaze=Vector2.zero;float nod=0;
+   ContactPose pose=default;PetBody.ScreenPose screen=default;
+   (SeatedGesture kind,float progress) arms=default;
+   ComposeStage(ref gaze,ref nod,ref pose,ref arms,ref screen);
+   expressionPlayback.SetMotionAccent(pose.face,pose.weight,screen.eyes);
+  }
+  static float DirectedWeight(SpeechBeat beat,bool binary,bool eyes,float elapsed,float remaining,float inkWait=.22f){
+   float attack=beat.faceAttackMs*.001f;
+   float peak=beat.facePeak*.01f,rest=beat.faceRest*.01f;
+   if(binary){
+    // In an ink face the hidden pupils cannot respond to LookAt. Allow a
+    // brief visible eye lead, then switch the artwork exactly once. Changing
+    // duration rather than opacity prevents half-painted double eyes.
+    float start=Mathf.Max(eyes?inkWait:0,attack*.62f);
+    float hold=.33f+peak*.40f+rest*1.3f;
+    return elapsed>=start&&elapsed<start+hold&&remaining>.068f?1:0;
+   }
+   float rise=CloseEase(0,attack,elapsed);
+   float settle=CloseEase(attack+.10f,attack+.44f+rest*.54f,elapsed);
+   return rise*Mathf.Lerp(peak,rest,settle)*CloseEase(0,.22f,remaining);
+  }
+  static float EyeShape(string mode,float t)=>mode switch{
+   "glance"=>CloseEase(0,.087f,t)*(1-CloseEase(.22f,.47f,t)),
+   "ponder"=>CloseEase(0,.15f,t)*(1-CloseEase(.55f,.92f,t)),
+   "check"=>CloseEase(0,.09f,t)*(1-CloseEase(.34f,.57f,t)),
+   _=>CloseEase(0,.20f,t)*(1-CloseEase(.60f,.96f,t))
+  };
   void ComposeStage(ref Vector2 gaze,ref float nod,ref ContactPose pose,ref (SeatedGesture kind,float progress) arms,ref PetBody.ScreenPose screen){
    var run=stage;if(run?.playing==null)return;
    float t=Mathf.Clamp01((run.age-run.gestureDelay)/run.duration);
@@ -697,13 +868,53 @@ namespace Mori {
      run.channels.Remove(eye);StageChanged();
     }
    }
+   var score=run.clock.Speech;
+   bool eyes=DirectedEyes(score);
+   bool shaped=DirectedFace(score);
+   bool voiced=(eyes||shaped)&&Voicing(run.owner);
+   float left=voiced?speechPlayer.Remaining:float.PositiveInfinity;
+   float elapsed=run.age-run.lookDelay;
+   bool binary=shaped&&pet.Expressions.Find(run.channels.Find(e=>e.channel=="expression")?.variantId)?.binary==true;
+   bool hasLook=eyes&&run.channels.Exists(e=>e.channel=="gaze");
+   float eyeElapsed=elapsed;
+   if(hasLook){
+    // Follow the spoken focus until the eye channel actually starts.
+    // A late word alignment cannot restart an already visible glance.
+    float lead=voiced?Mathf.Clamp(score.eyeLeadMs,0,270)*.001f:0;
+    if(run.eyeSample!=run.playing){
+     float due=Mathf.Max(0,run.lookDelay-lead);
+     if(run.age>=due){
+      run.eyeSample=run.playing;
+      // A VRMA rig swap can skip the entire rise. Recover just the eye
+      // lead, never rewind the speech cursor, mouth or expression anchor.
+      run.eyeStart=Mathf.Max(due,run.age-.045f);
+      float wanted=score.gazeMode switch{"glance"=>.345f,"ponder"=>.435f,_=>.406f};
+      run.inkWindow=Mathf.Clamp(left-.19f,0,wanted);
+     }
+    }
+    eyeElapsed=run.eyeSample==run.playing?run.age-run.eyeStart:-1;
+   }
    foreach(var e in run.channels){
-    float eyeT=Mathf.Clamp01((run.age-run.lookDelay)/run.duration);
+    float eyeT=Mathf.Clamp01(elapsed/run.duration);
     float w=e.channel=="gaze"?CloseEase(0,.105f,eyeT)*(1-CloseEase(.46f,.78f,eyeT)):
      e.channel=="expression"?CloseEase(.025f,.22f,faceT)*(1-CloseEase(.72f,1,faceT)):
      e.target=="blink"?ClosePulse(t,.05f,.16f,StageBlinkEnd):envelope;
     // Keep a softer expression across longer speech without stretching the physical gesture.
-    if(e.channel=="expression"&&run.playing.when=="on_show"&&Voicing(run.owner)){
+    if(e.channel=="gaze"&&eyes){
+     // Do not flash an unseen glance through a closing ink face or
+     // reactivate it when the last audio packet retires the face.
+     if(!voiced&&run.CurrentSpeech?.state is ("completed" or "interrupted" or "failed" or "skipped"))continue;
+     if(binary&&run.eyeSample==run.playing&&run.inkWindow<.16f)continue;
+     eyeT=Mathf.Clamp01(eyeElapsed/Mathf.Max(.91f,run.duration));
+     w=EyeShape(score.gazeMode,eyeT)*CloseEase(0,.12f,left);
+     if(binary)w*=1-CloseEase(run.inkWindow-.096f,run.inkWindow,eyeElapsed);
+     if(pose.blink>.5f)w=0;
+     if(w>.001f)(motions.MotionFace??pet.Expressions).DirectPupils();
+    }
+    if(e.channel=="expression"&&shaped){
+     float inkWait=hasLook&&run.eyeSample==run.playing?Mathf.Max(0,run.eyeStart+run.inkWindow-run.lookDelay):0;
+     w=DirectedWeight(score,binary,hasLook,elapsed,left,inkWait);
+    }else if(e.channel=="expression"&&run.playing.when=="on_show"&&Voicing(run.owner)){
      float sustain=CloseEase(.025f,.22f,faceT)*(.97f-.38f*CloseEase(.53f,1,faceT));
      w=Mathf.Max(w,sustain)*Mathf.SmoothStep(0,1,Mathf.Clamp01(speechPlayer.Remaining/.18f));
     }
@@ -713,11 +924,58 @@ namespace Mori {
     }
     if(e.channel=="expression"){
      pose.face=e.target=="neutral"?null:e.variantId;
-     pose.weight=w*FitExpression(pet.Expressions.Find(pose.face),e.target=="gentle"||run.clock.Speech?.style=="gentle"?.44f:.91f);
+     var profile=pet.Expressions.Find(pose.face);
+     pose.weight=shaped?(binary?w:Mathf.Min(memory.CurrentPersona.expressionStrength,FitExpression(profile,w))):
+      w*FitExpression(profile,e.target=="gentle"||run.clock.Speech?.style=="gentle"?.44f:.91f);
      pose.smile*=1-w;
     }else if(e.channel=="gaze"){
      var aim=StageAim(e.target,feet.x>W/2,e.target=="user"?pet.Root.localEulerAngles.y:0,perched);
-     ProjectGlance(aim,run.playing.gesture,e.target,eyeT,w,body,ref gaze,ref nod,ref pose,ref screen);
+     if(!eyes)ProjectGlance(aim,run.playing.gesture,e.target,eyeT,w,body,ref gaze,ref nod,ref pose,ref screen);
+     else {
+      // Keep small seated/gentle movements readable without amplifying
+      // the neck or the torso. The eye target has its own anatomical cap.
+      float gain=body*score.eyePower*.01f;
+      float iris=Mathf.Sqrt(score.eyePower*.01f)*Mathf.Lerp(.8f,1,body);
+      bool check=score.gazeMode=="check",glance=score.gazeMode=="glance";
+      if(check&&e.target=="user"){
+       // Brief off-centre glance before confirming direct eye contact.
+       float side=feet.x>W/2?-1f:1f;
+       aim=score.eyeFrom switch{
+        "up"=>new Vector2(side*.26f,.87f),
+        "down"=>new Vector2(-side*.27f,-.87f),
+        "aside"=>new Vector2(side*.79f,-.08f),
+        _=>new Vector2(side*.62f,-.16f)
+       };
+      }
+      if(score.gazeMode=="soft"&&e.target=="user"){
+       // Ease out of the lower reading line into direct eye contact.
+       float settle=1-CloseEase(.19f,.43f,eyeT);
+       aim.y-=.78f*settle;
+       aim.x=Mathf.Lerp(aim.x,feet.x>W/2?-.38f:.38f,settle);
+      }
+      if(score.gazeMode=="ponder"&&e.target=="up")aim.x=(feet.x>W/2?-1:1)*.31f;
+      if(run.playing.gesture=="clip"||LayeredClip(run)){
+       // Daily and imported clips own head, spine and arms. Only steer
+       // pupils. Yield to explicit eyelid poses and preserve clip motion.
+       screen.eyes=Vector2.Lerp(screen.eyes,aim*iris,w);
+      }else{
+       float time=glance?Mathf.Clamp01(eyeT*1.52f):eyeT;
+       float follow=glance?.33f:score.gazeMode=="soft"?.61f:.88f;
+       var original=gaze;
+       // Only the pupils anticipate. The head and torso remain on the
+       // existing focus clock, including late word alignment.
+       float headTime=Mathf.Clamp01(elapsed/run.duration*(glance?1.52f:1));
+       ProjectGlance(aim,run.playing.gesture,e.target,headTime,w,gain,ref gaze,ref nod,ref pose,ref screen);
+       gaze=Vector2.Lerp(original,gaze,follow*gain);
+       screen.eyes=aim*(w*iris*(1-.21f*CloseEase(.13f,.36f,time)));
+       if(check){
+        var user=StageAim("user",false,pet.Root.localEulerAngles.y,perched);
+        float Return(float t0)=>CloseEase(.36f,.63f,t0)*(1-CloseEase(.77f,1,t0));
+        gaze=Vector2.Lerp(gaze,user,Return(headTime));
+        if(!binary)screen.eyes=Vector2.Lerp(screen.eyes,user*iris,Return(time));
+       }
+      }
+     }
     }else switch(e.target){
      case "nod": nod+=body*(10*ClosePulse(t,0,.32f,.7f)-2*ClosePulse(t,.55f,.76f,1));break;
      case "tilt": pose.lean+=w*10*body;break;

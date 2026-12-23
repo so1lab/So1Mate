@@ -134,6 +134,13 @@ namespace Mori {
 
   internal WindowTarget WindowNearEdge(Func<Rect,bool> accepts){
    if(!Available||!Overlay)return default;
+   // The automated ledge scene owns a test HWND. Never snap the test
+   // avatar onto a user's overlapping window, even after destroying the fixture.
+   if(isolatedDesktopInput&&Environment.GetEnvironmentVariable("SO1MATE_QA_STORY")=="1"){
+    if(QueryWindow(TestLedgeWindow,out var rect)&&accepts(rect))
+     return new WindowTarget{Handle=TestLedgeWindow,Title="测试窗沿",Bounds=rect};
+    return default;
+   }
    WindowTarget chosen=default;
    EnumWindows((window,_)=>{
     if(!TryWindowTarget(window,out var target)||!accepts(target.Bounds))return true;

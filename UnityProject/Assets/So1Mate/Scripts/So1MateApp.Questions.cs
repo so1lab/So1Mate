@@ -10,9 +10,10 @@ namespace Mori {
   Rect questionBounds;
   Vector2 anchorFeet;
   float pinUntil;
-  bool QuestionPinned=>pendingQuestion!=null&&Time.unscaledTime<pinUntil;
+  bool QuestionPinned=>pendingQuestion!=null&&Time.unscaledTime<pinUntil||agentQuestion!=null&&Time.unscaledTime<agentPin;
 
   void ClearQuestion(){
+   DismissDelegation();
    visionConsent=null;
    dialogueGeneration++;coreQuestion=false;
    pendingQuestion=null;questionFiles=null;modelQuestion=false;layoutQuestionId=null;questionBody=null;pinUntil=0;
@@ -34,6 +35,7 @@ namespace Mori {
    if(string.IsNullOrWhiteSpace(answer))throw new ArgumentException("请选择一项，或写下自己的回答。");
    InterruptMotionPreviewForChat();
    if(visionConsent!=null){AnswerVision(option,answer);return;}
+   if(delegateOffer!=null){AnswerDelegation(option,answer);return;}
    bool fromCore=coreQuestion;
    var files=questionFiles;bool fromModel=modelQuestion;
    ClearQuestion();AddChat("user",answer,"你的回答");

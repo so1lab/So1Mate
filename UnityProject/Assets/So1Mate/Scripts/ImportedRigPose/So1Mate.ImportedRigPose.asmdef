@@ -1,0 +1,5 @@
+{
+  "name": "So1Mate.ImportedRigPose",
+  "references": ["UniGLTF", "UniGLTF.Utils"],
+  "autoReferenced": true
+}

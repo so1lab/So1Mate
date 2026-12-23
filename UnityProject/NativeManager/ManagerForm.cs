@@ -13,7 +13,7 @@ internal sealed partial class ManagerForm : Form {
  const string RolePage="角色与表情",AbilitiesPage="能力与扩展",MemoryPage="性格与记忆";
  static readonly string[] Pages={"概览","聊天",RolePage,"动作与行为","显示与性能",MemoryPage,AbilitiesPage,"AI 与连接",AboutPageTitle};
  static readonly string[] PageNotes={"查看桌宠状态、待办和最近活动","查看对话记录和待处理的建议","管理角色的外观、表情和档案",
-  "试播动作，设定桌宠在什么情况下主动行动","调整目标帧率、抗锯齿与全局光照","设置角色性格，查看相处约定和记忆","选择互动方式，管理设备、权限和扩展","设置大模型服务、地址与密钥","查看版本与正式更新"};
+  "试播动作，设定肥鱼在什么情况下主动行动","调整目标帧率、抗锯齿与全局光照","设置角色性格，查看相处约定和记忆","选择互动方式，管理设备、权限和扩展","设置大模型服务、地址与密钥","查看版本与正式更新"};
  readonly string pipe;
  readonly int owner;
  readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer {Interval=550};
@@ -60,6 +60,7 @@ internal sealed partial class ManagerForm : Form {
   timer.Tick+=async (_,__)=>{
    try {using(var p=Process.GetProcessById(owner))if(p.HasExited){Close();return;}}
    catch(ArgumentException){Close();return;}
+   SampleHardware();
    await Exchange(null,false);
   };
   FormClosed+=(_,__)=>{CloseVoiceView();if(voiceTransfer!=null)voiceTransfer.Cancel();timer.Dispose();focusTimer.Dispose();feedbackTip.Dispose();};
@@ -219,7 +220,7 @@ internal sealed partial class ManagerForm : Form {
   heading.Text=page;
   for(int i=0;i<Pages.Length;i++)nav[i].Selected=Pages[i]==page;
   note.Text=PageNotes[Array.IndexOf(Pages,page)];
-  if(state==null) {SetFeedback("正在连接桌面上的桌宠…");stack.ResumeLayout();return;}
+  if(state==null) {SetFeedback("正在连接桌面上的大肥鱼…");stack.ResumeLayout();return;}
   switch(page) {
    case "概览": Overview();break;
    case "聊天": ChatPage();break;
@@ -543,7 +544,7 @@ internal sealed partial class ManagerForm : Form {
   iconScanLive=Description(desktop,"",152,23);
   var perch=At(desktop,"窗边停靠",279,46,()=>Send("perch"));perch.Enabled=windows.Checked;
   At(desktop,"刷新图标列表",279,114,()=>Send("desktop_icons_list")).Enabled=icons.Checked;
-  iconChoice=Choice(desktop,"让桌宠看向",20,184,246,new[]{"离桌宠最近的图标"},null);
+  iconChoice=Choice(desktop,"让肥鱼看向",20,184,246,new[]{"离肥鱼最近的图标"},null);
   iconChoice.Enabled=icons.Checked;
   At(desktop,"看向选中图标",279,202,()=>Send("desktop_icon",text:iconChoice.SelectedIndex>0?iconChoice.Text:null)).Enabled=icons.Checked;
 
@@ -711,7 +712,7 @@ internal sealed partial class ManagerForm : Form {
    var names=(state.desktopIcons??new List<DesktopIcon>()).Select(i=>i.name).Distinct().OrderBy(x=>x).ToArray();
    string stamp=string.Join("\n",names);
    if(stamp!=iconListStamp) {
-    string selected=iconChoice.Text;iconChoice.Items.Clear();iconChoice.Items.Add("离桌宠最近的图标");iconChoice.Items.AddRange(names);
+    string selected=iconChoice.Text;iconChoice.Items.Clear();iconChoice.Items.Add("离肥鱼最近的图标");iconChoice.Items.AddRange(names);
     iconChoice.SelectedIndex=Math.Max(0,iconChoice.Items.IndexOf(selected));iconListStamp=stamp;
    }
   }

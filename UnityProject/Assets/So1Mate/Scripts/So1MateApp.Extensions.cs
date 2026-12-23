@@ -72,13 +72,15 @@ namespace Mori {
    var latest=extensionLog.FirstOrDefault(item=>item.pluginId==entry.Id);
    return new ExtensionView{manifest=entry.manifest,enabled=entry.enabled,automatic=entry.automatic,pinned=entry.pinned,
     paired=entry.tokenHash!=null,approvedTools=entry.approvedTools,lastStatus=latest?.status,lastDetail=latest?.detail,
-    managedBinding=IsManagedConnector(entry.Id),accountBound=HasConnectorBinding(entry.Id)};
+    managedBinding=IsManagedConnector(entry.Id),accountBound=HasConnectorBinding(entry.Id),agentOnline=AgentOnline(entry.Id),
+    delegateLease=entry.Id==Harness&&DelegationAvailable?delegateLease:null,
+    delegateAuto=entry.Id==Harness&&AutomaticDelegation,agentRevision=entry.Id==Harness&&CanRevise};
   }).ToArray()??Array.Empty<ExtensionView>();
 
   ExtensionInspection InspectExtension(ControlRequest request) {
    try {
     string file=request.text;
-    if(request.id=="focus"||request.id=="timer"||request.id=="tool"||request.id=="qq"||request.id=="mail"||request.id=="agent")
+    if(request.id=="focus"||request.id=="timer"||request.id=="tool"||request.id=="qq"||request.id=="mail"||request.id=="agent"||request.id=="dsh")
      file=Path.Combine(Application.streamingAssetsPath,"MoriExtensions",request.id+".zip");
     return extensions.Inspect(file);
    } catch(ArgumentException error){return new ExtensionInspection{error=error.Message};}
@@ -141,6 +143,7 @@ namespace Mori {
   }
 
   void CancelPresentations(string id,string note,bool automaticOnly=false) {
+   ResetAgentNotices(id);
    if(noticeBatches.RemoveAll(item=>item.plugin==id)>0)extensionHistoryDirty=true;
    for(int i=extensionQueue.Count-1;i>=0;i--){
     var work=extensionQueue[i];
@@ -212,6 +215,8 @@ namespace Mori {
     else request.Result.TrySetResult(HandleExtensionRpc(request.Json));
    }
    TickTaskSequence();
+   TickDelegation();
+   TickAgentNotices();
    TickCapabilities();
    for(int i=0;i<extensionQueue.Count;i++){
     var work=extensionQueue[i];

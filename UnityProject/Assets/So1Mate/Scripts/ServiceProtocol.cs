@@ -109,9 +109,61 @@ namespace Mori {
    return condition=="added"||condition=="unchanged";
   }
  }
+ // Ephemeral nonverbal receipt. Contains no ASR text or inferred user facts.
+ [Serializable] public sealed class ListeningReceipt {
+  public int version,revision;
+  public string first,last;
+  public bool withdrawn;
+ }
+ // Optional growth v1. The host transports a private Core snapshot and actual output receipts.
+ [Serializable] public sealed class GrowthDelivery {
+  public string id,prior,avatar,action,face,voice;
+  public bool bodyDone,faceShown,interrupted;
+ }
+ [Serializable] public sealed class GrowthRank { public string id; public int bias; }
+ // Only for the current conversation with a paired agent. Indexes are relative
+ // to the immutable snapshot for this turn. Keys never contain native DSH IDs.
+ [Serializable] public sealed class AgentReceipt {
+  public string task,category,request,edit,result;
+  public int revision,parent,created;
+ }
+ [Serializable] public sealed class AgentLedgerRow {
+  public AgentReceipt value;
+  public string[] edits;
+ }
+ [Serializable] public sealed class AgentLedgerState {
+  public AgentLedgerRow[] rows;
+  public int focus,sequence;
+  public string status,issue,token;
+  public AgentReceipt pending;
+ }
+ [Serializable] public sealed class AgentLedgerEvent {
+  public string op,token,status,issue;
+  public AgentLedgerRow row;
+  public int focus;
+ }
+ [Serializable] public sealed class AgentCheckJob {
+  public ModelProfile profile;
+  public AgentReceipt candidate;
+  public string previous,excerpt;
+  public string[] priorEdits;
+ }
+ [Serializable] public sealed class AgentCheckResult {
+  public string status,detail;
+ }
  [Serializable] public sealed class ModelJob {
+  public string agentLastStatus,agentIssue;
+  public AgentReceipt agentPending;
+  public AgentReceipt[] agentReceipts;
+  public string agentPick;
+  public int agentFocus;
+  public bool agentCanRevise;
+  // Available only for one direct user turn, never a background observation or an attachment.
+  public bool agentDelegate;
   // Optional current character inputs for non-chat paths. Never include model credits.
   public string personaDescription,avatarRoleNote;
+  public string growthState,growthAvatar; public GrowthDelivery deliveryProof;
+  public ListeningReceipt hearing;
   public TaskRecovery recovery;
   public TaskOffer[] taskMenu;
   public string traceId,parentId,turnId,batchId;
@@ -163,6 +215,13 @@ namespace Mori {
  }
  [Serializable] public sealed class BondFeedback {public string key,direction,quote;}
  [Serializable] public sealed class ConversationReply {
+  // Optional Core-derived receipt dependencies, never model-supplied.
+  public string recallSources;
+  public string imprint,reviewedGrowth; public GrowthRank[] faceRanks;
+  // Local exclusions for automatic speech only, scoped to the offered catalog.
+  public string[] speechAvoid;
+  // Optional local director output. Revalidate against this turn and avatar.
+  public string faceCue,afterSpeechId,afterSpeechFace;
   public string evaluationAngle,tasteMark; public bool assessValues; public string[] reviewedValues,reviewedRelationship,reviewedPromises; public string relation,pact;
   public TaskStep[] taskSteps;
   public bool visualFound;
@@ -179,6 +238,15 @@ namespace Mori {
  // Only the final displayed text may be spoken. A cue carries no command or clip ID.
  [Serializable] public sealed class SpeechBeat {
   public string text,focus,gesture,gaze,cue,style,pace,catalogId;
+  // Optional, turn-local expression hint. The client must check its live catalog.
+  public string faceId,faceCue;
+  // Optional Core direction for this spoken segment. Zero keeps the legacy envelope.
+  public string gazeMode,faceFlow;
+  public int facePeak,faceRest,faceAttackMs,eyePower;
+  // Optional Core directions. Zero / false preserve legacy timing.
+  public int eyeLeadMs;
+  public string eyeFrom;
+  public bool joinSpeech;
   public int pauseMs;
   public bool pinned;
  }
@@ -191,5 +259,10 @@ namespace Mori {
   public int version,revision,lead;
   public string turn,mode,style,leadStyle,pace,focus,gesture,gaze;
  }
- [Serializable] public sealed class ModelWireResult {public SpeechDirective speech;public bool visionRead;public int version=1,status;public string error;public int input,output;public bool usageKnown;public ConversationReply reply;public ConversationMessage[] history;}
+ [Serializable] public sealed class ModelWireResult {
+  public string agentFollowup,agentProposal,agentPick;
+  public int agentBase,agentOther;
+  public bool agentAutoSafe;
+  public string hearingCheck;public SpeechDirective speech;public bool visionRead;public int version=1,status;public string error;public int input,output;public bool usageKnown;public ConversationReply reply;public ConversationMessage[] history;
+ }
 }

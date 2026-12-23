@@ -152,6 +152,7 @@ namespace Mori {
     e.recovery="未恢复原活动";
     e.reason=reason switch {
      "window_gone" when Settings.windows&&a.window!=IntPtr.Zero&&!WindowStillExists(a.window)=>"原窗口已关闭，窗沿消失",
+     "different_window"=>"实际落在另一扇窗口的窗沿，未回原窗",
      "window_gone"=>"原窗沿不可用，具体原因未确认",
      "user_stop"=>"用户要求停止","occupied"=>"其他交互占用身体",
      "restricted"=>"受当前行为限制","finished"=>"原活动已接近结束",

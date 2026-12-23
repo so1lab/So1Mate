@@ -306,7 +306,7 @@ internal sealed partial class ManagerForm {
   var recommendation=Card("算力推荐",100);
   var tag=Description(recommendation,"智算方舟 · 支持 DeepSeek、GLM 等模型",43,21);
   tag.Width=recommendation.Width-176;
-  var detail=Description(recommendation,"国企运营，价格便宜，桌宠用着不烧心。",66,22);
+  var detail=Description(recommendation,"国企运营，价格便宜，大肥鱼用着不烧心。",66,22);
   detail.Width=recommendation.Width-176;
   var offer=(PaperButton)At(recommendation,"查看套餐 ›",recommendation.Width-140,31,ShowFeedFromSettings,false,119);
   offer.MintAction=true;

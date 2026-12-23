@@ -7,7 +7,8 @@ using System.Windows.Forms;
 using Mori;
 
 internal sealed partial class ManagerForm {
- Label handLive;
+ Label handLive,handCompute;
+ CheckBox handGpu;
  ComboBox handChoice;
  CheckBox handSwitch,handGuard,handFingerTouch;
  Button handRefresh,handMirror,handImitate;
@@ -18,7 +19,7 @@ internal sealed partial class ManagerForm {
  static readonly string[] lessonIds={"flick","grab"};
  static readonly string[] lessonNames={"弹指","隔空抓取"};
  void HandCard(){
-  var card=Card("摄像头与互动模式",330);
+  var card=Card("摄像头与互动模式",389);
   handChoice=Choice(card,"摄像头",20,42,260,new string[0],null);
   handRefresh=At(card,"刷新设备",293,64,()=>Send("hand_devices"),false,96);
   handSwitch=Toggle(card,"允许使用摄像头",state.settings.handEnabled,405,66,174);
@@ -34,7 +35,13 @@ internal sealed partial class ManagerForm {
   handFingerTouch.CheckedChanged+=(sender,args)=>{
    if(!updatingHand)Send("hand_finger_touch",flag:handFingerTouch.Checked);
   };
-  Description(card,"仅在本机识别，不保存画面。专注或锁屏时暂停，镜像模仿仅本次有效。",287,28);
+  Description(card,"仅在本机识别，不保存画面。专注或锁屏时暂停，镜像模仿仅本次有效。",335,28);
+  handGpu=Toggle(card,"GPU 辅助追踪",state.settings.handGpu,20,283,161);
+  handGpu.CheckedChanged+=(sender,args)=>{
+   if(!updatingHand)Send("hand_backend",flag:handGpu.Checked);
+  };
+  handCompute=Description(card,"",287,28);
+  handCompute.Width-=176;handCompute.Left+=176;
   HandLessons();
   handSwitch.CheckedChanged+=(sender,args)=>{
    if(!updatingHand)Send("hand_control",text:handChoice.Text,flag:handSwitch.Checked);
@@ -67,6 +74,7 @@ internal sealed partial class ManagerForm {
    if(devices.Length>0)handChoice.SelectedIndex=Math.Max(0,Array.IndexOf(devices,state.settings.handCamera));
   }
   updatingHand=true;
+  handGpu.Checked=state.settings.handGpu;
   handSwitch.Checked=active;
   handGuard.Checked=state.settings.handRequireV;
   handFingerTouch.Checked=state.settings.handFingerTouch;
@@ -80,7 +88,12 @@ internal sealed partial class ManagerForm {
   bool busy=!string.IsNullOrEmpty(state.handLearning)||state.handImitation;
   handImitate.Enabled=state.handImitation||(!busy&&active&&state.handPreviewReady);
   handImitate.Text=state.handImitation?"结束模仿":"镜像模仿";
-  handGuard.Enabled=!busy;
+  handGuard.Enabled=handGpu.Enabled=!busy;
+  string back=state.handBackend??"";
+  string detail=!state.settings.handGpu?"CPU · 手势和镜像模仿":!active?"DirectML · 不可用时自动切回 CPU":
+   back==""?"等待摄像头启动":back=="gpu"?"GPU · 手部追踪":back=="cpu"?"GPU 不可用 · 已回退 CPU":
+   back=="wait"?"等待手掌入镜":string.Join("   ",back.Split('/').Select((b,i)=>(i==0?"手部 ":"身体 ")+(b=="gpu"?"GPU":b=="cpu"?"CPU":"等待入镜")));
+  if(handCompute.Text!=detail)handCompute.Text=detail;
   bool[] trained={state.settings.handFlickTouch>0,state.settings.handGrabClose>0};
   for(int i=0;i<lessonIds.Length;i++){
    bool current=state.handLearning==lessonIds[i];

@@ -12,6 +12,30 @@ namespace Mori {
   [DllImport("user32.dll", EntryPoint="ShowWindow")]
   static extern bool ShowSeatFixture(IntPtr window,int mode);
 
+  // Isolated window and floor seating checks. A front view can hide a fin behind the shoes.
+  void CaptureSeatPose(string folder,string name,CompanionTail rig,float angle){
+   const int size=440;
+   var cam=new GameObject("Seat inspection").AddComponent<Camera>();
+   cam.CopyFrom(camera3d);cam.enabled=false;cam.clearFlags=CameraClearFlags.SolidColor;
+   cam.backgroundColor=new Color(.83f,.91f,.95f);cam.orthographic=true;
+   var target=new RenderTexture(size,size,24,RenderTextureFormat.ARGB32){antiAliasing=4};
+   var image=new Texture2D(size,size,TextureFormat.RGB24,false);
+   var previous=RenderTexture.active;
+   try{
+    cam.targetTexture=target;cam.aspect=1;
+    float scale=pet.Root.lossyScale.y;
+    cam.orthographicSize=scale*1.65f;
+    var center=rig.Pivot.position+Vector3.up*(.48f*scale);
+    var rot=Quaternion.Euler(angle==0?0:5,angle,0);
+    cam.transform.SetPositionAndRotation(center-rot*Vector3.forward*10,rot);
+    cam.Render();RenderTexture.active=target;
+    image.ReadPixels(new Rect(0,0,size,size),0,0,false);
+    System.IO.File.WriteAllBytes(System.IO.Path.Combine(folder,name+".png"),image.EncodeToPNG());
+    Vector3 delta=(rig.Tip.position-rig.Pivot.position)/scale;
+    Debug.Log($"SEAT {name} tip={delta:F3} projected={Vector3.ProjectOnPlane(delta,Vector3.forward).magnitude:F3} lowest={(rig.LowestJoint-rig.Pivot.position.y)/scale:F3} reach={rig.WorldReach/scale:F3}");
+   }finally{RenderTexture.active=previous;cam.targetTexture=null;target.Release();Destroy(target);Destroy(image);Destroy(cam.gameObject);}
+  }
+
   IEnumerator CheckWindowSeat(){
    if(string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MORI_TEST_PROFILE"))||
       string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MORI_MANAGER_QA"))){
@@ -52,7 +76,27 @@ namespace Mori {
    if(!Check(pet.LooksSeated()&&Vector2.Distance(feet,goal)<1,"Both knees bend into the seat and hips reach the edge"))yield break;
    if(!Check(DesktopInputRect(false).y>feet.y+24,"The chat input clears the seated legs"))yield break;
    var capture=Environment.GetEnvironmentVariable("MORI_SEAT_CAPTURE");
-   if(!string.IsNullOrEmpty(capture))ScreenCapture.CaptureScreenshot(capture);
+   if(!string.IsNullOrEmpty(capture)){
+    ScreenCapture.CaptureScreenshot(capture);
+    if(pet.Tail!=null){
+     var folder=Environment.GetEnvironmentVariable("MORI_TEST_PROFILE");
+     yield return new WaitForEndOfFrame();
+     CaptureSeatPose(folder,"seat-front",pet.Tail,0);
+     CaptureSeatPose(folder,"seat-side",pet.Tail,88);
+     CaptureSeatPose(folder,"seat-back",pet.Tail,150);
+     float until=Time.time+1.35f,minimumSide=float.PositiveInfinity;
+     float side=Mathf.Sign(pet.Tail.Tip.position.x-pet.Tail.Pivot.position.x);
+     while(Time.time<until){
+      yield return new WaitForEndOfFrame();
+      var lateral=(pet.Tail.Tip.position.x-pet.Tail.Pivot.position.x)*side;
+      minimumSide=Mathf.Min(minimumSide,lateral/Mathf.Max(.0001f,pet.Tail.WorldReach));
+     }
+     Debug.Log($"SEAT minimum lateral reach={minimumSide:F3}");
+     if(Settings.avatarId=="builtin"&&!Check(minimumSide>.43f,"Seated tail stays to one side of the boots"))yield break;
+     yield return new WaitForEndOfFrame();
+     CaptureSeatPose(folder,"seat-later",pet.Tail,0);
+    }
+   }
    var grip=feet+new Vector2(0,-75);
    BeginDrag(grip);UpdateDrag(grip+Vector2.right*2);EndDrag();
    if(!Check(perched&&mind.State=="Perch","A light click preserves the sitting pose"))yield break;

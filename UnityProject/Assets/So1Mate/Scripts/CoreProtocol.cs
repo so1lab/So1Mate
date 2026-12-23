@@ -1,6 +1,15 @@
 using System;
 namespace Mori {
+ // Optional v1 cognition extension. Never includes conversation text, a path or ASR draft.
+ [Serializable] public sealed class ChannelFact {
+  public string kind,key,subject,state,reason,turn,note;
+  public int input; public long validUntil;
+ }
  [Serializable] public sealed class CompanionFrame {
+  public int cognitionVersion,contextEpoch;
+  public bool listening,voiceRestricted,privateHistory,lessSharing,playing,performing;
+  public string mood,interruptionId;
+  public ChannelFact[] observed,recent;
   public string handMode; public string[] touch;
   public string[] chronicle;
   public int revision;
@@ -13,8 +22,18 @@ namespace Mori {
   public int revision;
   public string focus,body,voice,work,reason,subject;
   public bool allowLife,waitForBody;
+  public int cognitionVersion,contextEpoch;
+  public bool allowShare,allowGesture,allowSpeech;
+  public ChannelFact[] recent;
+ }
+ [Serializable] public sealed class GaitQuery {
+  public string scene;
+  public bool running;
+  public string[] styles;
  }
  [Serializable] public sealed class CoreEvent {
+  public AgentLedgerEvent agentLedger;
+  public GaitQuery gait;
   public CompanionFrame frame;
   public int version=1;
   public string traceId,parentId;
@@ -66,11 +85,33 @@ namespace Mori {
   public string ticket,kind,reason,reviewId,topicSource,lens,bridge,theme;
   public bool personal;
  }
+ // Optional hello extension. Curves are unitless, angle offsets in degrees.
+ [Serializable] public sealed class TurnPresence {
+  public int previewVersion;
+  public int version,pauseMs,sustainMs,refractoryMs,settleMs;
+  public PresenceCue[] cues;
+  public string[] warmStyles,lingerStyles;
+ }
+ [Serializable] public sealed class PresenceCue {
+  public string phase,look;
+  public float expressionGain;
+  public float eyeX,eyeY,pitch,tilt,lean,blink,smile;
+  public int riseMs,holdMs,fadeMs;
+ }
  [Serializable] public sealed class CoreDecision {
+  public int agentNoticeVersion,agentDelegateVersion;
+  public int agentFollowupVersion;
+  public int agentLedgerVersion;
+  public AgentLedgerState agentLedger;
+  public string agentResultText;
+  public int gaitVersion;
+  public string gaitMood;
+  public float gaitPace;
+  public TurnPresence presence;
   public bool touchValid;
   public string[] touch;
   public string[] chronicle;
-  public int coordinationVersion; public CompanionIntent next;
+  public int cognitionVersion,coordinationVersion; public CompanionIntent next;
   public bool displayReceipts;
   // Optional hello policy. No new request kinds or implicit permissions.
   public int delegationVersion,automaticSteps,readRetries,toolPlanVersion;

@@ -90,12 +90,14 @@ namespace Mori {
     "impact"=>new[]{"custom:surprise","preset:surprised","custom:daze"},
     "annoyed"=>new[]{"preset:angry","custom:dislike"},
     "pout"=>new[]{"blend:jealous-pout","custom:dislike","blend:worried-pout","preset:angry"},
+    "puzzled" when pet.Expressions.ReviewedFish=>new[]{"blend:ponder-up","blend:hesitant","preset:surprised"},
     "puzzled"=>new[]{"custom:think","blend:worried-pout","custom:daze"},
     _=>null
    };
    if(options!=null)foreach(var key in options){
     var face=pet.Expressions.Find(key);
-    if(face!=null&&!face.binary&&GestureMemory.Permitted(face.chatMode,false))return face.id;
+    if(face!=null&&!face.binary&&(GestureMemory.Permitted(face.chatMode,false)||
+       pet.Expressions.ReviewedFish&&face.chatMode==GestureChatMode.Auto&&GestureMemory.AutomaticFace(face,default)))return face.id;
    }
    return null;
   }

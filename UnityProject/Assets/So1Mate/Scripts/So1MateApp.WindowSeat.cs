@@ -77,7 +77,7 @@ namespace Mori {
   void TickWindowSeat(){
    if(!perched||dragging)return;
    var edge=perch;
-   if(overlay&&(!Settings.windows||!desktop.QueryWindow(perchedWindow,out var bounds)||!TrySeatEdge(bounds,out edge))){
+   if(overlay&&!dailyTestSeat&&(!Settings.windows||!desktop.QueryWindow(perchedWindow,out var bounds)||!TrySeatEdge(bounds,out edge))){
     StartFall("窗口边缘不再可用，回到桌面。");return;
    }
    float x=edge.x+edge.width*perchFraction;

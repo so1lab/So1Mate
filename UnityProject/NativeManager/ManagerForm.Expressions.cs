@@ -204,7 +204,7 @@ internal sealed partial class ManagerForm {
   control.AccessibleName="对话用法";return control;
  }
  TextBox SkillDescription(Panel card,string value,int x,int y,int width) {
-  FieldLabel(card,"告诉桌宠这是什么、何时用",x,y,width);
+  FieldLabel(card,"告诉大肥鱼这是什么、何时用",x,y,width);
   var text=Place(card,new TextBox{Text=value??"",Multiline=true,MaxLength=220,Font=Face(10),
    ScrollBars=ScrollBars.Vertical,BackColor=Paper,ForeColor=Ink,BorderStyle=BorderStyle.FixedSingle,AccessibleName="技能描述"},x,y+22,width,53);
   text.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;

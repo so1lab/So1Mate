@@ -9,6 +9,22 @@ namespace Mori {
   public const string Name="我的桌伴";
 #endif
  }
+
+ // Stable movement vocabulary shared by Core, the player and the manager.
+ // Match the pack key, including when an older local import has a different ID.
+ public static class TravelStyles {
+  static readonly string[] Names={"","small","stroll","swing","brisk","shy","sway","jog","bounce","quick","knees","sprint","prance"};
+  public static string Name(int index){return index>0&&index<Names.Length?Names[index]:null;}
+  public static int Index(string style){return Array.IndexOf(Names,style);}
+  public static string Token(ActionProfile action){return action==null?null:Name(FromKey(action.packKey));}
+  public static int FromKey(string key){return Array.IndexOf(Keys,key);}
+  static readonly string[] Keys={
+   "", "18dbb5398f675292b0d67995f14898bc","6b259c97e6ae5e65ba108e671a08089e","675b53c4ca9058ac8344c50fc7dcab35",
+   "94470b4eedfd54f2b1bc3de29edb21ff","dc85872cb24f5515bb64a60c9161a349","8c522d24ce03526c88ebaa0665278e08",
+   "da70b30705ab54daa4303d08aeefecc3","853943f6bbf052678c8bdff061500f1c","186f3bc1e1b95ad792bf282011611e45",
+   "7da4005c7e045e83beed0f65bee532d7","03b0ee264d91572291d5307e266905a5","9f643ff6041a5d369c44cfd2fab9aef0"
+  };
+ }
  public static class DialogueInterruption {
   const string StopWords=@"(?:请\s*)?(?:你\s*)?(?:就|这回|现在|暂时)?\s*(?:先\s*)?(?:别动|不要动|不许动|停下动作|先停一下|只说话|别做动作|不要做动作)";
   static readonly System.Text.RegularExpressions.Regex Stop=new System.Text.RegularExpressions.Regex(@"(?:^|[，,。；;！!\n])\s*"+StopWords+@"(?=$|[，,。；;！!？?\s]|了|吧)");
@@ -47,9 +63,12 @@ namespace Mori {
   public float value, second, third;
   public float expressionWeight;
   public int sinceChatRevision,editorHeightDip,bondRevision,faceRevision;
-  public long voiceStartedTicks;
+  public long voiceStartedTicks,voiceCommitTicks;
+  public int voiceEnergy; // 0..100, local metering only, never an instruction
+  public bool voicePhrase;
+  public string voicePreview; // ASR-only, ephemeral. Never merge into the editor draft.
   public bool voiceCapturing,voiceUnclear;
-  public bool flag, enabled, closeUp, faceAnalysis, restSequence, localMotion, hasLocalMotion;
+  public bool flag, enabled, closeUp, faceAnalysis, restSequence, localMotion, hasLocalMotion, hasTravelStyle, skipTravel;
   public ModelProfile connection;
   public ReactionProfile reaction;
   public AvatarLook look;
@@ -265,7 +284,7 @@ namespace Mori {
   public CapabilityView[] capabilityTools;
   public CapabilityRun[] capabilityRuns;
   public DisplayRuntime displayRuntime;
-  public string handStatus;
+  public string handStatus,handBackend;
   public string handLearning,handLesson;
   public bool handPreview,handPreviewReady,handImitation;
   public string[] handDevices;
@@ -273,7 +292,7 @@ namespace Mori {
  }
 
  [Serializable] public sealed class PetSettings {
-  public bool handEnabled;
+  public bool handEnabled,handGpu;
   public bool handFingerTouch;
   public bool handRequireV; // Legacy serialized key for the optional palm wake gate.
   public string handCamera;
@@ -324,7 +343,7 @@ namespace Mori {
   public const int MinLight=60,MaxLight=140;
   public int shadowMode; // 0 interaction, 1 disabled, 2 continuous
   public int targetFps=60,idleFps,msaa=4,lightPercent=100;
-  public bool sync;
+  public bool sync,enhancedAvatar=true;
 
   public static DisplayProfile Normalize(DisplayProfile value) {
    if(value==null)return new DisplayProfile();
@@ -334,7 +353,7 @@ namespace Mori {
     shadowMode=value.shadowMode>=0&&value.shadowMode<=2?value.shadowMode:0,
     msaa=Array.IndexOf(SampleCounts,value.msaa)>=0?value.msaa:4,
     lightPercent=value.lightPercent>=MinLight&&value.lightPercent<=MaxLight?value.lightPercent:100,
-    sync=value.sync
+    sync=value.sync,enhancedAvatar=value.enhancedAvatar
    };
   }
  }
@@ -342,6 +361,8 @@ namespace Mori {
  [Serializable] public sealed class DisplayRuntime {
   public float fps,refreshRate;
   public int width,height,targetFps,renderInterval,msaa;
+  public int voiceFirstMs,voiceFrames,voiceUnderruns;
+  public bool voiceReady;
   public bool synced;
  }
 
@@ -402,6 +423,10 @@ namespace Mori {
   public string state,reason;
  }
  [Serializable] public sealed class ResponseRecord {
+  // Session and rig identity for short-lived delivery evidence. Never restore
+  // a prior character's last pose with the saved conversation.
+  [NonSerialized] internal object performanceSession;
+  [NonSerialized] internal int performanceAvatarRevision;
   [NonSerialized] internal bool historyExcluded;
   public SpeechReceipt speech;
   [NonSerialized] public string pendingChoice,pendingLine,valueQuestion;
@@ -459,7 +484,8 @@ namespace Mori {
   public List<MotionPreference> motionPreferences;
   public bool staged;
   public string id="builtin", name=StockAvatar.Name;
-  public float size=.63f, light=.56f, facing;
+  public const float DefaultSize=.63f, DefaultLight=.56f;
+  public float size=DefaultSize, light=DefaultLight, facing;
   public AvatarNotes notes;
   public bool notesInitialized;
  }
@@ -539,7 +565,7 @@ namespace Mori {
   public int repetitions=1;
   // autonomous remains the legacy, explicit permission for external callers.
   public bool autonomous,danceTail,restSequence,chatModeCustomized;
-  public bool localMotion,localMotionConfigured;
+  public bool localMotion,localMotionConfigured,skipTravel;
   public string desktopRestRole;
  }
 

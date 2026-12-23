@@ -54,7 +54,14 @@ namespace Mori {
      if(material==null||!adjusted.Add(material))continue;
      if(material.HasProperty("_EmissionColor"))material.SetColor("_EmissionColor",Color.black);
 
-
+     // Tune the imported MToon base colors for this workwear model without changing scene lighting.
+     string name=material.name.Replace(" (Instance)","");
+     float brightness=name switch {"clothing"=>.87f,"head"=>.94f,"body"=>.93f,_=>1f};
+     if(brightness<1f&&material.HasProperty("_Color")){
+      Color tint=material.GetColor("_Color");
+      material.SetColor("_Color",new Color(tint.r*brightness,tint.g*brightness,tint.b*brightness,tint.a));
+      Debug.Log("Workwear brightness: "+name+" × "+brightness+" ("+material.shader.name+")");
+     }
     }
    }
    Debug.Log("Desktop material profile applied to "+adjusted.Count+" materials.");

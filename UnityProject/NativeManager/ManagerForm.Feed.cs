@@ -33,6 +33,7 @@ internal sealed partial class ManagerForm {
    popup.Disposed+=(_,__)=>{qrSource.Dispose();logo.Dispose();};
    var content=new Panel{Dock=DockStyle.Fill,BackColor=RailPaper};
    popup.Controls.Add(content);
+   FitDialogToScreen(popup,content);
    Place(content,new PictureBox{Image=logo,SizeMode=PictureBoxSizeMode.Zoom},20,16,38,38);
    Place(content,TextLabel("算力推荐",17,true),69,15,310,40);
    var offer=Place(content,new PaperCard(MintPaper,2),18,63,388,144);

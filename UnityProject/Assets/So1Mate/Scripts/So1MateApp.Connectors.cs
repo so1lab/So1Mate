@@ -40,7 +40,7 @@ namespace Mori {
     try {
      var manifest=ExtensionCatalog.ReadPackage(Path.Combine(Application.streamingAssetsPath,"MoriExtensions",sample+".zip"));
      var slot=new ConnectorSlot{id=manifest.id,manifest=JsonConvert.SerializeObject(manifest),
-      credential="MoriLab/MoriPetPublic/Connector/"+ExtensionCatalog.Hash(profileDirectory.ToUpperInvariant())+"/"+manifest.id};
+      credential="MoriLab/MoriPet/Connector/"+ExtensionCatalog.Hash(profileDirectory.ToUpperInvariant())+"/"+manifest.id};
      connectorSlots.Add(slot.id,slot);
      string value=ModelCredentials.ReadCredential(slot.credential);
      if(!string.IsNullOrEmpty(value)){

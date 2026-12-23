@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 namespace Mori {
  internal static class ModelCredentials {
-  const string CredentialName="MoriLab/MoriPetPublic/DeepSeek";
+  const string CredentialName="MoriLab/MoriPet/DeepSeek";
   [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)] struct Credential {
    public uint flags,type;
    public string target,comment;
@@ -23,7 +23,7 @@ namespace Mori {
   static string KeyTarget(ModelProfile profile) {
    if(profile.baseUrl==ModelEndpoint.DeepSeek)return CredentialName;
    using(var sha=SHA256.Create())
-   return "MoriLab/MoriPetPublic/Endpoint/"+Convert.ToBase64String(sha.ComputeHash(Encoding.UTF8.GetBytes(profile.baseUrl)));
+   return "MoriLab/MoriPet/Endpoint/"+Convert.ToBase64String(sha.ComputeHash(Encoding.UTF8.GetBytes(profile.baseUrl)));
   }
   public static bool HasKey(ModelProfile profile) {
    IntPtr pointer;

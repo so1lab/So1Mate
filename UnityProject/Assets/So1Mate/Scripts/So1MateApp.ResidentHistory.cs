@@ -37,7 +37,7 @@ namespace Mori {
 
   // A per-persona sidecar. Only confirmed compact choices, never a transcript.
   [Serializable] sealed class StyleFile {
-   public string owner,insight;public bool pending;public string[] values,relationship,promises;
+   public string owner,insight,growth;public bool pending;public string[] values,relationship,promises;
    public List<string> decisions=new List<string>();
   }
   StyleFile styleBook;
@@ -119,21 +119,25 @@ namespace Mori {
    }finally{if(styleCancel==cancel)styleCancel=null;}
   }
 
-  readonly Queue<(string question,string answer)> valueQueue=new();
+  readonly Queue<(string question,string answer,ResponseRecord turn,string prior,string avatar,string voice)> valueQueue=new();
   System.Threading.CancellationTokenSource valuesCancel;
   void ClearRelationship(bool jokesOnly){
    valuesCancel?.Cancel();valuesCancel=null;valueQueue.Clear();
    var id=memory.CurrentPersonaId;
    var b=styleBook?.owner==id?styleBook:ReadResidentHistory<StyleFile>(StylePath(id));
-   if(b?.owner!=id)return;if(!jokesOnly)b.promises=null;else if(b.relationship==null)return;
+   if(b?.owner!=id)return;if(!jokesOnly){b.promises=null;b.growth=null;}else if(b.relationship==null)return;
    b.relationship=jokesOnly?b.relationship.Where(x=>x!=null&&!(x.StartsWith("limit|")||x.StartsWith("play|")||x.StartsWith("allow|"))).ToArray():null;
    StoreStyle(b);
   }
-  void QueueValueReview(string question,string answer){
+  void QueueValueReview(string question,string answer,ResponseRecord response){
    if(!Settings.connection.enabled||Settings.connection.provider!="deepseek"||valueQueue.Count>=4)return;
    var book=StyleForTurn(null);
    if(book==null)return;
-   valueQueue.Enqueue((question,answer));
+   // The queue holds a reference until animation and audio have produced their receipts.
+   string prior=null;
+   if(conversation.Count>=3&&conversation[^2].role=="user"&&conversation[^3] is {role:"assistant",historyExcluded:false} last&&
+     last.personaId==response.personaId&&last.response?.id!=response.id)prior=last.response?.id;
+   valueQueue.Enqueue((question,answer,response,prior,Settings.avatarId,DirectiveFor(response)?.style));
    if(valuesCancel==null)StartCoroutine(ReviewValues(book));
   }
   // Serial by delivery order. A later review may qualify, but never race, an earlier one.
@@ -145,9 +149,24 @@ namespace Mori {
    try{
     yield return null;
     while(Valid()&&valueQueue.Count>0){
+     // Keep background reflection off streamed playback and cues. Do not delay
+     // receipts, explicit corrections or the durable delivered utterance.
+     while(Valid()&&(ListeningNow||DesktopWaiting||modelStatusLive?.pending==true||
+       speechPlayer?.Busy==true||stage!=null))yield return null;
+     if(!Valid())yield break;
      var pair=valueQueue.Dequeue();
      bool learn=ChatBond&&!Bond.paused;
+     var actual=pair.turn;
+     var proof=learn?new GrowthDelivery{
+      id=actual.id,prior=pair.prior,avatar=pair.avatar,voice=actual.speech?.state=="completed"?pair.voice:null,
+      interrupted=actual.interruptedLine||!string.IsNullOrEmpty(actual.interruptUtc)&&
+       !(actual.interruptSource=="bubble_hidden"&&actual.speech?.state=="completed")||
+       actual.speech?.state is "interrupted" or "cancelled" or "failed"||actual.status is "interrupted" or "canceled",
+      action=actual.action,face=actual.expression,bodyDone=actual.actionResult=="completed",
+      faceShown=actual.expressionResult=="shown"
+     }:null;
      var payload=JsonUtility.ToJson(new ModelJob{profile=Settings.connection,persona=book.owner,
+       growthState=learn?book.growth:null,deliveryProof=proof,
        learnRelationship=learn,relationshipLedger=learn?book.relationship:null,promiseLedger=learn?book.promises:null,
        directory=profileDirectory,reviewValues=true,valueLedger=book.values,prompt=pair.question,context=pair.answer});
      var core=WorkerCall.CorePath;
@@ -162,6 +181,9 @@ namespace Mori {
      if(wire?.status!=200||!string.IsNullOrEmpty(wire.error))continue;
      var ties=wire.reply?.reviewedRelationship;
      bool changed=false;
+     if(learn&&ChatBond&&!Bond.paused&&wire.reply?.reviewedGrowth is {Length:>0 and <=49152} growth){
+      book.growth=growth;changed=true;
+     }
      var promises=wire.reply?.reviewedPromises;
      if(learn&&ChatBond&&!Bond.paused&&promises!=null&&promises.Length>0&&promises.Length<=24&&promises.All(x=>!string.IsNullOrEmpty(x)&&x.Length<=384)){
       book.promises=promises;changed=true;
@@ -226,6 +248,7 @@ namespace Mori {
     throw;
    }
    chatHistoryDirty=false;
+   ClearLocalTasks(true);
    if(!enabled){
     foreach(var line in conversation)ExcludeFromHistory(line);
     if(currentResponse!=null)currentResponse.historyExcluded=true;
@@ -244,7 +267,7 @@ namespace Mori {
    if(history.notices!=null)noticeBatches.AddRange(history.notices.Where(item=>item!=null&&item.count>0));
    if(history.eventKeys==null)return;
    foreach(var item in history.eventKeys.TakeLast(ExtensionKeyLimit)){
-    if(item?.plugin==null||item.key==null||item.id==null||item.fingerprint==null||!(item.key.StartsWith("event:",StringComparison.Ordinal)||item.key.StartsWith("presentation:",StringComparison.Ordinal)))continue;
+    if(item?.plugin==null||item.key==null||item.id==null||item.fingerprint==null||!(item.key.StartsWith("event:",StringComparison.Ordinal)||item.key.StartsWith("presentation:",StringComparison.Ordinal)||item.key.StartsWith("agent:",StringComparison.Ordinal)))continue;
     var key=(item.plugin,item.key);
     if(extensionKeys.TryAdd(key,(item.id,item.fingerprint)))extensionKeyOrder.Enqueue(key);
    }

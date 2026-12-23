@@ -68,6 +68,7 @@ namespace Mori {
   string waitingPose;
   void BeginAttention(){
    waitingPose=null;
+   PresenceSubmitted();
    attendStarted=Time.unscaledTime;
    attendUntil=attendStarted+(emotionCore?.Ready==true?emotionCore.AttendMs:0)*.001f;
   }
@@ -93,9 +94,12 @@ namespace Mori {
     else if(Time.time>=SeatedGestureEnd)
      EndSeatedGesture(seatedGestureOwner?.actionResult=="started"?"completed":"skipped");
    }
+   if(PresenceEnabled)TickPresence();
+   else{
    float target=DialogueAttentionPhase switch{"thinking"=>WaitingAttention(),"listening"=>-1,_=>0};
    if(LiveAttention&&Time.unscaledTime<attendUntil&&!ListeningNow&&DesktopWaiting)target=-1;
    dialogueAttention=holdDialoguePose?0:Mathf.MoveTowards(dialogueAttention,target,Time.unscaledDeltaTime*(target<0?7f:4.8f));
+   }
    if(pendingTurnCue!=null&&(pendingTurnCue.Owner!=currentResponse||holdDialoguePose||
      pendingTurnCue.Candidates.avatarRevision!=gestureAvatarRevision||pendingTurnCue.Text!=desktopReply||
      Time.unscaledTime>=desktopReplyUntil))

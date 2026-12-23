@@ -1,4 +1,4 @@
-# 替代核心（Windows 0.8.18）
+# 替代核心（Windows 0.8.26）
 
 OfflineExample.cs 是独立的离线协议示例，使用 .NET Framework 标准库。它用固定回复验证路由，记忆保存在自己的文件中。可在公开工程根目录用 PowerShell 编译示例到一个新目录，再构建桌宠。
 
@@ -72,3 +72,17 @@ selfManagedChat 为 true 时，宿主将普通文本交给 --model，即使模�
 宿主按当前人格和 DSH 角色 ID 跟踪同伴。短暂隐藏窗口不会结束一次见面；确认离开后，同一角色再次稳定可见，宿主才安排重逢。重逢可在安静、输入或其他交互结束后呈现。接收台词时宿主再次核对身份与窗口，并为这次返回只写入一条 `greet_returning_peer` 回执。
 
 兼容核心可在模型工作进程的 `ModelJob.reunion` 为真时读取 `context` 中的角色风格、对方档案名、自用称呼和上次已确认的主观态度。返回简短台词即可。这是桌面事件，不需要模拟用户发言，也不应把招呼当成一次新的态度写入。模型不可用时宿主用已知称呼打招呼。
+
+## 可选的情绪步态接口
+
+核心在 `hello` 回复中声明 `gaitVersion=1`。宿主已经决定要移动时，每趟发送一次 `kind=gait`。此请求不给核心新增走动权限，也不传聊天原文、屏幕或文件路径。
+
+- `persona`、`avatar` 指明当前角色和外观。顶层 `quiet` 表示需要克制，`distance` 为估算的桌面逻辑距离。
+- `gait.scene` 覆盖日常走动 ambient、对话 dialogue、靠近 closer、退开 away、桌面图标 icon、引导 guide、同伴 peer、任务 task、专注往返 focus_in / focus_out 和弹指返回 flick。
+- `gait.running` 由宿主确定。只可从 `gait.styles` 里选一项。步行可用 small、stroll、swing、brisk、shy、sway，小跑可用 jog、bounce、quick、knees、sprint、prance。动作库里取消「参与移动」并保存后，下一趟起移出候选。聊天、原地自主表演和扩展调用仍使用各自的开关。
+- 回复沿用同一个 `id`，`version=1`、`kind=gait`、`intent` 为所选标识。可附 `gaitMood` 和 0.85 至 1.15 的 `gaitPace`。核心不支持、无可用结果或约 120 毫秒内未收到结果，宿主按可用性回退到日常走跑或基础动画。
+- 动画成功开始后，宿主发送 `kind=gait_started`，其 `parentId` 指向原请求，`selection` 为实际开始的步态。此时可更新近期使用记录。到达、打断仍以移动回执为准。一次行程不会因后来的心情变化临时换步。
+
+## 可选的 DeepSeek Harness 连接
+
+接收会话通知和文字委派需要相应的版本声明。详见[连接协议、任务回执与权限边界](../PluginSdk/DSH.md)。不使用这项功能的核心可以省略这些声明。

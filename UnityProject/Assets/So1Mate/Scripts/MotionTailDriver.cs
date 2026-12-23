@@ -9,6 +9,9 @@ namespace Mori {
   CompanionTail tail;
   Transform stage,hips,head,leftFoot,rightFoot,leftHand,rightHand;
   AnimationState playback;
+  Transform leftThigh,rightThigh,leftKnee,rightKnee;
+  float chair;
+  internal float ChairSupport=>playback!=null?chair:0;
   Vector3 previousHip,previousForward,steeredDirection,restHipForward;
   float legLength,clampedLife,verticalSpeed,lateralSpeed,turnSpeed,yaw,pitch;
 
@@ -19,6 +22,10 @@ namespace Mori {
    restHipForward=hips.InverseTransformDirection(transform.forward);
    leftFoot=skeleton.GetBoneTransform(HumanBodyBones.LeftFoot);rightFoot=skeleton.GetBoneTransform(HumanBodyBones.RightFoot);
    leftHand=skeleton.GetBoneTransform(HumanBodyBones.LeftHand);rightHand=skeleton.GetBoneTransform(HumanBodyBones.RightHand);
+   leftThigh=skeleton.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
+   rightThigh=skeleton.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+   leftKnee=skeleton.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
+   rightKnee=skeleton.GetBoneTransform(HumanBodyBones.RightLowerLeg);
    legLength=Mathf.Max(.05f,transform.InverseTransformPoint(hips.position).y-
     transform.InverseTransformPoint((leftFoot.position+rightFoot.position)*.5f).y);
   }
@@ -39,7 +46,7 @@ namespace Mori {
   internal void Restart(Quaternion previousTail) {
    previousHip=HipPosition();previousForward=Forward();
    verticalSpeed=lateralSpeed=turnSpeed=0;
-   clampedLife=0;
+   clampedLife=chair=0;
    var tailDirection=tail.Pivot.parent.TransformDirection(previousTail*tail.RestDirection);
    steeredDirection=transform.InverseTransformDirection(tailDirection).normalized;
    var neutral=NeutralDirection();
@@ -65,6 +72,11 @@ namespace Mori {
    float time=playback.normalizedTime;
    float phase=playback.wrapMode==WrapMode.Loop?Mathf.Repeat(time,1):Mathf.Clamp01(time);
    clampedLife+=dt;
+   // Keep the tail attached. On a deep sit the retargeted pelvis can carry
+   // the pivot below the stage, which no rotation of the tail can correct.
+   float anchorLift=stage.position.y+.035f*tail.WorldReach-tail.Pivot.position.y;
+   if(anchorLift>0&&HipPosition().y<.32f&&tail.Pivot.IsChildOf(hips))
+    hips.position+=Vector3.up*Mathf.Min(anchorLift,tail.WorldReach*.12f);
    var currentHip=HipPosition();
    var forward=Forward();
    float filter=1-Mathf.Exp(-dt*10);
@@ -114,22 +126,38 @@ namespace Mori {
    transform.InverseTransformVector(right.position-left.position)/legLength:Vector3.zero;
   static float WaveEnvelope(float phase)=>Mathf.Sin(Mathf.PI*Mathf.Clamp01(phase));
 
+  // Imported clips may not carry a posture tag. Both thighs must extend
+  // forward with hanging shins, excluding strides and feet tucked up in a jump.
+  float ChairWeight(){
+   if(head==null||motion==Motion.GroundRest||motion==Motion.ImportedDance||motion==Motion.Jump)return 0;
+   float Leg(Transform thigh,Transform knee,Transform foot){
+    var forward=Vector3.Dot((knee.position-thigh.position).normalized,transform.forward);
+    var drop=(knee.position-foot.position).normalized.y;
+    return Mathf.Min(Mathf.InverseLerp(.52f,.88f,forward),Mathf.InverseLerp(.28f,.71f,drop));
+   }
+   float upright=Mathf.InverseLerp(.4f,.78f,(head.position-hips.position).normalized.y);
+   return upright*Mathf.Min(Leg(leftThigh,leftKnee,leftFoot),Leg(rightThigh,rightKnee,rightFoot));
+  }
+
   void Apply(float yawDegrees,float riseDegrees,float blend,Vector3 forward) {
    Vector3 neutral=NeutralDirection();
    Vector3 horizontal=Vector3.ProjectOnPlane(neutral,Vector3.up);
    var back=Vector3.ProjectOnPlane(-forward,Vector3.up).normalized;
    float alignment=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.05f,.62f,Vector3.Dot(horizontal,back)));
    horizontal=Vector3.Slerp(back,horizontal.normalized,alignment);
-   if(motion==Motion.GroundRest&&head!=null){
+   float low=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.59f,.32f,HipPosition().y));
+   if((motion==Motion.GroundRest||low>0)&&head!=null){
     var body=head.position-hips.position;
     float horizontalBody=Vector3.ProjectOnPlane(body,Vector3.up).magnitude/Mathf.Max(.001f,body.magnitude);
     float restWeight=Mathf.SmoothStep(0,1,Mathf.Max(Mathf.InverseLerp(.82f,.47f,HipPosition().y),Mathf.InverseLerp(.44f,.78f,horizontalBody)));
+    if(motion!=Motion.GroundRest)restWeight=low;
     var outside=Vector3.ProjectOnPlane(transform.right*.85f+back*.7f,Vector3.up).normalized;
     horizontal=Vector3.Slerp(horizontal,outside,restWeight);
    }
    horizontal=(Quaternion.AngleAxis(yawDegrees,Vector3.up)*horizontal).normalized;
    float elevation=Mathf.Asin(Mathf.Clamp(neutral.y,-1,1))*Mathf.Rad2Deg;
    elevation=Mathf.Clamp(elevation+riseDegrees,-38,motion==Motion.ImportedDance?13:28);
+   elevation=Mathf.Lerp(elevation,0,low);
    // A low pelvis can leave less room than the length of the tail. Tilt its resting arc off the floor before springs run.
    float room=tail.Pivot.position.y-stage.position.y-.035f*transform.lossyScale.y;
    float minimum=Mathf.Asin(Mathf.Clamp(-room/Mathf.Max(.001f,tail.WorldReach),-1,.35f))*Mathf.Rad2Deg;
@@ -137,7 +165,10 @@ namespace Mori {
    float radians=elevation*Mathf.Deg2Rad;
    var direction=horizontal*Mathf.Cos(radians)+Vector3.up*Mathf.Sin(radians);
    steeredDirection=Vector3.Slerp(steeredDirection,transform.InverseTransformDirection(direction),blend);
-   tail.Pivot.localRotation=tail.AimForMotion(transform.TransformDirection(steeredDirection));
+   chair=Mathf.Lerp(chair,ChairWeight()*(1-low),blend);
+   var aim=tail.AimForMotion(transform.TransformDirection(steeredDirection));
+   if(chair>.001f)aim=Quaternion.Slerp(aim,tail.SeatAim(transform,clampedLife,0),chair);
+   tail.Pivot.localRotation=aim;
   }
  }
 }

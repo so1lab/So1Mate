@@ -138,6 +138,10 @@ namespace Mori {
   }
   void HandleSpeechProgress(ConversationTurn turn,ModelProgress frame){
    if(!MaySpeak)return;
+   if(frame.kind=="attention"&&frame.attention is "remember" or "weigh" or "check"){
+    if(PresenceEnabled&&LiveAttention)presence.Contemplate(frame.attention);
+    return;
+   }
    if(frame.kind=="attention"&&frame.attention is "attend" or "soft" or "consider"){
     if(LiveAttention)waitingPose=frame.attention;
     return;
@@ -150,6 +154,7 @@ namespace Mori {
    // A prebuffer cannot animate or make sound. Its eligibility does not
    // depend on whether the avatar can nod in this particular frame.
    if(LiveAttention)waitingPose="ready";
+   if(PresenceEnabled&&DesktopWaiting)presence.Prepare(Time.unscaledTime,frame.attention);
    if(v.Prepare(frame.text,frame.style,frame.pace)){
     preparingTurn=turn;preparationDeadline=Time.realtimeSinceStartup+9;
     if(liveDialogueCheck)Debug.Log($"FILM silent prepare at {Time.realtimeSinceStartup:F3} tone={frame.style} len={frame.text.Length}");
@@ -181,6 +186,8 @@ namespace Mori {
    var owner=speechOwner;speechOwner=null;
    if(owner==null)return;
    SettleSpeech(owner.speech,state,played,total,speechStopReason);
+   if(PresenceEnabled&&currentResponse==owner&&owner.speech?.state=="completed"&&state=="completed"&&!speechPreview)
+    presence.Finish(Time.unscaledTime,speechPlayer?.Style);
    SetStageSpeechResult(owner,state,played,total,speechStopReason);
    chatHistoryDirty=Settings.saveLocalConversation;chatRevision++;
   }
@@ -215,7 +222,7 @@ namespace Mori {
    var v=speechPlayer;
    var d=DirectiveFor(owner);
    var run=stage!=null&&stage.owner==owner?stage:null;
-   string skip=d?.mode=="silent"?"core_silent":run?.muteRemaining==true?"stopped":
+   string skip=AcceptedSchedule?.allowSpeech==false?"core_"+AcceptedSchedule.reason:d?.mode=="silent"?"core_silent":run?.muteRemaining==true?"stopped":
     v==null||!v.options.speechEnabled?"disabled":v.options.speechVolume<=0?"volume":!MaySpeak?"context":
     string.IsNullOrWhiteSpace(text)?"empty":v.Error!=null&&!v.RetryDue?"engine":null;
    if(skip!=null){CancelPreparedLine();SkipSpeech(owner,skip);return;}

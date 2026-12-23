@@ -16,7 +16,7 @@ namespace Mori {
     Debug.LogError("FAIL: "+title);Application.Quit(1);return false;
    }
    if(!restore) {
-    HandleControl(new ControlRequest{action="personality",text="桌宠",tone="温和",value=.42f,flag=false,extra="23:00",expression="07:00"});
+    HandleControl(new ControlRequest{action="personality",text="大肥鱼",tone="温和",value=.42f,flag=false,extra="23:00",expression="07:00"});
     HandleControl(new ControlRequest{action="appearance",value=.48f,second=.54f,third=7});
     HandleControl(new ControlRequest{action="memory_save",text="自主行为只做表情",extra="启用"});
     HandleControl(new ControlRequest{action="motion_save",id=DesktopMotions.BuiltInId(4),text="打招呼验收",value=.8f,second=1,flag=true});
@@ -59,7 +59,7 @@ namespace Mori {
    loadBy=Time.time+10;
    do {frame=PreviewAvatar(previewRequest);if(frame.image!=null)break;yield return new WaitForSeconds(.18f);}
    while(Time.time<loadBy);
-   if(!Check(frame.image?.Length>1200&&Mathf.Abs(pet.Root.localScale.x-.55f)<.01f,"imported VRM preview stays separate from the active copy"))yield break;
+   if(!Check(frame.image?.Length>1200&&Mathf.Approximately(pet.Root.localScale.x,AvatarProfile.DefaultSize)&&Mathf.Approximately(portraitLight.intensity,DisplayLight(AvatarProfile.DefaultLight)),"imported VRM preview stays separate from the active copy"))yield break;
    var activeAvatar=Settings.avatarId;
    previewRequest.id="builtin";
    loadBy=Time.time+8;

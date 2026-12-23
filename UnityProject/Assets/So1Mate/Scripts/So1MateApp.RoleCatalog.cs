@@ -7,22 +7,41 @@ namespace Mori {
  // Tags describe assets, never a phrase that the user must say. Unknown assets keep
  // their declared intent and can participate via the same catalog without an ID table.
  internal static class RoleVocabulary {
-  internal const string Cues="tease|sour|proud|caught|shy|deadpan|blank|sleepy|laugh|comfort|hug|listen|hesitate|compare|idea|promise|self|celebrate|decline|hush|startle|expect|grateful|relief|explain";
+  internal const string Cues="tease|sour|proud|caught|shy|deadpan|blank|sleepy|laugh|comfort|hug|listen|hesitate|compare|idea|promise|self|celebrate|decline|hush|startle|expect|grateful|relief|explain|welcome|farewell|hurt|cold|drink|tired|mimic|phone|call|tap|tinker";
   internal static bool Known(string s)=>!string.IsNullOrEmpty(s)&&s.Length<24&&Cues.Split('|').Contains(s);
   static readonly Dictionary<string,string> Faces=new(){
+   ["猫猫偷笑"]="tease laugh",
+   ["笑到睁不开"]="laugh",
+   ["得意哼哼"]="proud",
+   ["一脸问号"]="hesitate compare",
+   ["绿豆嫌弃"]="deadpan decline",
+   ["假装乖巧"]="caught shy",
+   ["偷偷瞄你"]="shy",
+   ["憋不住了"]="laugh",
+   ["气到炸毛"]="sour decline",
+   ["晕乎乎"]="blank",
+   ["眼泪决堤"]="hurt",
+   ["飞吻"]="hug",
+   ["馋到流口水"]="expect",
+   ["元气打气"]="celebrate welcome",
+   ["浅浅一笑"]="listen comfort relief",["闭眼甜笑"]="grateful relief",["塔菲笑"]="tease laugh",["唐笑"]="laugh shy",["挤眼大笑"]="tease laugh",
+   ["发呆"]="blank",["嫌弃"]="deadpan decline",["惊讶（自定义）"]="startle",
    ["傲娇撇嘴"]="sour proud",["斜眼打量"]="deadpan compare",["嘴硬忍笑"]="shy relief laugh",
    ["哼不理你"]="decline sour",["酸溜溜"]="sour",["幽怨盯"]="sour",["气鼓鼓"]="sour decline",
    ["吐舌略略略"]="tease",["一肚子坏水"]="tease",["恶作剧得逞"]="proud tease",
    ["死鱼眼"]="deadpan",["豆豆眼"]="blank startle",["无语黑线"]="deadpan",["灵魂出窍"]="blank sleepy",
    ["脸红躲闪"]="shy grateful",["心虚冒汗"]="caught",["被拆穿了"]="caught startle",
-   ["水汪汪"]="hug",["满眼期待"]="expect celebrate idea",["可怜巴巴"]="hug shy",
-   ["困困半睁眼"]="sleepy",["困到睁不开"]="sleepy",["哈欠连天"]="sleepy",
+   ["可怜巴巴"]="hug shy",
+   ["困到睁不开"]="sleepy",["哈欠连天"]="sleepy",
    ["吃醋撇嘴"]="sour",["调皮左眨眼"]="tease",["得意眨眼"]="proud",["撇嘴"]="decline",
-   ["抿笑忍住"]="laugh",["眯眼笑"]="laugh",["尴尬一笑"]="caught",["垂眼含笑"]="grateful relief shy",
+   ["抿笑忍住"]="laugh",["眯眼笑"]="laugh",["尴尬一笑"]="caught",
    ["抬眼琢磨"]="hesitate compare",["迟疑欲言"]="hesitate",["恍然大悟"]="idea",["思考"]="listen hesitate",
-   ["自然"]="listen explain",["惊讶"]="startle",["放松"]="relief",["开心"]="celebrate",["爱心"]="grateful hug"
+   ["自然"]="listen explain tinker tap",["难过"]="hurt",["垂眼含笑"]="grateful relief shy comfort farewell",["水汪汪"]="hug hurt",["满眼期待"]="expect celebrate idea welcome",["困困半睁眼"]="sleepy tired",["惊讶"]="startle",["放松"]="relief",["开心"]="celebrate",["爱心"]="grateful hug"
   };
   static readonly Dictionary<string,string> Actions=new(){
+   ["挥手"]="welcome farewell",["摆弄"]="tinker",["轻点"]="tap",
+   ["真人节奏挥手"]="welcome farewell",["连续确认点头"]="listen",["拉长节奏点头"]="promise",
+   ["举手挥别"]="farewell",["缩肩打寒颤"]="cold",["学小鸟扑翅"]="mimic",["举手喝水拟态"]="drink",
    ["手指自己"]="self startle blank",["单手婉拒"]="decline",["举指有主意"]="idea",["单手叉腰扬头"]="proud tease",
    ["拍胸保证"]="promise",["两手一摊"]="deadpan blank",["扶额无语"]="deadpan",["掩嘴偷笑"]="laugh tease sleepy",
    ["抱臂偷偷看"]="sour",["嘘小声点"]="hush tease",["指尖碰一碰"]="shy expect",["赌气跺脚"]="sour",
@@ -127,7 +146,10 @@ namespace Mori {
    return last;
   }
   static float FitExpression(ExpressionProfile face,float requested){
-   if(face==null||face.binary||face.faceNote==null||face.faceFlat)return requested;
+   // VRM binary poses switch at 0.5. Scale the timed envelope, not its peak,
+   // so a soft spoken beat (0.44) can still show the selected expression.
+   if(face?.binary==true&&requested>0)return 1f;
+   if(face==null||face.faceNote==null||face.faceFlat)return requested;
    return Mathf.Min(1,requested*(face.faceContrast>13?.86f:face.faceContrast<5?1.13f:1f));
   }
   // Coarse tone labels overlap, e.g. delight about news and joking. Prefer
@@ -140,12 +162,17 @@ namespace Mori {
     "listen"=>"comfort relief","comfort"=>"listen relief","relief"=>"comfort grateful",
     "grateful"=>"shy relief","shy"=>"grateful caught","caught"=>"shy blank",
     "promise"=>"relief grateful listen","explain"=>"listen compare","hug"=>"comfort relief",
+    "welcome"=>"expect celebrate","farewell"=>"relief grateful","hurt"=>"shy comfort","cold" or "tired"=>"sleepy blank",
+    "drink" or "mimic" or "phone" or "call" or "tinker" or "tap"=>"tease explain",
     "hush"=>"listen comfort","self"=>"proud tease","sleepy"=>"relief listen",
     "compare"=>"hesitate listen","hesitate"=>"compare listen","startle"=>"blank caught",
     _=>null
    };
    return adjacent!=null&&adjacent.Split(' ').Any(t=>HasCue(h,t));
   }
+  // These reactions carry more meaning than the general emotional tag.
+  // Keep them in the model's catalog, but don't rotate them in as generic substitutes.
+  static bool NeedsFaceChoice(string id)=>id is "custom:飞吻" or "custom:馋到流口水" or "custom:眼泪决堤" or "custom:气到炸毛";
   string PickFace(GesturePlan plan,string cue,string palette,string preferred=null,string avoid=null){
    if(!CanStyleFace||memory.CurrentPersona.expressionStrength<=0)return null;
    var chosen=Lookup(plan.expressions,preferred);
@@ -153,6 +180,7 @@ namespace Mori {
    bool Eligible(GestureHint h)=>!Calm(plan)||h.cues==null||h.cues.Length==0||h.cues.Any(SoftCue)||h.id is "preset:neutral" or "preset:sad";
    var legacy=GestureMemory.ExpressionsForTone(palette)??Array.Empty<string>();
    int Score(GestureHint h){
+    if(NeedsFaceChoice(h.id)&&h!=chosen)return -1000;
     bool exact=HasCue(h,cue);
     bool similar=palette!=null&&(legacy.Contains(h.id)||h.tones?.Contains(palette)==true);
     var face=pet.Expressions.Find(h.id);
@@ -173,6 +201,11 @@ namespace Mori {
     if(exact&&h.cues.Length==1)score+=5;
     if(face.faceFlat)score-=55;
     if(face.faceContrast>13&&SoftCue(cue))score-=12;
+    if(!h.named&&!h.requested&&plan.faceRanks!=null){
+     int bias=plan.faceRanks.FirstOrDefault(x=>x!=null&&x.id==h.id)?.bias??0;
+     if(bias<=-40)return -1000;
+     if(exact&&(bias<0||!wanted&&!Calm(plan)))score+=Mathf.Clamp(bias,-40,24);
+    }
     return score-24*shownFamilies.Count(x=>x==family);
    }
    return options.Select(h=>(h,score:Score(h))).Where(t=>t.score> -500).OrderByDescending(t=>t.score).Select(t=>t.h.id).FirstOrDefault();
@@ -193,6 +226,17 @@ namespace Mori {
     if(key.Contains(word))return word=="鼓掌"?"拍手":word=="比划"?"讲解":word;
    return key;
   }
+  // Look up recent clips in the full library. A cooling-down clip is absent
+  // from the ready set, but its silhouette should still inform the next pick.
+  string PlayedFamily(string id){
+   if(id=="daily.28")return "group:hip";
+   var group=memory.ActingFor(id)?.family;
+   if(!string.IsNullOrEmpty(group))return "group:"+group;
+   var label=memory.Action(id)?.label;
+   if(label==null&&id?.StartsWith("daily.",StringComparison.Ordinal)==true)
+    label=Array.Find(DailySet,d=>"daily."+d.id==id).label;
+   return MotionFamily(label);
+  }
   // Slot identifiers are meaningful only inside the same turn and model snapshot.
   [Serializable] sealed class MotionOffer {
    public string slot,label;
@@ -205,14 +249,22 @@ namespace Mori {
    var ready=plan.actions.Where(h=>!h.requested&&h.state=="ready"&&(h.variant?.adapter is "vrma" or "daily")&&
     h.cues?.Any(RoleVocabulary.Known)==true&&(h.variant.adapter=="daily"||memory.Action(h.id) is {restSequence:false}))
     .OrderByDescending(h=>h.variant.preferred).ThenBy(h=>DailyPenalty(h.id)).ThenByDescending(h=>RoleVocabulary.Authored(h.variant)).ToArray();
+   // Keep the slot mapping fixed for this turn. Reserve a first pass for
+   // each cue and prefer shapes that did not just play on this avatar.
+   string Family(GestureHint h)=>PlayedFamily(h.id);
+   var used=RecentShows().SelectMany(PlayedChannels).Where(k=>k.StartsWith("action=",StringComparison.Ordinal))
+    .Take(4).Select(k=>k.Substring(7)).ToArray();
+   var recent=used.Select(PlayedFamily).Where(x=>x.Length>0).ToArray();
+   ready=ready.OrderByDescending(h=>h.variant.preferred).ThenBy(h=>used.Contains(h.id)?2:recent.Contains(Family(h))?1:0)
+    .ThenBy(h=>h.acting?.strength==3?1:0).ToArray();
    var menu=new List<MotionOffer>();
    var families=new HashSet<string>();
    foreach(var pass in new[]{0,1}){
     foreach(string cue in RoleVocabulary.Cues.Split('|')){
      if(menu.Count>=36||menu.Count(m=>m.cues.Contains(cue))>pass)continue;
-     var h=ready.FirstOrDefault(x=>HasCue(x,cue)&&!families.Contains(MotionFamily(x.label)));
+     var h=ready.FirstOrDefault(x=>HasCue(x,cue)&&!families.Contains(Family(x)));
      if(h==null)continue;
-     families.Add(MotionFamily(h.label));
+     families.Add(Family(h));
      menu.Add(new MotionOffer{source=h,slot="m"+(menu.Count+1).ToString("D2"),
        label=Limit(h.label,21),cues=h.cues.Where(RoleVocabulary.Known).Take(4).ToArray()});
     }
@@ -266,12 +318,16 @@ namespace Mori {
    var faceHint=Lookup(plan.expressions,face);
    var used=RecentShows().SelectMany(PlayedChannels).ToArray();
    var recent=used.Where(k=>k.StartsWith("action=",StringComparison.Ordinal)).Select(k=>k.Substring(7)).ToArray();
-   var families=recent.Select(id=>MotionFamily(memory.Action(id)?.label)).Where(x=>x.Length>0).ToArray();
+   var families=recent.Select(PlayedFamily).Where(x=>x.Length>0).ToArray();
    int Score(GestureHint h){
     bool paired=faceHint?.description?.Contains("搭配「"+h.label+"」")==true;
     bool exact=HasCue(h,cue);
     bool wanted=h==specific;
     if(!exact&&!wanted&&!paired&&intent==null)return -1000;
+    // A verified voice pick keeps its own timing and body. Never substitute
+    // an unrelated preferred animation for its exact synchronized ID.
+    if(clipsOnly&&specific!=null&&exact&&wanted)return 1000;
+    if(!wanted&&h.acting?.strength==3&&cue is not ("celebrate" or "proud"))return -1000;
     if(intent!=null&&h.variant.intent!=intent&&h.role!=intent)return -1000;
     if(Calm(plan)&&!(exact&&SoftCue(cue)))return -1000;
     int score=(wanted?135:0)+(h.variant.preferred?150:0)+(exact?65:0)+(paired?29:0)+(CueOf(h)==cue&&cue!=null?12:0);
@@ -279,7 +335,7 @@ namespace Mori {
     if(exact&&h.cues.Length>1)score+=3;
     if(exact&&RoleVocabulary.Authored(h.variant))score+=9;
     // A family penalty breaks runs of subtly different nods without overriding explicit picks.
-    if(!wanted&&!h.variant.preferred&&families.Contains(MotionFamily(h.label)))score-=46;
+    if(!wanted&&!h.variant.preferred&&families.Contains(PlayedFamily(h.id)))score-=46;
     if(!wanted&&!h.variant.preferred)score-=DailyPenalty(h.id);
     return score-72*recent.Count(id=>id==h.id||id==h.variant.intent);
    }

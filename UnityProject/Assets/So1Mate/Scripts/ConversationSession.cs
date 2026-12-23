@@ -5,6 +5,10 @@ using System.Threading;
 
 namespace Mori {
  internal sealed class ConversationResult {
+  public string agentProposal,agentPick;
+  public string agentFollowup;
+  public int agentBase,agentOther;
+  public bool agentAutoSafe;
   public SpeechDirective Speech;
   public ConversationReply Reply;
   public ConversationMessage[] History;
@@ -17,8 +21,17 @@ namespace Mori {
  }
 
  internal sealed class ConversationTurn {
+  internal string delegateSession;
+  internal AgentReceipt[] agentReceipts;
+  internal string agentLastStatus,agentIssue;
+  internal AgentReceipt agentPending;
+  internal string agentPick;
+  internal int agentFocus,receiptEpoch;
+  internal bool agentCanRevise;
+  internal int delegateEpoch;
   public Action<ModelProgress> Progress;
-  public bool prepareAudio,useModelPipe; public string[] selfChoices; public string aesthetic; public CompanionFrame world; public string[] valueLedger,relationshipLedger,promiseLedger;
+  internal ListeningReceipt hearing;
+  public bool prepareAudio,useModelPipe; public string growthState,growthAvatar; public string[] selfChoices; public string aesthetic; public CompanionFrame world; public string[] valueLedger,relationshipLedger,promiseLedger;
   public string traceId,parentId,batchId;
   public int inputCount=1;
   internal string[] receiptKeys;

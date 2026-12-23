@@ -22,7 +22,7 @@ namespace Mori {
    if(!Check(Settings.focus&&focusEdgePhase==FocusEdgePhase.Approach&&!DesktopChatVisible,"focus moves to the edge and clears the chat HUD"))yield break;
    float until=Time.unscaledTime+1.5f;
    while(!motions.Walking&&Time.unscaledTime<until)yield return null;
-   if(!Check(requestedFocusJog&&motions.Walking&&motions.Playback.clip.length<1.05f,"focus approaches with its jogging clip"))yield break;
+   if(!Check(requestedFocusJog&&motions.Walking&&(motions.IsTrot||motions.Playback.clip.length<1.05f),"focus approaches with its jogging clip"))yield break;
    yield return new WaitForSecondsRealtime(.22f);
    yield return new WaitForEndOfFrame();
    SaveOverlayPreview(Path.Combine(output,"jog.png"),feet.x-90,Ground()-FocusBodyHeight-40,feet.x+90,Ground()+9);

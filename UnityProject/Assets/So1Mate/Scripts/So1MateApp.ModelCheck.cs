@@ -79,16 +79,18 @@ namespace Mori {
    if(!Check(lastChatMotion=="Dance_Loop"&&motions.ManualBusy,"explicit request retrieves and plays the dance"))yield break;
    motions.Stop();expressionPlayback.Clear();nextChatMotion=0;lastChatMotionUntil=0;
    BeginChat("聊聊今天");yield return WaitForModel();
-   if(!Check(chatReply=="今天过得怎么样？"&&!motions.ManualBusy&&expressionPlayback.ActiveId=="custom:think",
-    "an unoffered motion is dropped while the valid expression can play"))yield break;
-   var planned=PlanGestures("请做个思考表情");
-   HandleControl(new ControlRequest{action="expression_save",id="custom:think",extra=Settings.avatarId,
-    description="低头琢磨，适合用户想看思考脸。",chatMode=GestureChatMode.Off});
+   if(!Check(chatReply=="今天过得怎么样？"&&!motions.ManualBusy&&expressionPlayback.ActiveId!="custom:think"&&
+    pet.Expressions.Find("custom:think")==null,"an unoffered motion and retired expression cannot play"))yield break;
+   var planned=PlanGestures("请做个斜眼打量表情");
+   const string approved="custom:斜眼打量";
+   if(!Check(planned.expressions.Any(e=>e.id==approved),"approved expression is available before disabling"))yield break;
+   HandleControl(new ControlRequest{action="expression_save",id=approved,extra=Settings.avatarId,
+    description="侧眼打量，适合比较。",chatMode=GestureChatMode.Off});
    expressionPlayback.Clear();
-   if(!Check(!ApplyChatGesture(planned,"custom:think",null),"changed chat permission is checked again at playback"))yield break;
+   if(!Check(!ApplyChatGesture(planned,approved,null),"changed chat permission is checked again at playback"))yield break;
    var restored=new PetMemory(profileDirectory);
-   if(!Check(restored.Value.expressionSkills.Exists(s=>s.avatarId=="builtin"&&s.expressionId=="custom:think"&&
-    s.description=="低头琢磨，适合用户想看思考脸。"&&s.chatMode==GestureChatMode.Off),"edited expression memory persists outside personal preferences"))yield break;
+   if(!Check(restored.Value.expressionSkills.Exists(s=>s.avatarId=="builtin"&&s.expressionId==approved&&
+    s.description=="侧眼打量，适合比较。"&&s.chatMode==GestureChatMode.Off),"edited expression memory persists outside personal preferences"))yield break;
    config.enabled=false;SaveModelProfile(config,null);
    BeginChat("我有点难过");
    if(!Check(expressionPlayback.ActiveId=="preset:relaxed"&&!motions.ManualBusy&&chatReply.Contains("陪你"),"offline comfort plays a subtle expression without an action"))yield break;

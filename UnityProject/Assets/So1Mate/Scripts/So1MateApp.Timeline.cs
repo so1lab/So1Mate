@@ -21,10 +21,25 @@ namespace Mori {
    if(request.action!="desktop_editor_draft"||!request.voiceCapturing){
     if(request.voiceUnclear&&request.action=="desktop_editor_draft"&&recordingSession==request.id&&desktopEditing&&
        !QuietCompany&&!Settings.focus&&!mind.Quiet&&!perched&&CanNod)StartDaily(3);
+    if(recordingSession!=null)presence.EndVoice();
     recordingSession=null;recordingStart=0;return;
    }
-   if(!desktopEditing||!ValidVoiceTime(request.voiceStartedTicks,DateTime.UtcNow.Ticks)||
-      recordingSession==request.id&&request.voiceStartedTicks<=recordingStart)return;
+   if(!desktopEditing||!ValidVoiceTime(request.voiceStartedTicks,DateTime.UtcNow.Ticks))return;
+   if(recordingSession==request.id&&request.voiceStartedTicks<recordingStart)return;
+   bool same=recordingSession==request.id&&request.voiceStartedTicks==recordingStart;
+   bool releaseArms=dailyOwner!=null||activeDialogueClip!=null||seatedGestureOwner!=null;
+   bool yielding=!same&&(speechPlayer?.Busy==true||releaseArms||stage!=null||DesktopWaiting);
+   if(PresenceEnabled){
+    if(!same)presence.BeginVoice(Time.unscaledTime,yielding);
+    presence.Meter(Time.unscaledTime,request.voiceEnergy,request.voicePhrase);
+   }
+   if(!same){
+    StartHearing(request);listenAppearance=null;
+    listenId=Guid.NewGuid().ToString("N");listenSequence=0;
+    listenBegan=Time.unscaledTime;listenBusy=false;
+   }
+   PreviewVoice(request);
+   if(same)return;
    StopSpeech(false,"voice_start");
    LockVoiceGuide(request.voiceStartedTicks);
    recordingStart=request.voiceStartedTicks;recordingSession=request.id;
@@ -32,7 +47,7 @@ namespace Mori {
    bool clip=activeDialogueClip!=null;
    InterruptBodyChannels("voice_start",recordingStart);
    if(clip)motions.Stop("语音输入");
-   if(!QuietCompany&&!Settings.focus&&!mind.Quiet&&CanNod)StartDaily(perched?15:1);
+   if((!PresenceEnabled||releaseArms)&&!QuietCompany&&!Settings.focus&&!mind.Quiet&&CanNod)StartDaily(perched?15:1);
    if(!expressionPlayback.Manual)expressionPlayback.Clear();
    // Keep the task and any verified result. Do not submit or act on partial transcripts.
   }

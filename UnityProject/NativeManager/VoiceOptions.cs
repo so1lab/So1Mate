@@ -9,6 +9,18 @@ using System.Windows.Forms;
 internal sealed class VoiceOptions {
  public bool enabled=true,hold,auto;
  public bool speechEnabled;
+ public bool recognitionGpu;
+ internal static string BackendFile {get{return Path.Combine(Home,"recognition-backend.txt");}}
+ internal static string LastBackend(){
+  try{
+   switch(File.ReadAllText(BackendFile)){
+    case "CUDA":return "上次听写使用 NVIDIA GPU";
+    case "CPU":return "上次听写使用 CPU";
+    case "FALLBACK":return "上次 GPU 不可用，已切回 CPU";
+   }
+  }catch(Exception){}
+  return "尚无本地听写记录";
+ }
  public string speechSpeaker="Spark";
  public int speechVolume=65;
  public string speechResidency="smart";

@@ -9,7 +9,7 @@ using Process=System.Diagnostics.Process;
 namespace Mori {
  public sealed partial class So1MateApp {
   [Serializable] sealed class HandFrame {
-   public string state,selectionHint;
+   public string state,selectionHint,backend;
    public string[] devices;
    public float x,y,px,py,gap;
    public bool openPalm,spread,pointing,victory,pinchBlocked;
@@ -31,6 +31,7 @@ namespace Mori {
    public bool ready;
   }
   HandPipe handPipe;
+  string handBackend;
   bool previewActive,previewFault,previewBoot=Environment.GetCommandLineArgs().Contains("--hand-preview");
   float previewNext;
   [Serializable] sealed class MirrorGuide {
@@ -106,6 +107,7 @@ namespace Mori {
     proc.OutputDataReceived+=(sender,e)=>{if(e.Data!=null&&e.Data.Length<16384)Interlocked.Exchange(ref pipe.latest,e.Data);};
     proc.ErrorDataReceived+=(sender,e)=>{};
     proc.StartInfo.EnvironmentVariables["MPLCONFIGDIR"]=Path.Combine(profileDirectory,"hand-cache");
+    proc.StartInfo.EnvironmentVariables["SO1MATE_HAND_BACKEND"]=Settings.handGpu?"gpu":"cpu";
     handPipe=pipe;
     proc.Start();proc.BeginOutputReadLine();proc.BeginErrorReadLine();
    }catch(Exception){HandError("手势组件不可用，请检查程序的 Hand 目录。");}
@@ -113,6 +115,7 @@ namespace Mori {
   void StopHands(){
    if(imitating)SetImitation(false);
    if(Learning)EndLesson("摄像头暂停，未更改原校准");
+   handBackend=null;
    previewActive=previewFault=false;
    var p=handPipe?.process;handPipe=null;
    if(p!=null){
@@ -124,6 +127,18 @@ namespace Mori {
   }
   void HandError(string detail){StopHands();handFault=true;handStatus=detail;}
   string ConfigureHands(ControlRequest req){
+   if(req.action=="hand_backend"){
+    if(imitating||Learning||handGrip||Flicking)return "请在模仿、校准或互动结束后切换。";
+    bool before=Settings.handGpu;
+    if(req.flag==before)return "当前已使用此设置。";
+    Settings.handGpu=req.flag;
+    try{memory.Save();}catch{Settings.handGpu=before;throw;}
+    if(Settings.handEnabled){
+     previewBoot=previewActive;
+     StopHands();handFault=false;
+    }
+    return req.flag?"已优先使用 GPU 追踪，定位与校验保留 CPU。":"已改用 CPU 识别。";
+   }
    if(req.action=="hand_preview"){
     if(!req.flag&&imitating)SetImitation(false);
     if(!Settings.handEnabled||handPipe==null||handPipe.listing)return "请先开启摄像头手势。";
@@ -246,6 +261,7 @@ namespace Mori {
     if(sample.state!="hand"&&sample.state!="none"){
      HandError("摄像头不可用，请检查系统权限、占用或重新选择设备。");return;
     }
+    handBackend=sample.backend??"cpu";
     previewActive=sample.preview;previewFault=sample.previewError;
     if(previewBoot){previewBoot=false;PreviewMessage("show");}
     pipe.last=now;pipe.ready=true;

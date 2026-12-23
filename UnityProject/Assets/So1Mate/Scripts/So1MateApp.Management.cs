@@ -59,6 +59,7 @@ namespace Mori {
    catch(IOException){managerNotice="旧版档案暂时不可读取，当前使用默认设置。";}
    catch(UnauthorizedAccessException){managerNotice="当前无法读取旧版档案，当前使用默认设置。";}
    memory=new PetMemory(profileDirectory);
+   // A legacy distribution can keep its profile, but never auto-install a second avatar.
    try{
     memory.InstallMotionPack(Application.streamingAssetsPath);
     if(memory.ScenePackRejected)managerNotice="场景选装包不完整或版本不匹配，已加载默认动作。请重新解压配套的选装包。";
@@ -68,7 +69,7 @@ namespace Mori {
     managerNotice="随包动作未完整加载，请检查安装目录后重启。";
    }
    memory.RestoreCheck();
-   memory.LoadSkills("builtin",pet.Expressions.Profiles);
+   memory.LoadSkills("builtin",pet.Expressions);
    if(Settings.avatarId=="builtin")PrepareFaces("builtin",pet.Expressions.Profiles);
    managerNotice=memory.LoadNotice??managerNotice;
    InitializeChat();
@@ -153,7 +154,9 @@ namespace Mori {
    string args=management.Name+" "+Process.GetCurrentProcess().Id;
    string proof=Environment.GetEnvironmentVariable("MORI_MANAGER_QA");
    if(Environment.GetCommandLineArgs().Contains("--qa-manager")&&!string.IsNullOrEmpty(proof))args+=" \""+Path.GetFullPath(proof)+"\"";
-   managementProcess=Process.Start(new ProcessStartInfo(ManagerPath,args){UseShellExecute=false});
+   var launch=new ProcessStartInfo(ManagerPath,args){UseShellExecute=false};
+   launch.EnvironmentVariables["SO1MATE_MIGRATION_HOME"]=profileDirectory;
+   managementProcess=Process.Start(launch);
    desktop.ExcludedProcess=managementProcess?.Id??0;
    if(managementProcess!=null)desktop.AllowInputFocus(managementProcess.Id);
   }
@@ -221,7 +224,7 @@ namespace Mori {
    extensions=ExtensionList(),extensionActivity=extensionLog.ToArray(),extensionNotice=extensions?.Notice,extensionApiStatus=ExtensionApiStatus,
    displayRuntime=CurrentDisplay(),capabilityNotice=capabilityJournal?.Notice,
    handStatus=Time.unscaledTime<handLocalUntil?handLocalWarning:previewFault?"预览启动失败，可重试。"+handStatus:handStatus,handDevices=handDevices,
-   handPreview=previewActive,handPreviewReady=handPipe?.ready==true,handImitation=imitating,
+   handBackend=handBackend,handPreview=previewActive,handPreviewReady=handPipe?.ready==true,handImitation=imitating,
    handLearning=lessonKind,handLesson=LessonText,
    handTest=desktop.IsolatedContact&&pet!=null?HandTest():null,
    capabilityFolder=capabilityJournal==null?null:new CapabilityFolder{path=capabilityJournal.Folder.path,afterFocus=capabilityJournal.Folder.afterFocus},
@@ -248,7 +251,7 @@ namespace Mori {
     case "desktop_operation_settings":return ConfigureDesktopTool(request);
     case "hand_imitate":return SetImitation(request.flag);
     case "hand_calibrate":return imitating?"请先结束镜像模仿":ConfigureLesson(request);
-    case "hand_devices":case "hand_control":case "hand_guard":case "hand_finger_touch":case "hand_preview":return ConfigureHands(request);
+    case "hand_devices":case "hand_control":case "hand_backend":case "hand_guard":case "hand_finger_touch":case "hand_preview":return ConfigureHands(request);
     case "desktop_app_game":case "desktop_app_add":case "desktop_app_toggle":case "desktop_app_name":case "desktop_app_remove":return ConfigureDesktopApp(request);
     case "desktop_folder_watch":
      ConfigureFolderWatch(request.flag);return null;
@@ -271,6 +274,7 @@ namespace Mori {
     case "capability_folder":case "capability_approve":case "capability_run":case "capability_cancel":
      return CapabilityControl(request);
     case "display":SaveDisplaySettings(request.display);return "显示设置已应用。";
+    case "extension_delegate":return ConfigureDelegation(request);
     case "extension_install":case "extension_options":case "extension_remove":case "extension_revoke":case "extension_test":
      var result=ExtensionControl(request);RefreshExtensionShortcuts();return result;
     case "focus": SetFocus(request.flag);return request.flag?"已进入专注。":"已结束专注。";
@@ -346,7 +350,7 @@ namespace Mori {
      try{memory.Save();}catch{targetBody.originalMotion=beforeFit;throw;}
      if(Settings.avatarId==targetBody.id)pet.Fit.Original=targetBody.originalMotion;
      if(portraitId==targetBody.id&&portraitBody!=null)portraitBody.Fit.Original=targetBody.originalMotion;
-     return targetBody.id=="builtin"?"当前外观使用内置角色校准。":targetBody.originalMotion?"已还原此角色的原始动作设置。":"已按此角色的骨架与衣袖自动适配。";
+     return targetBody.id=="builtin"?"使用内置角色校准。":targetBody.originalMotion?"已还原此角色的原始动作设置。":"已按此角色的骨架与衣袖自动适配。";
     case "expression_reanalyze":
      return ReanalyzeFaces(request.id);
     case "expression_save":
@@ -365,6 +369,7 @@ namespace Mori {
      string label=Required(request.text,16,"动作名称");
      if(request.catalogIntent!=null&&!MotionIntents.Ids.Contains(request.catalogIntent))throw new ArgumentException("未知的动作意图。");
      if(request.catalogIntent!=null)motion.catalogIntent=request.catalogIntent;
+     if(request.hasTravelStyle&&TravelStyles.Token(motion)!=null)motion.skipTravel=request.skipTravel;
      motion.label=label;motion.speed=Bound(request.value,.4f,2);motion.repetitions=Mathf.Clamp(Mathf.RoundToInt(request.second),1,12);
      motion.autonomous=request.flag;motion.danceTail=Guid.TryParseExact(motion.id,"N",out _)&&request.enabled;
      motion.description=description;motion.chatMode=request.chatMode??motion.chatMode;
@@ -480,6 +485,7 @@ namespace Mori {
   }
   static float Bound(float value,float min,float max)=>float.IsNaN(value)||float.IsInfinity(value)?min:Mathf.Clamp(value,min,max);
   void ApplyAvatar(AvatarProfile profile) {
+   motions.SetFinish(Settings.display);
    if(pet.SetDesktopSize(Bound(profile.size,.33f,.78f)))motions.RefreshTailScale();
    portraitLight.intensity=DisplayLight(profile.light);pet.SetFacing(profile.facing);motions.SetFacing(profile.facing);
   }
@@ -565,7 +571,7 @@ namespace Mori {
     replacement.Root.position=pet.Root.position;replacement.Root.rotation=pet.Root.rotation;
     expressionPlayback.Clear();motions.Stop("切换角色");Destroy(pet.Root.gameObject);pet=replacement;motions=replacementMotions;requestedWalk=requestedFocusJog=false;
     gestureAvatarRevision++;recentDialogueFaces.Clear();shownFamilies.Clear();
-    memory.LoadSkills(profile.id,pet.Expressions.Profiles);
+    memory.LoadSkills(profile.id,pet.Expressions);
     PrepareFaces(profile.id,pet.Expressions.Profiles);
     ApplyAvatar(profile);ApplyPersonality();modelStatus=managerNotice="已载入 "+profile.name;AddEvent(modelStatus);
     if(previousId!=profile.id){previousLookName=memory.Avatar(previousId)?.name;previousPersonaName=oldPersonaName;CancelDesktopLayout();InvalidateModelContext();EmitExtensionEvent("avatar.changed");}
@@ -611,15 +617,15 @@ namespace Mori {
    return true;
   }
 
-  bool TryPlay(string id,string reason,ActionPlayback mode=ActionPlayback.Configured,Action<string> finished=null,Action started=null,bool ambient=false) {
+  bool TryPlay(string id,string reason,ActionPlayback mode=ActionPlayback.Configured,Action<string> finished=null,Action started=null,bool ambient=false,bool dialogue=false) {
    var motion=memory.Action(id);
    if(!CanPerform||motion==null||motion.restSequence&&!RestFitsDesktop(motion.desktopRestRole??PetMemory.DesktopRestRole(motion.label)))return false;
    if(!ambient)mind.Set("Idle",reason,7);
    int index=DesktopMotions.BuiltInIndex(id);
    motions.Play(index,message=>{if(!ambient)Say(message);},customPath:index<0?memory.AssetPath(id,".vrma"):null,
-    speed:motion.speed,repetitionsOverride:mode==ActionPlayback.Once?1:motion.repetitions,danceTail:motion.danceTail,
+    packKey:motion.packKey,speed:motion.speed,repetitionsOverride:mode==ActionPlayback.Once?1:motion.repetitions,danceTail:motion.danceTail,
     loopPreview:mode==ActionPlayback.Loop,onFinish:finished,restSequence:motion.restSequence,
-    softSeat:motion.restSequence&&(motion.desktopRestRole??PetMemory.DesktopRestRole(motion.label))=="sit",onStarted:started,label:motion.label,intent:motion.catalogIntent);
+    softSeat:motion.restSequence&&(motion.desktopRestRole??PetMemory.DesktopRestRole(motion.label))=="sit",onStarted:started,label:motion.label,intent:motion.catalogIntent,dialogue:dialogue);
    previewMotionId=mode==ActionPlayback.Loop?id:null;
    if(mode==ActionPlayback.Loop)RememberQuickAction(id);
    return true;

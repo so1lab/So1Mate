@@ -7,6 +7,7 @@ using System.Threading;
 using UnityEngine;
 namespace Mori {
  internal sealed class CoreClient : IDisposable {
+  public volatile TurnPresence Presence;
   public volatile int AttendMs;
   internal sealed class Item {
    public CoreEvent request;
@@ -20,7 +21,7 @@ namespace Mori {
   readonly ConcurrentQueue<Item> incoming=new ConcurrentQueue<Item>();
   readonly string path;
   volatile bool stopping;
-  public volatile bool Coordinates;
+  public volatile bool Coordinates,Cognition,Gaits,AgentNotices,AgentDelegation,AgentFollowup,AgentLedger;
   public volatile bool BoundedSteps;
   public volatile bool ToolPlans;
   public volatile bool Recovery;
@@ -36,7 +37,7 @@ namespace Mori {
    worker=new Thread(Run){IsBackground=true,Name="So1Mate core transport"};worker.Start();
   }
   public void Send(CoreEvent e,Action<CoreDecision> finish=null){
-   bool edge=e.kind is "body_feedback" or "receipt" or "lift" or "release" or "settled"||e.selection=="life_signal";
+   bool edge=e.kind is "body_feedback" or "receipt" or "lift" or "release" or "settled" or "agent_ledger"||e.selection=="life_signal";
    if(!edge&&outgoing.Count>=NormalCapacity||!outgoing.TryAdd(new Item{request=e,finish=finish})){
     finish?.Invoke(null);
     if(edge)UnityEngine.Debug.LogWarning("Core queue full, transition not delivered: "+e.kind);
@@ -75,18 +76,26 @@ namespace Mori {
        var hello=new CoreEvent{id=Guid.NewGuid().ToString("N"),kind="hello",persona=item.request.persona};
        var caps=Exchange(child,hello);
        if(caps.kind!="ready")throw new IOException("Core handshake failed");
-       Coordinates=caps.coordinationVersion==1;BoundedSteps=caps.delegationVersion==1&&caps.automaticSteps==3&&caps.readRetries==1;
+       Gaits=caps.gaitVersion==1;Coordinates=caps.coordinationVersion==1;Cognition=Coordinates&&caps.cognitionVersion==1;BoundedSteps=caps.delegationVersion==1&&caps.automaticSteps==3&&caps.readRetries==1;
        ToolPlans=caps.toolPlanVersion==1;
        Recovery=ToolPlans&&caps.recoveryVersion==1;
        GoalRecovery=Recovery&&caps.goalRecoveryVersion==1;
        VerifyOutcomes=caps.outcomeVersion==1;
        ModelPipe=caps.modelPipe==1;
+       Presence=caps.presence;
        AttendMs=caps.attendMs>=150&&caps.attendMs<=800?caps.attendMs:0;
        DisplayReceipts=caps.displayReceipts;PerformanceV2=caps.performanceV2;ActivityLoop=caps.activityLoop;LifeLoop=caps.lifeLoop;LifeGrowth=caps.lifeGrowth;LifeHabits=caps.lifeHabits;LifeGoals=caps.lifeGoals;LifeSharing=caps.lifeSharing;ContactCues=caps.contactCues;AffectiveState=caps.affectiveState;BondLearning=caps.bondLearning;LifeIdeas=caps.lifeIdeas;Episodic=caps.episodic;
+       AgentNotices=caps.agentNoticeVersion==1;
+       AgentDelegation=AgentNotices&&caps.agentDelegateVersion==1;
+       AgentFollowup=AgentDelegation&&caps.agentFollowupVersion==1;
+       AgentLedger=AgentFollowup&&caps.agentLedgerVersion==1;
        SelfManagedChat=caps.selfManagedChat;CompanionPlanning=caps.companionPlanning;MemoryImport=caps.memoryImport;Ready=true;
       }
       if(child!=null&&(item.request.kind!="activity"||ActivityLoop))item.reply=Exchange(child,item.request);
-     }catch(Exception){Ready=false;Coordinates=false;ModelPipe=false;BoundedSteps=false;DisplayReceipts=false;LifeLoop=false;LifeGrowth=false;LifeHabits=false;LifeGoals=false;LifeSharing=false;ContactCues=false;AffectiveState=false;BondLearning=false;LifeIdeas=false;Episodic=false;CompanionPlanning=false;MemoryImport=false;SelfManagedChat=false;Close(child);child=null;retry=DateTime.UtcNow.AddSeconds(2);}
+     }catch(Exception ex){
+      if(!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MORI_TEST_PROFILE")))
+       UnityEngine.Debug.LogWarning("Core exchange failed: "+item.request.kind+" "+ex.GetType().Name);
+      Gaits=false;Cognition=false;Ready=false;AgentNotices=false;AgentDelegation=false;AgentFollowup=false;AgentLedger=false;Coordinates=false;ModelPipe=false;BoundedSteps=false;DisplayReceipts=false;LifeLoop=false;LifeGrowth=false;LifeHabits=false;LifeGoals=false;LifeSharing=false;ContactCues=false;AffectiveState=false;BondLearning=false;LifeIdeas=false;Episodic=false;CompanionPlanning=false;MemoryImport=false;SelfManagedChat=false;Close(child);child=null;retry=DateTime.UtcNow.AddSeconds(2);}
      if(item.finish!=null||item.reply?.touchValid==true||item.reply?.chronicle!=null)incoming.Enqueue(item);
     }
    }finally{Close(child);}

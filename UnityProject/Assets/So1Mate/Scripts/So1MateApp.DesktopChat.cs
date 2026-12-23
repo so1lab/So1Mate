@@ -11,6 +11,7 @@ namespace Mori {
  public sealed partial class So1MateApp {
   enum DesktopChatButton { None,Input,History,Stop,Retry,Expand,Remember,Ignore,TakeOperation,Decline,ReportWatch,HideReport,MailConfirm,MailCancel,FirstChoice,SecondChoice,OwnChoice,PreviousPage,NextPage }
   struct ChatHud {
+   public AgentNoticeJob agent;
    public bool plainSpeech,replyPage;
    public PetQuestion question;
    public Rect firstChoice,secondChoice,ownChoice;
@@ -113,7 +114,10 @@ namespace Mori {
   DesktopInputState DesktopEditorRequest(ControlRequest request) {
    if(desktopEditorSession==null||request.id!=desktopEditorSession)return new DesktopInputState();
    string action=request.action;
+   bool wasDictating=ListeningNow;
    ObserveVoice(request);
+   if(PresenceEnabled&&!wasDictating&&desktopEditing&&action=="desktop_editor_draft"&&!request.voiceCapturing&&
+      !string.IsNullOrEmpty(request.text)&&request.text!=desktopDraft)presence.Type(Time.unscaledTime);
    bool dictate=editorDictationRequested&&action=="desktop_editor_open"&&MondayInputOpen;
    editorDictationRequested=false;
    if(request.editorHeightDip>0)desktopEditorHeight=Mathf.Clamp(request.editorHeightDip,88,420);
@@ -138,7 +142,7 @@ namespace Mori {
      desktopEngagedUntil=Time.unscaledTime+45;
      desktopExpanded=false;
      if(editorQuestionId!=null&&!DialogueInterruption.IsStop(submittedDraft)){var id=editorQuestionId;editorQuestionId=null;AnswerQuestion(id,"write",submittedDraft);}
-     else BeginChat(submittedDraft,sceneLine:encore?.monday==true);
+     else BeginChat(submittedDraft,sceneLine:encore?.monday==true,hearing:TakeHearing(request));
      editorQuestionId=pendingQuestion?.id;submitted=true;
     } catch(InvalidOperationException error) {desktopDraft=submittedDraft;SetDesktopReply(error.Message,"本机",6);}
    }
@@ -187,7 +191,15 @@ namespace Mori {
   }
 
   void OnDesktopConversationLine(ChatLine line) {
-   if(line.role=="user")return;
+   if(line.role=="user"){
+    // The manager can submit a turn with DesktopEngaged false. Retire only
+    // the previous dialogue bubble; choices and tool notices own their UI.
+    if(extensionBubbleOwner==null&&desktopReplyTitle==memory.CurrentPersona.name&&
+       pendingQuestion==null&&!WatchReportOffered&&memorySuggestion==null&&operationSuggestion==null){
+     desktopReplyUntil=0;desktopReply=null;pagedReply=null;
+    }
+    return;
+   }
    if(!DesktopEngaged&&!Settings.connection.desktopBubble)return;
    bool capabilityResult=line.source?.StartsWith("能力结果 · ",StringComparison.Ordinal)==true;
    SetDesktopReply(line.text,capabilityResult?line.source:line.role=="notice"?"对话状态":memory.CurrentPersona.name,8,line.source==MaidReactionSource);
@@ -214,6 +226,7 @@ namespace Mori {
    if(!desktopEditing)hud.history=new Rect(hud.input.xMax-31*u,hud.input.y+2*u,27*u,hud.input.height-4*u);
    if(FillMailHud(ref hud))return hud;
    if(pendingQuestion!=null&&!desktopExpanded&&!WatchReportOffered){FillQuestion(ref hud);return hud;}
+   if(agentQuestion!=null&&AgentWindow){FillAgentPanel(ref hud);return hud;}
    bool waiting=DesktopEngaged&&DesktopWaiting;
    bool suggestions=(desktopEditing||desktopExpanded||Time.unscaledTime<desktopReplyUntil)&&(DesktopEngaged||Settings.connection.desktopBubble);
    bool suggestMemory=suggestions&&memorySuggestion!=null;
@@ -221,6 +234,10 @@ namespace Mori {
    bool latest=Time.unscaledTime<desktopReplyUntil&&!string.IsNullOrEmpty(desktopReply);
    bool general=Time.time<speechUntil&&!string.IsNullOrWhiteSpace(speech);
    bool report=WatchReportOffered;
+   // Keep the input hit area. While dictating, hide the previous ordinary
+   // reply without deleting history, choices, reports or extension notices.
+   if(ListeningNow&&!desktopExpanded&&!waiting&&!report&&!suggestMemory&&!suggestOperation&&
+      extensionBubbleOwner==null&&desktopReplyTitle==memory.CurrentPersona.name)return hud;
    if(!desktopExpanded&&!waiting&&!latest&&!general&&!suggestMemory&&!suggestOperation&&!report)return hud;
    hud.title=desktopExpanded?"本次对话":waiting?"在想…":report?"目录检查完成":latest?desktopReplyTitle:memory.CurrentPersona.name;
    bool reportError=report&&latest&&desktopReplyTitle=="汇报状态";
@@ -311,6 +328,7 @@ namespace Mori {
 
   bool HandleDesktopChatEvent(ChatHud hud,Event evt) {
    if(evt.button!=0)return false;
+   if(HandleAgentPanel(hud,evt))return true;
    if(evt.type==EventType.MouseDown) {
     pressedQuestionId=hud.question?.id;desktopDown=ChatButtonAt(hud,evt.mousePosition);desktopDownRevision=chatRevision;desktopDownTaskId=hud.mailId??hud.reportId;
     pressedPageRevision=replyPageRevision;
@@ -391,6 +409,7 @@ namespace Mori {
     DrawChatEntry(hud,u);GUI.color=saved;
    }
    if(hud.panel.width<=0)return;
+   if(hud.agent!=null){DrawAgentPanel(hud);return;}
    if(hud.question!=null){DrawQuestion(hud);return;}
    if(hud.plainSpeech){
     DrawSpeechShell(hud.panel);

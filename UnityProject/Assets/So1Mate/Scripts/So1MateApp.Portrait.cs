@@ -98,15 +98,16 @@ namespace Mori {
     portraitBody=new PetBody(portraitExpression,loaded?.gameObject);
     portraitId=avatarId;
     portraitBody.Fit.Original=memory.Avatar(avatarId)?.originalMotion==true;
-    memory.LoadSkills(avatarId,portraitBody.Expressions.Profiles);
+    memory.LoadSkills(avatarId,portraitBody.Expressions);
     PrepareFaces(avatarId,portraitBody.Expressions.Profiles);
     portraitBody.Root.position=PortraitOrigin;
     foreach(var part in portraitBody.Root.GetComponentsInChildren<Transform>(true))part.gameObject.layer=PortraitLayer;
     foreach(var hit in portraitBody.Root.GetComponentsInChildren<Collider>(true))hit.enabled=false;
     foreach(var renderer in portraitBody.Root.GetComponentsInChildren<SkinnedMeshRenderer>(true))renderer.updateWhenOffscreen=true;
     portraitBody.Model.GetComponent<Vrm10Instance>().UpdateType=Vrm10Instance.UpdateTypes.None;
-    portraitBody.Root.localScale=Vector3.one*.55f;
+    portraitBody.Root.localScale=Vector3.one*Bound(memory.Avatar(avatarId).size,.33f,.78f);
     portraitMotions=new DesktopMotions(portraitBody.Root,portraitBody.Model,portraitBody.Tail,portraitExpression,portraitBody.Fit,avatarId=="builtin"?null:memory.AssetPath(avatarId,".vrm"));
+    portraitMotions.SetFinish(Settings.display);
     CreatePortraitStage();
     portraitReadyAt=Time.unscaledTime+.22f;
    } catch(Exception error) {
@@ -134,7 +135,8 @@ namespace Mori {
    portraitStageLight.transform.rotation=portraitLight.transform.rotation;
   }
 
-  void AnimatePortrait()=>portraitBody.Animate(Time.time,"Idle",Vector2.zero,1,false,0);
+  void AnimatePortrait()=>portraitBody.Animate(Time.time,"Idle",Vector2.zero,1,false,0,
+   standing:new PetBody.StandingFrame{pockets=!portraitMotions.Busy&&!portraitMotions.Blending});
 
   void TickPortrait(){
    if(portraitBody==null)return;

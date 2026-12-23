@@ -9,6 +9,14 @@ namespace Mori {
  public sealed partial class So1MateApp : MonoBehaviour {
   int pressedRingButton=-1;
   DesktopMotions motions;bool requestedWalk,requestedFocusJog;
+  float travelStart;
+  float TravelPace(float speed,float distance,bool jog){
+   if(!requestedWalk&&!requestedFocusJog||WaitingForGait)return 0;
+   // Never block navigation on an optional clip loading or being absent.
+   float launch=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.04f,.27f,Time.time-travelStart));
+   float settle=Mathf.SmoothStep(jog?.16f:.3f,1,Mathf.Clamp01(distance/(jog?36:19)));
+   return speed*launch*settle*travelRate;
+  }
   readonly ExpressionPlayback expressionPlayback=new ExpressionPlayback();
   Camera camera3d;PetBody pet;BehaviorMind mind;DesktopBridge desktop;DemoFiles files;
   Transform windowSurface;
@@ -32,7 +40,7 @@ namespace Mori {
    if(!args.Any(a=>a.StartsWith("--qa-",StringComparison.Ordinal))&&Application.platform==RuntimePlatform.WindowsPlayer&&!ClaimDesktopInstance())return;
    Application.runInBackground=true;
    camera3d=new GameObject("Portrait camera").AddComponent<Camera>();camera3d.transform.position=new Vector3(0,0,-12);camera3d.orthographic=true;camera3d.clearFlags=CameraClearFlags.SolidColor;camera3d.backgroundColor=Color.clear;camera3d.allowHDR=false;camera3d.allowMSAA=true;
-   portraitLight=new GameObject("Portrait soft light").AddComponent<Light>();portraitLight.type=LightType.Directional;portraitLight.intensity=.65f;portraitLight.transform.rotation=Quaternion.Euler(25,-25,0);RenderSettings.ambientLight=new Color(.35f,.38f,.43f);
+   portraitLight=new GameObject("Portrait soft light").AddComponent<Light>();portraitLight.type=LightType.Directional;portraitLight.intensity=AvatarProfile.DefaultLight;portraitLight.transform.rotation=Quaternion.Euler(25,-25,0);RenderSettings.ambientLight=new Color(.35f,.38f,.43f);
    pet=new PetBody(expressionPlayback);motions=new DesktopMotions(pet.Root,pet.Model,pet.Tail,expressionPlayback,pet.Fit);
    var surface=GameObject.CreatePrimitive(PrimitiveType.Cube);surface.name="Simulated window / stage only";windowSurface=surface.transform;surface.GetComponent<Renderer>().sharedMaterial=PetBody.MakeMaterial(new Color(.88f,.91f,.85f));Destroy(surface.GetComponent<Collider>());surface.SetActive(false);
    desktop=new DesktopBridge();desktop.Initialize();
@@ -63,8 +71,14 @@ namespace Mori {
    files=new DemoFiles(Path.Combine(startupScope,"DemoFiles"));files.Seed();goal=feet;speechUntil=0;
    AddEvent("启动 · 本地行为引擎就绪");AddEvent("文件工具 · 仅限自建演示目录");
    StartCoroutine(EnterDesktop());
-   if(args.Contains("--qa-history-only")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckConversationPersistence(isolatedTest));
+   if(args.Contains("--qa-agent-link")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckAgentBridge(isolatedTest));
+   if(args.Contains("--qa-playful-film")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(FilmPlayful(isolatedTest));
+   if(args.Contains("--qa-next-film")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(FilmNext(isolatedTest));
+   if(args.Contains("--qa-eight-film")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(FilmEight(isolatedTest));
+   if(args.Contains("--qa-gait-film")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(FilmGait(isolatedTest));
    if(args.Contains("--qa-motion-pack")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(VerifyMotionPack(isolatedTest));
+   if(args.Contains("--qa-history-only")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckConversationPersistence(isolatedTest));
+   if(args.Contains("--qa-daily-film")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(FilmDaily(isolatedTest));
    if(args.Contains("--qa-room")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckRoom(isolatedTest));
    if(args.Contains("--qa-persona-vision")&&!string.IsNullOrEmpty(isolatedTest)){
     visionFixture=()=>new[]{VisionProbe.Fixture(true,"LX217"),VisionProbe.Fixture(false,"RY937")};
@@ -95,6 +109,9 @@ namespace Mori {
    if(args.Contains("--qa-sharing")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckSharing());
    if(args.Contains("--qa-goals")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckGoals());
    if(args.Contains("--qa-growth")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckGrowth());
+   if(args.Contains("--qa-render-check")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckRendering(isolatedTest));
+   if(args.Contains("--qa-look-check")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckDesktopLook(isolatedTest));
+   if(args.Contains("--qa-idle-stance")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckStandingIdle(isolatedTest));
    if(args.Contains("--qa-life-live")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckLiveLife());
    if(args.Contains("--qa-activity-live")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckLiveActivity());
    if(Array.IndexOf(args,"--qa-upgrade")>=0)StartCoroutine(CheckUpgrade());
@@ -151,6 +168,66 @@ namespace Mori {
    Application.Quit();
   }
   bool liftCheckRunning;
+  // Optional isolated regression trace. Sample the rendered frame after the
+  // spring job as well as the world-space tip. Never record other windows.
+  IEnumerator InspectLiftTail(string folder){
+   var tail=pet.Tail;
+   int width=Mathf.Min(Screen.width,Mathf.CeilToInt(300*Scale));
+   int height=Mathf.Min(Screen.height,Mathf.CeilToInt(428*Scale));
+   int left=Mathf.Clamp((int)(feet.x*Scale)-width/2,0,Screen.width-width);
+   int lower=Mathf.Clamp((int)((800-Ground()-8)*Scale),0,Screen.height-height);
+   var texture=new Texture2D(width,height,TextureFormat.RGBA32,false);
+   string frames=Path.Combine(folder,"frames");
+   Directory.CreateDirectory(frames);
+   float start=Time.time,next=start;
+   var lines=new List<string>{"time,phase,x,y,z,drop,pivotY"};
+   // Track the full fork: tip height alone cannot see roll around the tail.
+   var all=tail.Pivot.GetComponentsInChildren<Transform>(true);
+   Transform FindBone(string name)=>Array.Find(all,b=>b.name==name);
+   var l=FindBone("Fluke.L.tip");var r=FindBone("Fluke.R.tip");
+   var a=FindBone("Tail.L");var b=FindBone("Tail.R");
+   var finLog=new List<string>{"time,phase,held,axisStep,rollStep,span,left,right,sx,sy,sz,dt"};
+   Vector3 lastSpan=Vector3.zero, lastAxis=Vector3.zero;
+   float heldFor=0,worst=0,rotation=0,minFinDrop=float.PositiveInfinity;
+   int samples=0;
+   int count=0;
+   while(Time.time<start+9){
+    yield return new WaitForEndOfFrame();
+    var v=tail.Tip.position-tail.Pivot.position;
+    lines.Add(FormattableString.Invariant($"{Time.time-start:F4},{mind.State},{v.x:F4},{v.y:F4},{v.z:F4},{-v.normalized.y:F3},{tail.Pivot.localRotation.y:F4}"));
+    if(l!=null&&r!=null&&a!=null&&b!=null){
+     heldFor=dragging?heldFor+Time.deltaTime:0;
+     var axis=v.normalized;
+     var span=Vector3.ProjectOnPlane(r.position-l.position,axis);
+     var transported=lastAxis==Vector3.zero?Vector3.zero:Quaternion.FromToRotation(lastAxis,axis)*lastSpan;
+     float roll=lastAxis==Vector3.zero?0:Vector3.SignedAngle(transported,span,axis);
+     float widthRatio=span.magnitude/Mathf.Max(tail.WorldReach,.0001f);
+     finLog.Add(FormattableString.Invariant($"{Time.time-start:F4},{mind.State},{heldFor:F4},{Vector3.Angle(axis,lastAxis):F2},{roll:F2},{widthRatio:F3},{Quaternion.Angle(a.localRotation,Quaternion.identity):F2},{Quaternion.Angle(b.localRotation,Quaternion.identity):F2},{span.x:F3},{span.y:F3},{span.z:F3},{Time.deltaTime:F4}"));
+     if(heldFor>.55f){
+      samples++;rotation+=Mathf.Abs(roll);
+      float drop=(a.position.y+b.position.y-l.position.y-r.position.y)*.5f;
+      minFinDrop=Mathf.Min(minFinDrop,drop/Mathf.Max(tail.WorldReach,.0001f));
+     }
+     if(Time.time-start>.45f)worst=Mathf.Max(worst,Mathf.Abs(roll));
+     lastAxis=axis;lastSpan=span;
+    }
+    if(Time.time>=next){
+     texture.ReadPixels(new Rect(left,lower,width,height),0,0,false);
+     File.WriteAllBytes(Path.Combine(frames,Mathf.RoundToInt((Time.time-start)*1000).ToString("D5")+".png"),texture.EncodeToPNG());
+     next=Mathf.Max(Time.time,next)+1f/30;count++;
+    }
+    if(!dragging&&count>1&&mind.State=="Idle"&&Time.time-start>5.8f)break;
+   }
+   Destroy(texture);
+   File.WriteAllLines(Path.Combine(folder,"positions.csv"),lines);
+   if(samples>0){
+    File.WriteAllLines(Path.Combine(folder,"fins.csv"),finLog);
+    Debug.Log($"LIFT FIN samples={samples} maxRollStep={worst:F2} totalAbsRoll={rotation:F1}");
+    Debug.Log($"LIFT FIN minimum drop below fork in tail lengths={minFinDrop:F3}");
+    if(Settings.avatarId=="builtin"&&minFinDrop<=0){Debug.LogError("Raised fluke during carry.");Application.Quit(1);yield break;}
+    if(worst>40){Debug.LogError("Tail fork rolled abruptly during pickup, drag or landing.");Application.Quit(1);yield break;}
+   }
+  }
   IEnumerator CheckLift(){
    liftCheckRunning=true;
    yield return new WaitForSeconds(2);
@@ -162,6 +239,13 @@ namespace Mori {
     while(avatarLoading&&Time.time<until)yield return null;
     if(Settings.avatarId=="builtin"||avatarLoading){Debug.LogError("Test avatar did not load.");Application.Quit(1);yield break;}
     mind.Autonomous=false;
+   }
+   var trace=Environment.GetEnvironmentVariable("SO1MATE_LIFT_TRACE");
+   Coroutine recording=null;
+   if(!string.IsNullOrEmpty(trace)&&pet.Tail!=null&&!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MORI_TEST_PROFILE"))){
+    yield return new WaitForSeconds(2.25f);
+    recording=StartCoroutine(InspectLiftTail(trace));
+    yield return new WaitForSeconds(.45f);
    }
    float ground=Ground();
    Vector2 grab=feet+new Vector2(0,-112);
@@ -175,6 +259,20 @@ namespace Mori {
    }
    float settleBy=Time.time+.65f;
    while(Time.time<settleBy){UpdateDrag(target);yield return null;}
+   if(recording!=null){
+    float from=Time.time;int high=0;
+    while(Time.time-from<1.35f){
+     float phase=Mathf.Clamp01((Time.time-from)/.94f);
+     float dx=Mathf.Sin(phase*Mathf.PI*2)*Mathf.Sin(phase*Mathf.PI)*48;
+     if(Environment.GetEnvironmentVariable("SO1MATE_LIFT_FAST_QA")=="1")
+      dx=Mathf.Sin(phase*Mathf.PI*6)*Mathf.Sin(phase*Mathf.PI)*92;
+     UpdateDrag(target+new Vector2(dx,0));
+     yield return new WaitForEndOfFrame();
+     if(pet.Tail.Tip.position.y>=pet.Tail.Pivot.position.y)high++;
+    }
+    Debug.Log("Lift tail raised frames: "+high);
+    if(high>0){Debug.LogError("Tail flipped while carried.");Application.Quit(1);yield break;}
+   }
    if((BackGripOnScreen()-target).sqrMagnitude>9){
     Debug.LogError("The upper back did not align with the grab point.");Application.Quit(1);yield break;
    }
@@ -201,6 +299,7 @@ namespace Mori {
     yield return null;
     peakBend=Mathf.Max(peakBend,pet.KneeFlex());
    }
+   if(recording!=null)yield return recording;
    if(peakBend<32){Debug.LogError("Landing lacked visible knee compression.");Application.Quit(1);yield break;}
    for(float end=Time.realtimeSinceStartup+4;lastCoreReaction!=gripId&&Time.realtimeSinceStartup<end;)yield return null;
    if(gripId==null||lastCoreReaction!=gripId){Debug.LogError("FAIL: missing core landing response");Application.Quit(1);yield break;}
@@ -399,7 +498,7 @@ namespace Mori {
    SmoothHandHint();
    pet.daily=null;
    if(TickRoom(mouse)||TickEncore(mouse)||TickCloseUp(mouse)){EndDaily("interrupted");return;}
-   TickFocusEdge(mouse);
+   TickFocusEdge(eightPointer??mouse);
    UpdateRingAnchor(mouse);
    RaycastHit petHit;bool overPet=activeDesktopRest!=null&&motions.Playback!=null?HitDesktopRestBody(mouse):Physics.Raycast(camera3d.ScreenPointToRay(new Vector3(mouse.x*Scale,Screen.height-mouse.y*Scale,0)),out petHit,100)&&petHit.transform.IsChildOf(pet.Root);bool ui=UIHit(mouse);
    if(FocusEdgeOwnsPointer)overPet=false;
@@ -426,9 +525,9 @@ namespace Mori {
    if(taskRunning&&!dragging&&Time.time>=landingUntil&&mind.State!="Fall"&&mind.State!="Deliver")mind.Set("Deliver","继续刚才尚未完成的搬运。",1000);
    if((!DailyTurning&&mind.State=="Walk"&&!QuestionPinned&&(dialogueWalk!=null||PresentationNow.AmbientMovement))||
       (mind.State=="Deliver"&&!motions.ManualBusy&&!controlsVisible&&!dragging&&!perched&&!placedHigh)){
-    float pace=GuideJog||dialogueWalk?.option.id==PeerMove?150:taskRunning?135:54*pet.Fit.Travel;
-    if(dialogueWalk!=null&&!GuideJog&&dialogueWalk.option.id!=PeerMove)
-     pace*=Mathf.Lerp(.42f,1,Mathf.Clamp01(Mathf.Abs(goal.x-feet.x)/23));
+    float pace=gaitCheckJog||GuideJog||dialogueWalk?.option.id==PeerMove?150:taskRunning?135:54*pet.Fit.Travel;
+    if(mind.State=="Walk"&&(requestedWalk||requestedFocusJog||!motions.ManualBusy))
+     pace=TravelPace(pace,Vector2.Distance(feet,goal),pace>100);
     dir=goal.x>=feet.x?1:-1;feet=Vector2.MoveTowards(feet,goal,pace*Time.deltaTime);
     if(mind.State=="Walk"&&dialogueWalk?.option.id!=PeerMove&&Vector2.Distance(feet,goal)<2){
      if(dialogueWalk!=null)FinishDialogueWalk(true);
@@ -464,22 +563,16 @@ namespace Mori {
    else if(complaint)gaze=Vector2.zero;
    else if(TryDesktopScanGaze(out var scanGaze,out float scanWeight))gaze=Vector2.Lerp(gaze,scanGaze,scanWeight);
    if(guidance?.reached==true)gaze=new Vector2(Mathf.Clamp((iconPoint.x-feet.x)/130,-1,1),Mathf.Clamp((feet.y-145-iconPoint.y)/180,-1,1));
-   bool peerJog=dialogueWalk?.option.id==PeerMove||GuideJog;
+   bool peerJog=(gaitCheckJog&&dialogueWalk!=null)||dialogueWalk?.option.id==PeerMove||GuideJog;
    bool focusJog=FocusEdgeWalking||peerJog||FlickJog;
    bool walking=!DailyTurning&&!focusJog&&mind.State=="Walk"&&(dialogueWalk!=null||PresentationNow.AmbientMovement);
-   if(walking!=requestedWalk||focusJog!=requestedFocusJog){
-    requestedWalk=walking;requestedFocusJog=focusJog;
-    if(focusJog&&System.IO.File.Exists(ApplicationAsset("So1MateMotions/VRMA_Focus_Jog.vrma")))
-     motions.Play(-1,Debug.LogWarning,automaticWalk:true,customPath:ApplicationAsset("So1MateMotions/VRMA_Focus_Jog.vrma"));
-    else if(walking&&MotionApproved(memory.Avatar(Settings.avatarId),DesktopMotions.BuiltInId(1)))motions.Play(1,_=>{},automaticWalk:true);
-    else motions.StopAutomatic();
-   }
+   DriveTravel(walking,focusJog);
    float speed=FlickJog?148*flickPace*flickRate:Mathf.Abs(feet.x-walkStartX)/Mathf.Max(.0001f,Time.deltaTime);
    if(motions.Walking){
     motions.UpdateWalkSpeed(speed,focusJog?128:54);
     pet.Root.rotation=Quaternion.Slerp(pet.Root.rotation,Quaternion.Euler(0,-dir*(focusJog?67:64)-motions.TravelFacing,0),1-Mathf.Exp(-Time.deltaTime*8));
    }else if(!motions.ManualBusy){
-    string pose=DailyTurning?"Idle":focusJog?"Run":placedHigh&&mind.State=="Idle"?"Hover":mind.State;
+    string pose=DailyTurning||WaitingForGait?"Idle":focusJog?"Run":placedHigh&&mind.State=="Idle"?"Hover":mind.State;
     bool watchCard=!dragging&&mind.State!="Fall"&&(memory.Value.task?.phase=="checking"||Time.time<watchReportUntil);
     float nod=watchCard&&Time.time<watchNodUntil?12*Mathf.Sin(Mathf.PI*(watchNodUntil-Time.time)/.48f):0;
     float perchProgress=perched?Mathf.Clamp01((Time.time-seatStarted)/seatDuration):0;
@@ -501,16 +594,21 @@ namespace Mori {
     var stagedBody=new PetBody.ScreenPose{bend=20*bowWeight};
     if(Flicking&&!FlickJog)FlickPose(ref stagedBody,ref contact,ref nod);
     if(Flicking)gaze=FlickGaze();
-    if(stage!=null&&!watchCard&&!carrying&&!maidBeat&&!complaint)
-     ComposeStage(ref gaze,ref nod,ref contact,ref stagedArms,ref stagedBody);
+    bool stageReady=stage!=null&&!watchCard&&!carrying&&!maidBeat&&!complaint;
+    bool clipFace=stageReady&&LayeredClip(stage);
+    if(stageReady&&!clipFace)ComposeStage(ref gaze,ref nod,ref contact,ref stagedArms,ref stagedBody);
     ShapeAttention(ref gaze,ref stagedBody,ref contact);
+    if(PresenceEnabled&&!watchCard&&!carrying&&!maidBeat&&!complaint)
+     ComposePresence(ref gaze,ref nod,ref contact,ref stagedBody);
     DailyStyle(ref gaze,ref nod,ref contact,ref stagedBody);
+    if(clipFace)ComposeStage(ref gaze,ref nod,ref contact,ref stagedArms,ref stagedBody);
     ComposeImitation(ref stagedBody,carrying||watchCard||maidBeat||complaint);
     pet.Animate(Time.time,pose,gaze,dir,carrying||watchCard,speed,dragSway,watchCard,nod,perchProgress,fallClearance,
      FocusTuckWeight,focusEdgeSide,FocusRecoverMotion,stagedArms,maidBeat||complaint||stage!=null?0:dialogueAttention,
-     maidBeat?30:dailyId==9?33:dailyId==2?24:12,maidBeat?MaidHeadTilt:complaint?9:contact.lean,hands,maidBeat?-gaze.x*6:0,contact,stagedBody);
+     maidBeat?30:dailyId==9?33:dailyId==2?24:12,maidBeat?MaidHeadTilt:complaint?9:contact.lean,hands,maidBeat?-gaze.x*6:0,contact,stagedBody,
+     standing:QuietStance(pose,watchCard,Vector2.ClampMagnitude(new Vector2((lifeMouse.x-feet.x)/190,(feet.y-170-lifeMouse.y)/155),1)));
     if(!maidBeat&&!complaint&&!watchCard&&!carrying)StampAttention(gaze);
-   }
+   }else if(!carrying&&!maidBeat&&!complaint)ComposeMotionAccent();
    if(dialogueNodOwner!=null&&Time.time>=dialogueNodUntil){
     SetGestureReceipt(dialogueNodOwner,dialogueNodOwner.actionResult=="started"?"completed":"skipped");
     dialogueNodOwner=null;

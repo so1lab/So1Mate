@@ -528,6 +528,14 @@ def main():
     preview_error=False
     import cv2
     from cv2_enumerate_cameras import enumerate_cameras
+    if sys.argv[1]=="check-gpu":
+        import numpy as np
+        from gpu_tracker import Tracker
+        probe=Tracker(Path(sys.executable if getattr(sys,"frozen",False) else __file__).parent)
+        for kind,size in [('palm_scores',192),('hand',224),('pose',256)]:
+            probe.run(kind,np.zeros((1,3,size,size),dtype=np.float32))
+        send(state="verified",backend=probe.status(True))
+        return
     cams=list(enumerate_cameras(cv2.CAP_DSHOW))
     if sys.argv[1]=="list":
         send(state="devices",devices=[c.name for c in cams])
@@ -542,6 +550,14 @@ def main():
     import mediapipe as mp
     from mediapipe.tasks.python import vision, BaseOptions
     path=Path(sys.executable if getattr(sys,"frozen",False) else __file__).parent
+    tracker=None
+    requested=os.environ.get("SO1MATE_HAND_BACKEND")=="gpu"
+    if requested:
+        try:
+            from gpu_tracker import Tracker
+            tracker=Tracker(path)
+        except Exception:
+            tracker=None
     options=vision.HandLandmarkerOptions(
         base_options=BaseOptions(model_asset_buffer=(path/"hand_landmarker.task").read_bytes()),
         running_mode=vision.RunningMode.VIDEO,num_hands=2,
@@ -557,6 +573,7 @@ def main():
             cap.set(cv2.CAP_PROP_FRAME_HEIGHT,480)
             last=0
             owner=PalmOwner()
+            mode=False
             while True:
                 start=time.monotonic()
                 ok,frame=cap.read()
@@ -568,7 +585,11 @@ def main():
                 image=mp.Image(image_format=mp.ImageFormat.SRGB,data=cv2.cvtColor(frame,cv2.COLOR_BGR2RGB))
                 tracked=[]
                 pose=points=checks=None
-                if imitating:
+                if mode!=imitating:
+                    mode=imitating
+                    if tracker:
+                        tracker.reset()
+                if mode:
                     try:
                         if pose_detector is None:
                             opts=vision.PoseLandmarkerOptions(
@@ -580,14 +601,17 @@ def main():
                                 base_options=BaseOptions(model_asset_buffer=(path/'hand_landmarker.task').read_bytes()),
                                 running_mode=vision.RunningMode.VIDEO,num_hands=2,
                                 min_hand_detection_confidence=.55,min_hand_presence_confidence=.5))
-                        body=pose_detector.detect_for_video(image,stamp)
-                        pose=body.pose_landmarks[0] if body.pose_landmarks else None
+                        if tracker:
+                            pose=tracker.pose(pose_detector,image,stamp)
+                        else:
+                            body=pose_detector.detect_for_video(image,stamp)
+                            pose=body.pose_landmarks[0] if body.pose_landmarks else None
                         event=upper_body(pose,image.width,image.height)
                         if torso is None:
                             torso=MirrorTorso()
                         torso.update(event,pose,image.width,image.height)
                         if event.get('lArm') or event.get('rArm'):
-                            hands=digits_detector.detect_for_video(image,stamp)
+                            hands=tracker.hands(digits_detector,image,stamp,.50) if tracker else digits_detector.detect_for_video(image,stamp)
                             tracked=match_hands(event,pose,hands,image.width,image.height)
                     except Exception:
                         imitating=False
@@ -600,7 +624,7 @@ def main():
                         torso=None
                         pose_detector.close()
                         pose_detector=None
-                    result=detector.detect_for_video(image,stamp)
+                    result=tracker.hands(detector,image,stamp,.60) if tracker else detector.detect_for_video(image,stamp)
                     if reset_owner.is_set():
                         reset_owner.clear()
                         owner=PalmOwner()
@@ -622,7 +646,8 @@ def main():
                     mirror.close()
                 if not preview:
                     imitating=False
-                send(**event,preview=bool(mirror and mirror.open),previewError=preview_error)
+                backend=tracker.status(mode) if tracker else "cpu"
+                send(**event,preview=bool(mirror and mirror.open),previewError=preview_error,backend=backend)
                 time.sleep(max(0,1/30-(time.monotonic()-start)))
         finally:
             cap.release()

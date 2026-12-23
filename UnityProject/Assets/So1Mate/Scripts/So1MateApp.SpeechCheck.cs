@@ -55,16 +55,27 @@ namespace Mori {
    return data;
   }
 
-  // QA only. Unity creates a new managed pixel copy on the main thread.
+  // QA only. Reuse large frame buffers so long captures don't generate
+  // 60+ MB of managed garbage per second on the audio/render timeline.
   // Keep the frame and its TSV row together in one bounded FIFO.
   sealed class SpeechFrameWriter : IDisposable {
    readonly BlockingCollection<(int number,byte[] pixels,string row)> queue=
-    new BlockingCollection<(int number,byte[] pixels,string row)>(12);
+    new BlockingCollection<(int number,byte[] pixels,string row)>(64);
    readonly Task writer;
+   readonly ConcurrentQueue<byte[]> recycled=new ConcurrentQueue<byte[]>();
+   internal byte[] Snapshot(Texture2D texture){
+    var raw=texture.GetRawTextureData<byte>();
+    if(!recycled.TryDequeue(out var dst)||dst.Length!=raw.Length)dst=new byte[raw.Length];
+    raw.CopyTo(dst);
+    return dst;
+   }
    internal SpeechFrameWriter(string directory,StreamWriter records){
     writer=Task.Factory.StartNew(()=>{
      foreach(var frame in queue.GetConsumingEnumerable()){
-      File.WriteAllBytes(Path.Combine(directory,frame.number+".rgba"),frame.pixels);
+      if(frame.pixels!=null){
+       File.WriteAllBytes(Path.Combine(directory,frame.number+".rgba"),frame.pixels);
+       recycled.Enqueue(frame.pixels);
+      }
       records.WriteLine(frame.row);
      }
     },System.Threading.CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
@@ -104,39 +115,127 @@ namespace Mori {
    int hz=AudioSettings.outputSampleRate;
    Debug.Log($"FILM ready {modelStatus} {config.model} {v.options.speechSpeaker} {hz} perf={emotionCore.PerformanceV2}");
    liveDialogueCheck=true;
+   bool presenceTest=Environment.GetEnvironmentVariable("SO1MATE_QA_PRESENCE")=="1";
+   string traceFolder=Environment.GetEnvironmentVariable("SO1MATE_QA_LISTEN");
+   if(presenceTest&&!CheckPresence()){Debug.LogError("PRESENCE contract failed");Application.Quit(1);yield break;}
    var rig=pet.Model.GetComponent<Animator>();
    var eye=rig.GetBoneTransform(HumanBodyBones.LeftEye);
    var head=rig.GetBoneTransform(HumanBodyBones.Head);
    Quaternion BaseEye()=>eye==null?Quaternion.identity:Quaternion.Inverse(head.rotation)*eye.rotation;
    var neutral=BaseEye();
+   // End-of-frame measurements must follow the displayed skeleton. During a
+   // VRMA clip the regular PetBody eye can be entirely inactive. Both rigs
+   // use the same avatar and bind axes. Remove parent/head rotation and
+   // report actual angular displacement (right and up positive), in degrees.
+   var baseRig=pet.Model.GetComponent<UniVRM10.Vrm10Instance>();
+   var leftRest=baseRig.Humanoid.LeftEye?.localRotation;
+   var rightRest=baseRig.Humanoid.RightEye?.localRotation;
+   static Vector2 EyeAngles(Transform bone,Quaternion? rest,Transform origin){
+    if(bone==null||bone.parent==null||!rest.HasValue||origin==null)return new Vector2(float.NaN,float.NaN);
+    var basis=Quaternion.Inverse(origin.rotation)*bone.parent.rotation;
+    var ray=basis*bone.localRotation*Quaternion.Inverse(rest.Value)*Quaternion.Inverse(basis)*Vector3.forward;
+    return Mathf.Rad2Deg*new Vector2(Mathf.Atan2(-ray.x,ray.z),Mathf.Asin(Mathf.Clamp(ray.y,-1,1)));
+   }
+   // Latency checks still capture the actual PCM, mouth and gesture timeline.
+   // Do not block audio delivery on raw video backpressure unless filming.
+   bool timingOnly=Environment.GetEnvironmentVariable("SO1MATE_QA_TIMING_ONLY")=="1";
+   if(timingOnly)Debug.Log("FILM timing only: PCM and frame telemetry, no RGBA");
    var dir=Directory.CreateDirectory(Path.Combine(root,"Frames")).FullName;
    var tap=UnityEngine.Object.FindFirstObjectByType<AudioListener>().gameObject.AddComponent<SpeechCheckTap>();
    tap.pcm=new float[hz*420];
    int shot=0,round=0;
+   // Only installed by the isolated film harness. Capture every accepted
+   // draft, including discarded prebuffers. Do not serialize the text,
+   // callbacks or untrusted log lines, and never block the mixer thread.
+   var stamps=new List<string>(160){"round\tevent\tsample\tmonoMs\tutc\tframe"};
+   var timer=System.Diagnostics.Stopwatch.StartNew();
+   bool notedReply=false,notedPlay=false,notedOnset=false;
+   void Stamp(string label){
+    stamps.Add(FormattableString.Invariant($"{round}\t{label}\t{tap.count}\t{timer.Elapsed.TotalMilliseconds:F3}\t{DateTime.UtcNow:O}\t{Time.frameCount}"));
+   }
+   void NoteReply(){
+    if(notedReply||liveModelReply==null)return;
+    notedReply=true;Stamp("reply");
+   }
+   void SpeechLog(string message,string stack,LogType level){
+    if(round==0||level!=LogType.Log||string.IsNullOrEmpty(message))return;
+    if(message.StartsWith("FILM silent prepare at ",StringComparison.Ordinal))Stamp("draft");
+    else if(message.StartsWith("QA visual: offered=",StringComparison.Ordinal))NoteReply();
+    else if(message.StartsWith("FILM start part=",StringComparison.Ordinal)){NoteReply();Stamp("speak");}
+    else if(message.StartsWith("Local speech prepared audio hit",StringComparison.Ordinal))Stamp("reuse_audio");
+    else if(message.StartsWith("Local speech prepared stream adopted",StringComparison.Ordinal))Stamp("reuse_stream");
+    else if(message.StartsWith("Local speech first audio after request",StringComparison.Ordinal))Stamp("buffer");
+   }
    string bargeRound=Environment.GetEnvironmentVariable("SO1MATE_QA_BARGE_ROUND");
    bool later=Environment.GetEnvironmentVariable("SO1MATE_QA_AFTER_LEAD")=="1";
    float next=0;
    Texture2D frame=null;
    int length=0;
+   Application.logMessageReceived+=SpeechLog;
    try{
     using var records=new StreamWriter(Path.Combine(root,"frames.tsv")){AutoFlush=true};
-    records.WriteLine("frame\tsample\tround\twidth\theight\tmodel\tbusy\tplaying\tstyle\tcursor\tmouth\tface\taction\tmotion\tbeat\tgesture\tstageTime\tpose\tgaze\teyeX\teyeY\theadX\theadY\tspoken\tfocus\taligned\teyeDelay\tbodyDelay\tquote\tattention\tpreparing\treused\tpart\tpulse");
+    records.WriteLine("frame\tsample\tround\twidth\theight\tmodel\tbusy\tplaying\tstyle\tcursor\tmouth\tface\taction\tmotion\tbeat\tgesture\tstageTime\tpose\tgaze\teyeX\teyeY\theadX\theadY\tspoken\tfocus\taligned\teyeDelay\tbodyDelay\tquote\tattention\tpreparing\treused\tpart\tpulse\tpresence\tmark\ttilt\tlean\tblink\tsmile\tapplied\tlistenerLook\tlistenerGain\tlistenerFace\tvisibleFace\tvisibleFaceWeight\teyeRig\tgazeActive\tgazeMode\tlookYaw\tlookPitch\tleftXDeg\tleftYDeg\trightXDeg\trightYDeg\tblinkWeight\tbinaryFace");
     using var frames=new SpeechFrameWriter(dir,records);
     foreach(string prompt in prompts){
-     round++;liveModelReply=null;
+     round++;liveModelReply=null;notedReply=notedPlay=notedOnset=false;
      if(Environment.GetEnvironmentVariable("SO1MATE_QA_TOUCH")=="1")yield return TouchScene(round);
      if(Environment.GetEnvironmentVariable("SO1MATE_QA_STORY")=="1")yield return StoryScene(round);
      if(Environment.GetEnvironmentVariable("SO1MATE_QA_DRIVE")=="1")yield return DriveScene(round);
      if(Environment.GetEnvironmentVariable("SO1MATE_QA_P7")=="1")yield return CoordinatorScene(round,root);
+     string[] trace=string.IsNullOrEmpty(traceFolder)?null:File.ReadAllLines(Path.Combine(traceFolder,round+".tsv"));
+     bool listeningCheck=trace!=null||presenceTest&&round<=2;
+     int startSample=tap.count,priorUnderruns=v.Underruns;
+     int meterStep=0,events=presence.Sequence;
+     bool seen=false;
+     float nextMeter=Time.unscaledTime;
+     var input=new ControlRequest{action="desktop_editor_draft",id="qa-activity",voiceCapturing=true,voiceStartedTicks=DateTime.UtcNow.Ticks};
+     if(listeningCheck){
+      desktopEditing=true;desktopEditorSession=input.id;desktopEditorDeadline=nextMeter+4;
+     }
      int reused=v.PreparationHits;
      Debug.Log($"FILM request {round} at {tap.count}");
-     HandleControl(new ControlRequest{action="chat",text=prompt});
+     if(!listeningCheck){Stamp("submit");HandleControl(new ControlRequest{action="chat",text=prompt});}
      bool barge=false;
      int first=0;
      float since=Time.realtimeSinceStartup,done=0;
      while(Time.realtimeSinceStartup-since<95&&tap.count<tap.pcm.Length-hz){
       yield return new WaitForEndOfFrame();
       float now=Time.realtimeSinceStartup;
+      if(listeningCheck&&Time.unscaledTime>=nextMeter){
+       // Optional QA trace of 64ms ASR blocks at real-time playback speed.
+       // No full text enters the chat path until the final submit event.
+       if(events!=presence.Sequence){
+        events=presence.Sequence;
+        if(presence.Mark==(round==1?"pause":"follow")&&presence.Phase=="listening"&&Time.frameCount-presenceFrame<=1)seen=true;
+        Debug.Log($"PRESENCE mic={round} {presence.Mark} time={now-since:F2} attention={dialogueAttention:F2} can={CanNod} phase={presence.Phase} applied={Time.frameCount-presenceFrame<=1}");
+       }
+       int block=(tap.count-startSample)/(hz*64/1000);
+       if(trace!=null&&block<trace.Length){
+        var packet=trace[Math.Max(0,block)].Split('\t');
+        input.voiceEnergy=int.Parse(packet[0]);
+        input.voicePreview=packet.Length>1?packet[1]:"";
+        input.voicePhrase=input.voicePreview.Length>0;
+        DesktopEditorRequest(input);nextMeter=Time.unscaledTime+.18f;
+       }else if(trace==null&&meterStep<14){
+        input.voiceEnergy=meterStep<(round==1?5:10)?32:1;input.voicePhrase=meterStep>0;
+        DesktopEditorRequest(input);meterStep++;nextMeter=Time.unscaledTime+.18f;
+       }else{
+        if(trace==null&&!seen)Debug.LogError($"PRESENCE missed mic={round}");
+        input.voiceCapturing=false;DesktopEditorRequest(input);
+        listeningCheck=false;since=now;
+        Debug.Log($"PRESENCE submit {round} sample={tap.count}");
+        Stamp("submit");
+        if(trace!=null){
+         var sent=DesktopEditorRequest(new ControlRequest{action="desktop_editor_send",id=input.id,text=prompt,voiceCommitTicks=input.voiceStartedTicks});
+         if(!sent.submitted)Debug.LogError("HEARING submission failed");
+        }
+        desktopEditing=false;desktopEditorSession=null;
+        if(trace==null)HandleControl(new ControlRequest{action="chat",text=prompt});
+       }
+      }
+      NoteReply();
+      if(!notedPlay&&v.Playing){notedPlay=true;Stamp("playing");}
+      if(!notedOnset&&v.Audible){notedOnset=true;Stamp("player_onset");}
       if(liveModelReply!=null&&first==0)first=tap.count;
       if(!barge&&bargeRound==round.ToString()&&(later?
         stage?.clock.index==0&&currentResponse?.speech?.completed==1&&!v.Busy:
@@ -147,7 +246,7 @@ namespace Mori {
        Debug.Log("FILM barge voice_start stopped="+(!v.Busy&&!expressionPlayback.Mouth.Active));
        signal.voiceCapturing=false;ObserveVoice(signal);desktopEditing=false;desktopEditorSession=null;
       }
-      if(!modelStatusLive.pending&&liveModelReply==null&&now-since>3)break;
+      if(!listeningCheck&&!modelStatusLive.pending&&liveModelReply==null&&now-since>3)break;
       if(first>0&&!v.Busy&&stage==null&&pendingTurnCue==null&&nearScene==null&&
        conversation.LastOrDefault()?.role=="assistant"&&!modelStatusLive.pending&&
        currentResponse?.actionResult is not ("loading" or "started" or "queued")){
@@ -160,6 +259,7 @@ namespace Mori {
       bool full=nearScene!=null||Mathf.Abs(feet.x/W-.78f)>.10f;
       int w=full?Math.Min(1280,Screen.width):Math.Min(1040,Screen.width);
       int h=full?Math.Max(1,Mathf.RoundToInt(Screen.height*(float)w/Screen.width)):Math.Min(508,Screen.height);
+      if(!timingOnly){
       if(frame==null||frame.width!=w||frame.height!=h){
        if(frame!=null)Destroy(frame);
        frame=new Texture2D(w,h,TextureFormat.RGBA32,false);
@@ -183,16 +283,32 @@ namespace Mori {
         if(screen!=null)RenderTexture.ReleaseTemporary(screen);
        }
       }else frame.ReadPixels(new Rect(Screen.width-w,0,w,h),0,0,false);
+      }
       ++shot;
-      var mouth=(motions.MotionFace??pet.Expressions).ActualSpeech().Sum();
+      var renderedModel=motions.MotionFace??pet.Expressions;
+      var mouth=renderedModel.ActualSpeech().Sum();
+      var renderedId=expressionPlayback.ActiveId??stage?.channels.Find(e=>e.channel=="expression"&&e.state=="started")?.variantId;
+      float visibleWeight=renderedModel.RenderedFaceWeight(renderedId);
+      string visibleFace=visibleWeight>=.05f?renderedId:null;
       var r=currentResponse;
       var direction=head.rotation*BaseEye()*Quaternion.Inverse(neutral)*Quaternion.Inverse(head.rotation)*Vector3.back;
-      var headAim=pet.HeadLocalRotation*Vector3.back;
-      frames.Add(shot,frame.GetRawTextureData(),FormattableString.Invariant($"{shot}\t{pos}\t{round}\t{w}\t{h}\t{first}\t{v.Busy}\t{v.Playing}\t{(v.Busy?v.Style:"")}\t{v.Cursor}\t{mouth:F3}\t{expressionPlayback.ActiveId??r?.expression}\t{r?.actionResult}\t{r?.action}\t{stage?.playing?.id}\t{stage?.playing?.gesture}\t{stage?.age:F3}\t{mind.State}\t{stage?.playing?.gaze}\t{direction.x:F4}\t{direction.y:F4}\t{headAim.x:F4}\t{headAim.y:F4}\t{v.SpokenSeconds:F3}\t{v.FocusSeconds:F3}\t{stage?.aligned}\t{stage?.lookDelay:F3}\t{stage?.gestureDelay:F3}\t{stage?.playing?.focusQuote}\t{dialogueAttention:F3}\t{preparingTurn!=null}\t{v.PreparationHits-reused}\t{stage?.clock.Part.id}\t{waitingPose}"));
+      var headAim=motions.MotionHeadAim??pet.HeadLocalRotation*Vector3.back;
+      var visibleRig=motions.VisibleHumanoid;
+      var vrm=visibleRig.GetComponent<UniVRM10.Vrm10Instance>();
+      var look=vrm.Runtime.LookAt;
+      var left=EyeAngles(visibleRig.LeftEye,leftRest,look.LookAtOriginTransform);
+      var right=EyeAngles(visibleRig.RightEye,rightRest,look.LookAtOriginTransform);
+      float blinkWeight=0;
+      foreach(var pair in vrm.Runtime.Expression.ActualWeights)
+       if(pair.Key.IsBlink)blinkWeight=Mathf.Max(blinkWeight,pair.Value);
+      string gazeActive=stage?.channels.Find(e=>e.channel=="gaze"&&e.state=="started")?.target;
+      bool binaryFace=visibleFace!=null&&renderedModel.Find(visibleFace)?.binary==true;
+      var angular=FormattableString.Invariant($"\t{(motions.MotionFace!=null?"clip":"body")}\t{gazeActive}\t{stage?.clock.Speech?.gazeMode}\t{look.Yaw:F3}\t{look.Pitch:F3}\t{left.x:F3}\t{left.y:F3}\t{right.x:F3}\t{right.y:F3}\t{blinkWeight:F3}\t{binaryFace}");
+      frames.Add(shot,timingOnly?null:frames.Snapshot(frame),FormattableString.Invariant($"{shot}\t{pos}\t{round}\t{w}\t{h}\t{first}\t{v.Busy}\t{v.Playing}\t{(v.Busy?v.Style:"")}\t{v.Cursor}\t{mouth:F3}\t{expressionPlayback.ActiveId??r?.expression}\t{r?.actionResult}\t{r?.action}\t{stage?.playing?.id}\t{stage?.playing?.gesture}\t{stage?.age:F3}\t{mind.State}\t{stage?.playing?.gaze}\t{direction.x:F4}\t{direction.y:F4}\t{headAim.x:F4}\t{headAim.y:F4}\t{v.SpokenSeconds:F3}\t{v.FocusSeconds:F3}\t{stage?.aligned}\t{stage?.lookDelay:F3}\t{stage?.gestureDelay:F3}\t{stage?.playing?.focusQuote}\t{dialogueAttention:F3}\t{preparingTurn!=null}\t{v.PreparationHits-reused}\t{stage?.clock.Part.id}\t{waitingPose}\t{presence.Phase}\t{presence.Mark}\t{presence.Tilt:F2}\t{presence.Lean:F2}\t{presence.Blink:F2}\t{presence.Smile:F2}\t{presenceFrame==Time.frameCount}\t{presence.Look}\t{presence.LookStrength:F3}\t{(presence.LookStrength>.015f?listenFace:null)}\t{visibleFace}\t{visibleWeight:F3}{angular}"));
      }
      Debug.Log($"FILM reuse {round} count={v.PreparationHits-reused}");
      var reply=conversation.LastOrDefault();
-     Debug.Log($"FILM result {round} source={reply?.source} history={session.History.Count} input={modelStatusLive.inputTokens} output={modelStatusLive.outputTokens} gaps={v.Underruns} voiceError={v.Error} text={reply?.text}");
+     Debug.Log($"FILM result {round} source={reply?.source} history={session.History.Count} input={modelStatusLive.inputTokens} output={modelStatusLive.outputTokens} gaps={v.Underruns-priorUnderruns} voiceError={v.Error} text={reply?.text}");
      if(first==0||reply?.role!="assistant"||modelStatusLive.outputTokens<1||v.Error!=null||v.Busy||stage!=null){
       Debug.LogWarning("FILM incomplete "+modelStatusLive.phase+" "+modelStatusLive.detail);break;
      }
@@ -201,9 +317,19 @@ namespace Mori {
      if(speechPlan!=null)File.WriteAllText(Path.Combine(root,round+"-voice.json"),JsonUtility.ToJson(speechPlan,true));
      File.WriteAllText(Path.Combine(root,round+"-receipt.json"),JsonUtility.ToJson(currentResponse,true));
      File.WriteAllText(Path.Combine(root,round+"-reply.txt"),reply.text);
+     if(Environment.GetEnvironmentVariable("SO1MATE_QA_GROWTH")=="1"){
+      float until=Time.realtimeSinceStartup+18;
+      while((valuesCancel!=null||styleCancel!=null)&&Time.realtimeSinceStartup<until)yield return null;
+      File.WriteAllText(Path.Combine(root,round+"-growth.json"),styleBook?.growth??"{}");
+      Debug.Log($"GROWTH round={round} state={styleBook?.growth?.Length??0} pending={valuesCancel!=null} learn={ChatBond&&!Bond.paused} assess={liveModelReply?.assessValues}");
+     }
     }
     length=tap.count; // Do not add the disk flush wait to the audio capture.
-   }finally{if(frame!=null)Destroy(frame);}
+   }finally{
+    Application.logMessageReceived-=SpeechLog;
+    if(frame!=null)Destroy(frame);
+    File.WriteAllLines(Path.Combine(root,"speech-stages.tsv"),stamps);
+   }
    using(var output=new BinaryWriter(File.Create(Path.Combine(root,"mix-"+hz+".pcm")))){
     for(int i=0;i<length;i++)output.Write((short)(Mathf.Clamp(tap.pcm[i],-1,1)*32767));
    }

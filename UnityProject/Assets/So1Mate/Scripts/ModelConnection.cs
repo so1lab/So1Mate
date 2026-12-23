@@ -18,6 +18,14 @@ namespace Mori {
    bool vision=turn.screens!=null;
    var job=new ModelJob{speechProtocol=1,traceId=turn.traceId,turnId=turn.traceId,batchId=turn.batchId,inputRevision=turn.inputCount,parentId=turn.parentId,vision=vision,screens=turn.screens,performanceV2=turn.performanceV2,profile=profile,prompt=turn.Prompt,context=turn.Context,history=turn.History,test=turn.Test,afterChoice=turn.AfterChoice,
     attachment=turn.Prompt.StartsWith("【用户提供的附件资料】",StringComparison.Ordinal),directory=directory(),persona=persona()};
+   job.hearing=turn.hearing;
+   job.agentDelegate=turn.delegateSession!=null;
+   job.agentReceipts=turn.agentReceipts;
+   job.agentLastStatus=turn.agentLastStatus;job.agentIssue=turn.agentIssue;job.agentPending=turn.agentPending;
+   job.agentPick=turn.agentPick;
+   job.agentFocus=turn.agentFocus;
+   job.agentCanRevise=turn.agentCanRevise;
+   job.growthState=turn.growthState;job.growthAvatar=turn.growthAvatar;
    job.taskMenu=turn.taskMenu;job.selfChoices=turn.selfChoices;job.aesthetic=turn.aesthetic;job.valueLedger=turn.valueLedger;job.relationshipLedger=turn.relationshipLedger;job.promiseLedger=turn.promiseLedger;job.world=turn.world;
    job.recovery=turn.recovery;
    if(vision&&profile.includeMemory){
@@ -26,6 +34,11 @@ namespace Mori {
    var frames=turn.Progress==null?null:new System.Collections.Concurrent.ConcurrentQueue<string>();
    if(frames!=null){job.liveProtocol=1;job.prepareAudio=turn.prepareAudio;}
    string payload=JsonUtility.ToJson(job);
+   if(job.agentDelegate&&Environment.GetEnvironmentVariable("SO1MATE_QA_DELEGATE")!=null){
+    var serialized=Newtonsoft.Json.Linq.JObject.Parse(payload);
+    Debug.Log("DSH TASK wire delegate="+serialized["agentDelegate"]+" revision="+serialized["inputRevision"]+
+      " idea="+serialized["idea"]?.Type+" recovery="+serialized["recovery"]?.Type);
+   }
    job.screens=null;turn.screens=null;
    string core=WorkerCall.CorePath;
    bool pipe=turn.useModelPipe&&job.liveProtocol==1&&job.performanceV2&&job.prepareAudio&&!vision&&
@@ -50,12 +63,18 @@ namespace Mori {
    if(result.Error==null){
     try{
      var wire=JsonUtility.FromJson<ModelWireResult>(task.Result);
+     if(turn.hearing!=null&&Environment.GetEnvironmentVariable("SO1MATE_QA_LISTEN")!=null)
+      Debug.Log($"HEARING applied={turn.hearing.first}/{turn.hearing.last} withdrawn={turn.hearing.withdrawn} core={wire?.hearingCheck}");
      if(wire==null||wire.version!=1)result.Error="模型执行组件返回了不兼容的结果。";
      else if(!string.IsNullOrEmpty(wire.error))result.Error=wire.error;
      else if(vision&&(wire.status==400||wire.status==422||wire.status==413))result.Error="服务未接受图片（HTTP "+wire.status+"）。请检查模型是否支持图片以及图片大小。";
      else if(wire.status!=200)result.Error=Explain(wire.status,null);
      else if(vision&&!wire.visionRead)result.Error="当前核心未确认处理图片，请更新核心。";
-     else {result.Reply=wire.reply;result.Speech=wire.speech;result.Input=wire.input;result.Output=wire.output;result.History=wire.history;}
+     else {
+      result.agentFollowup=wire.agentFollowup;result.agentBase=wire.agentBase;result.agentOther=wire.agentOther;
+      result.agentPick=wire.agentPick;
+      result.agentAutoSafe=wire.agentAutoSafe;result.agentProposal=wire.agentProposal;result.Reply=wire.reply;result.Speech=wire.speech;result.Input=wire.input;result.Output=wire.output;result.History=wire.history;
+     }
     }catch(ArgumentException){result.Error="模型执行组件返回了无效结果。";}
    }
    // The final frame may arrive in the same render interval as the plan.

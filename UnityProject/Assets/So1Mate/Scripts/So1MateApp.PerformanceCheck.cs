@@ -166,6 +166,26 @@ namespace Mori {
    const string line="想起来了，原来是它。";
    var beat=new SpeechBeat{text=line,style="thinking",pace="steady",cue="idea",focus="原来",gaze="aside",gesture="tilt"};
    var speech=new SpeechDirective{mode="allow",beats=new[]{beat}};
+   check(!DirectedFace(beat)&&!DirectedEyes(beat),"legacy voice beats still use the original envelope");
+   var next=new PerformanceBeat{segment="b",when="on_show",gaze="aside"};
+   var segue=new BeatClock(new PerformanceDraft{segments=new[]{new TurnSegment{id="a"},new TurnSegment{id="b"}},
+    beats=new[]{next}},new[]{beat,new SpeechBeat{text="第二句话。"}});
+   check(segue.CanOverlapClip,"voice and eyes can continue during an authored gesture");
+   next.gesture="nod";
+   check(!segue.CanOverlapClip,"no competing body track during an authored gesture");
+   next.gesture=null;segue.NextSpeech.pinned=true;
+   check(!segue.CanOverlapClip,"explicit marks keep their own gesture slot");
+   var shaped=new SpeechBeat{facePeak=68,faceRest=29,faceAttackMs=160,gaze="up",gazeMode="ponder",eyePower=80};
+   check(DirectedFace(shaped)&&DirectedEyes(shaped)&&
+    DirectedWeight(shaped,true,true,.15f,2)==0&&DirectedWeight(shaped,true,true,.28f,2)==1&&
+    DirectedWeight(shaped,true,true,1.9f,2)==0,"binary face gives pupils a lead and releases without blending");
+   check(Mathf.Abs(DirectedWeight(shaped,false,true,.19f,2)-.68f)<.01f&&
+    Mathf.Abs(DirectedWeight(shaped,false,true,1.1f,2)-.29f)<.01f&&
+    DirectedWeight(shaped,false,true,1.1f,.04f)<.05f,"continuous face attacks, settles, releases on voice time");
+   check(EyeShape("ponder",.51f)>.90f&&EyeShape("glance",.51f)==0&&
+    EyeShape("check",.51f)<.25f&&EyeShape("soft",.06f)<.3f,"separate short, checking, pondering and soft eye curves");
+   shaped.eyePower=400;shaped.faceRest=88;
+   check(!DirectedEyes(shaped)&&!DirectedFace(shaped),"untrusted envelopes cannot override legacy limits");
    var draft=SpeechScore(speech,line);
    check(BeatClock.Valid(draft,line,speech.beats)&&draft.beats.Single().gaze=="aside"&&
     draft.beats.Single().gesture=="tilt","unprompted glance coexists with a spoken gesture");
@@ -203,6 +223,31 @@ namespace Mori {
   }
   static void CheckSpeechSequence(Action<bool,string> check){
    CheckSpeechGlances(check);
+   check(ReportedPointer("路上有人指着前面说快看。")&&ReportedPointer("她指着一幅画问我多少钱。")&&
+     ReportedPointer("他说“我指的这个好看”")&&!ReportedPointer("我指着的这个按钮怎么用？")&&
+     !ReportedPointer("刚才同学指了指我。现在帮我看看鼠标下面是什么？"),"reported speech cannot request a desktop probe");
+   var padding=new float[SpeechMouth.Rate/5];padding[padding.Length/2-1]=.05f;
+   check(Mathf.Abs(LocalSpeech.PlayedQuiet(padding,padding.Length,padding.Length)-.1f)<.001f&&
+    LocalSpeech.PlayedQuiet(padding,padding.Length,padding.Length-1)==0,"credit only the played quiet tail");
+   var join=new SpeechDirective{mode="allow",beats=new[]{
+    new SpeechBeat{text="等等。",style="neutral",pace="steady",pauseMs=90,joinSpeech=true},
+    new SpeechBeat{text="想到了。",style="happy",pace="steady"}}};
+   var credit=new BeatClock(SpeechScore(join,"等等。想到了。"),join.beats);
+   check(credit.MayLendLead&&!credit.JoinedPrevious,"a sealed unmarked lead can prefetch without exposing the next clause");
+   join.beats[0].focus="等等";
+   check(!credit.MayLendLead,"an unresolved focus retains its worker until audible");
+   join.beats[0].focus=null;
+   join.beats[1].pinned=true;
+   check(!credit.MayLendLead&&!credit.CanJoin,"a pinned second cue keeps its explicit pause");
+   join.beats[1].pinned=false;
+   check(Mathf.Abs(LocalSpeech.SafeLead(padding)-.08f)<.001f,"only preserved leading quiet is credited");
+   padding[0]=.001f;
+   check(LocalSpeech.SafeLead(padding)==0&&LocalSpeech.SafeLead(null)==0,"no quiet credit across an audible onset");
+   credit.Advance(.01f,true,true,_=>{},()=>{},true);
+   credit.AccountQuiet(.13f);
+   credit.Advance(.01f,true,true,_=>{},()=>{},false,true);
+   check(credit.Next()&&credit.index==1&&credit.JoinedPrevious&&!credit.CanJoin,
+    "a delayed tick cannot append a second pause to a completed clause");
    const string line="看那颗星星。  星星在眨眼。我们回家吧。";
    var d=new SpeechDirective{mode="allow",beats=new[]{
     new SpeechBeat{text="看那颗星星。",focus="星星",gaze="up",gesture="tilt",cue="idea",style="happy",pace="quick",pauseMs=220,pinned=true},
@@ -289,11 +334,22 @@ namespace Mori {
    Check(LocalSpeech.LeadPadding(leadSamples,24000,12000,true)==720,"keep soft onset and attack margin");
    leadSamples[1200]=.001f;
    Check(LocalSpeech.LeadPadding(leadSamples,24000,12000,true)==0,"do not trim soft attack");
+   Check(LocalSpeech.FastTier(.29f,6,0)==6&&LocalSpeech.FastTier(.248f,5,2)==5&&
+    LocalSpeech.FastTier(.4f,6,2)==0&&LocalSpeech.FastTier(.01f,6,2)==0,"tier uses real complete packets");
+   Check(LocalSpeech.StreamSize(5,2,0,1)==5&&LocalSpeech.StreamSize(6,2,1,0)==8&&
+    LocalSpeech.StreamSize(5,2,0,16)==8,"underrun and idle reset fast tier");
+   Check(LocalSpeech.StartSamples(5,false,true)==9600&&LocalSpeech.StartSamples(6,false,true)==11520&&
+    LocalSpeech.StartSamples(6,true,true)==12000&&LocalSpeech.StartSamples(5,false,false)==12000,"short lead without changing resume reserve");
+   Check(LocalSpeech.PacketGuard(5,.35f,0,.24f)==0&&LocalSpeech.PacketGuard(6,.55f,0,.49f)>.15f,"short packet reserve");
    Check(LocalSpeech.PacketSize(1,0)==8&&LocalSpeech.PacketSize(2,0)==7&&LocalSpeech.PacketSize(2,1)==8,"only stable streams earn lower startup latency");
    Check(LocalSpeech.PairQuality(1,.37f)==2&&LocalSpeech.PairQuality(2,.4f)==0&&LocalSpeech.PairQuality(1,0)==0,"late or batched packets lose qualification");
    Check(LocalSpeech.PairQuality(1,.383f,8)==2&&LocalSpeech.PairQuality(2,.43f,8)==0&&LocalSpeech.PairQuality(2,.383f,7)==0,"qualify against projected cadence, measure actual short packets");
    Check(LocalSpeech.PacketGuard(8,.63f,.43f)==0&&LocalSpeech.PacketGuard(7,.585f,.38f)==0&&
     LocalSpeech.PacketGuard(8,.70f,.61f)==0,"normal and recovered cadence do not hold the first sound");
+   float shortGuard=LocalSpeech.PacketGuard(6,.533f,.353f,.323f);
+   Check(.48f+shortGuard-.512f>.10f&&shortGuard<=.16f,"short packet reserve covers second-packet jitter");
+   Check(LocalSpeech.BufferWait(shortGuard,.18f,false,11520,false)==0&&
+    LocalSpeech.BufferWait(shortGuard,0,false,11520,true)==0,"primed or sealed short speech has no extra hold");
    float slowGuard=LocalSpeech.PacketGuard(8,.838f,0);
    Check(LocalSpeech.PacketGuard(8,1.039f,.45f,.45f)==0&&LocalSpeech.PacketGuard(8,.82f,.63f,.667f)>.20f,
     "discarded draft time is not slow decoding, sustained slow supply still holds");

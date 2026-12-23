@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 
 internal sealed partial class DesktopInputForm {
- long voiceStartedTicks,pendingVoiceStart;
+ long voiceStartedTicks,pendingVoiceStart,acceptedRecording;
  bool pendingVoiceSync,pendingUnclear;
  async void SyncVoiceCapture(){
   if(closing||IsDisposed)return;
@@ -21,6 +21,7 @@ internal sealed partial class DesktopInputForm {
  int voiceHoldKey,voiceRefresh;
  [System.Runtime.InteropServices.DllImport("user32.dll")]static extern short GetAsyncKeyState(int key);
  SpeechRecognitionEngine recognizer;
+ string recognitionDevice="";
  bool voiceActive,voiceStopping,voiceReady,voiceF8;
  int voiceEpoch,voiceStart,voiceLast,voiceStop,voiceCaret,voiceLevel;
  string voiceOriginal,voiceAccepted,voicePartial,voiceNotice;
@@ -99,7 +100,7 @@ internal sealed partial class DesktopInputForm {
   voiceButton.ForeColor=Ink;
   voiceButton.Text=voiceActive?"■  停止":"语音 F8";
   keys.ForeColor=voiceActive?Color.FromArgb(156,56,34):Muted;
-  keys.Text=voiceActive?(voiceStopping?"正在整理文字…":voiceReady?"正在听  ·  Esc 取消":"正在打开麦克风…"):
+  keys.Text=voiceActive?(voiceStopping?"正在整理文字…":voiceReady?"正在听"+recognitionDevice+"  ·  Esc 取消":"正在打开麦克风…"):
     voiceNotice??"Enter 发送 · Shift+Enter 换行";
   hint.Text=!voiceActive?"想说点什么？":voiceStopping?"正在整理文字…":!voiceReady?"正在准备语音输入…":
     voiceHoldKey!=0?"请说话，松键结束":"请说话，停顿后自动结束";
@@ -129,7 +130,7 @@ internal sealed partial class DesktopInputForm {
   }
   int elapsed=unchecked(now-voiceStart);
   if(voiceStopping){
-   if(unchecked(now-voiceStop)>(voiceWorker==null?3000:9000))FinishVoice("识别超时，请重试");
+   if(unchecked(now-voiceStop)>(voiceWorker==null?3000:voiceSettings.recognitionGpu?22000:9000))FinishVoice("识别超时，请重试");
   }else if(!voiceReady){
    if(elapsed>8000)FinishVoice("麦克风启动超时");
   }else if(elapsed>45000){voiceAuto=false;StopVoice();
@@ -164,6 +165,7 @@ internal sealed partial class DesktopInputForm {
   };
   int device=VoiceDevices.Resolve(voiceSettings.mic);
   if(wave==null&&!string.IsNullOrEmpty(voiceSettings.mic)&&device<0){FinishVoice("所选麦克风已断开");return;}
+  if(engine.Model!=null)info.EnvironmentVariables["SO1MATE_VOICE_BACKEND"]=voiceSettings.recognitionGpu?"gpu":"cpu";
   info.EnvironmentVariables["SO1MATE_VOICE_ENGINE"]=engine.Id;
   info.EnvironmentVariables["SO1MATE_VOICE_DEVICE"]=device.ToString();
   info.EnvironmentVariables["SO1MATE_VOICE_MODEL"]=engine.Model==null?"":engine.Model.Folder;
@@ -183,6 +185,12 @@ internal sealed partial class DesktopInputForm {
      if(line=="READY"){
       if(voiceReady)continue;
       voiceReady=true;voiceStart=Environment.TickCount;UpdateControls();continue;
+     }
+     if(engine.Model!=null&&(line=="BACKEND CPU"||line=="BACKEND CUDA"||line=="BACKEND FALLBACK")){
+      string result=line.Substring(8);
+      recognitionDevice=result=="CUDA"?" · GPU":result=="CPU"?" · CPU":" · 已回退 CPU";
+      try{Directory.CreateDirectory(VoiceOptions.Home);File.WriteAllText(VoiceOptions.BackendFile,result);}catch(Exception){}
+      UpdateControls();continue;
      }
      if(line.StartsWith("LEVEL ")){
       int.TryParse(line.Substring(6),out voiceLevel);voiceButton.Invalidate();continue;
@@ -220,11 +228,12 @@ internal sealed partial class DesktopInputForm {
   voiceOriginal=editor.Text;voiceCaret=editor.SelectionStart+editor.SelectionLength;
   voiceAuto=voiceOriginal.Length==0&&!state.waiting&&ResidentTray.AutoVoiceSend();
   pendingUnclear=false;voiceRejected=false;voiceCountdown=false;
-  voiceStartedTicks=DateTime.UtcNow.Ticks;
+  acceptedRecording=0;voiceStartedTicks=DateTime.UtcNow.Ticks;
+  recognitionDevice="";
   voiceActive=true;voiceReady=voiceStopping=false;
-  SyncVoiceCapture();
   voiceStart=voiceLast=Environment.TickCount;
   voicePartial=voiceAccepted="";voiceNotice=null;voiceLevel=0;
+  SyncVoiceCapture();
   editor.ReadOnly=true;editor.BackColor=Paper;UpdateControls();
   SpeechRecognitionEngine engine=null;
   try{
@@ -297,6 +306,7 @@ internal sealed partial class DesktopInputForm {
  void FinishVoice(string notice){
   if(!voiceActive)return;
   pendingUnclear=notice==null&&(voiceRejected||string.IsNullOrWhiteSpace(voiceAccepted));
+  acceptedRecording=notice==null&&!pendingUnclear&&voiceOriginal.Length==0?voiceStartedTicks:0;
   voiceHoldKey=0;voiceActive=voiceStopping=voiceReady=false;voiceEpoch++;
   ReleaseRecognizer();
   editor.ReadOnly=false;voicePartial="";ShowTranscript();

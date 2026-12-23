@@ -109,7 +109,7 @@ internal sealed partial class ManagerForm {
   var o=VoiceOptions.Load();
   var engines=VoiceEngine.List();
   var current=VoiceEngine.Resolve(o.engine);
-  var top=Card("语音输入",156,true);
+  var top=Card("语音输入",246,true);
   var enable=Toggle(top,"启用听写",o.enabled,top.Width-140,12,118);
   enable.Anchor=AnchorStyles.Top|AnchorStyles.Right;
   enable.CheckedChanged+=(s,e)=>SaveVoice(x=>x.enabled=enable.Checked,true);
@@ -136,6 +136,17 @@ internal sealed partial class ManagerForm {
   test=At(top,"测试音量",top.Width-122,99,()=>TestVoiceMic(test,windows?"":VoiceOptions.Load().mic),false,98);
   test.Anchor=AnchorStyles.Top|AnchorStyles.Right;
   test.Enabled=o.enabled&&File.Exists(VoiceEngine.Worker);
+  bool builtin=current!=null&&current.Model!=null;
+  var backend=Choice(top,"本地识别后端",20,155,197,new[]{"CPU（推荐）","GPU 优先 · CUDA"},o.recognitionGpu?"GPU 优先 · CUDA":"CPU（推荐）");
+  backend.Enabled=builtin&&o.enabled;
+  backend.SelectedIndexChanged+=(s,e)=>SaveVoice(x=>x.recognitionGpu=backend.SelectedIndex==1,true);
+  var backendNote=Description(top,!builtin?"当前引擎自行管理识别后端。":
+   !o.recognitionGpu?"短句听写推荐 CPU，语音输出独立运行。":
+   !File.Exists(Path.Combine(Path.GetDirectoryName(VoiceEngine.Worker),"Cuda","So1MateVoice.exe"))?"未安装 CUDA 组件，将使用 CPU。":
+   "需要 NVIDIA 显卡，启动较慢，失败自动回退。",157,25);
+  backendNote.Width-=212;backendNote.Left+=212;
+  var recent=Description(top,builtin?VoiceOptions.LastBackend():"切换到本地模型后可选。",187,26);
+  recent.Width-=212;recent.Left+=212;
   var output=Card("语音输出",266);
   var speak=Toggle(output,"回复时开口",o.speechEnabled,output.Width-140,12,118);
   speak.Anchor=AnchorStyles.Top|AnchorStyles.Right;

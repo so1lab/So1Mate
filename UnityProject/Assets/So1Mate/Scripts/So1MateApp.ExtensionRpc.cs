@@ -64,10 +64,15 @@ namespace Mori {
 
   JToken ExtensionRpcResult(string method,JObject p,ExtensionCatalog.Entry extension) {
    switch(method){
+    case "agent.task.pull":case "agent.task.result":
+     return DelegateRpc(method,p,extension);
+    case "agent.link":case "agent.notice.submit":case "agent.notice.get":case "agent.notice.cancel":
+     return AgentRpc(method,p,extension);
     case "host.info":
      return JObject.FromObject(new{apiVersion=ExtensionCatalog.ApiVersion,appVersion=Application.version,pluginId=extension.Id,
       permissions=extension.manifest.permissions,automatic=extension.automatic,
-      features=new[]{"capabilities.poll","capabilities.complete","capability-receipts","presentation-state","durable-presentation-keys","greeting-scene-v1","perception.snapshot"},approvedTools=extension.approvedTools});
+      agentNoticeVersion=emotionCore?.Ready==true&&emotionCore.AgentNotices?1:0,
+      features=new[]{"capabilities.poll","capabilities.complete","capability-receipts","presentation-state","durable-presentation-keys","greeting-scene-v1","perception.snapshot","agent-notice-v1","agent-task-v1"},approvedTools=extension.approvedTools});
     case "capabilities.poll":return PollCapability(p,extension);
     case "capabilities.complete":return CompleteCapability(p,extension);
     case "perception.snapshot":

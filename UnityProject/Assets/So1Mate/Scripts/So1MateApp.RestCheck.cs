@@ -47,11 +47,17 @@ namespace Mori {
      yield return new WaitForEndOfFrame();
      if(!motions.ManualBusy)break;
      var tail=motions.VisibleTail;
-     minFloor=Mathf.Min(minFloor,tail.LowestJoint-pet.Root.position.y);
+     float floorNow=tail.LowestJoint-pet.Root.position.y;
+     if(floorNow<minFloor&&floorNow<-.002f)Debug.Log($"REST LOW {i} at {Time.time-start:F2} lowest={floorNow:F4} pivot={tail.Pivot.position.y-pet.Root.position.y:F4} hip={hips.position.y-pet.Root.position.y:F4} reach={tail.WorldReach:F4}");
+     minFloor=Mathf.Min(minFloor,floorNow);
      minTipBody=Mathf.Min(minTipBody,Vector3.Distance(tail.Tip.position,chest.position));
      minHip=Mathf.Min(minHip,hips.position.y);
      minHead=Mathf.Min(minHead,head.position.y-pet.Root.position.y);
      if(Time.time-start>=next){
+      if(captures==12){
+       CaptureSeatPose(folder,"ground-"+i+"-front",tail,0);
+       CaptureSeatPose(folder,"ground-"+i+"-side",tail,88);
+      }
       var offset=captures%2==0?new Vector3(3.5f,1.15f,-4):new Vector3(4,1.35f,2.5f);
       camera.transform.position=center+offset;camera.transform.LookAt(center);
       camera.Render();
@@ -68,6 +74,33 @@ namespace Mori {
      Debug.LogError("Ground rest failed timing, floor or stand-up checks.");Application.Quit(1);yield break;
     }
     yield return new WaitForSecondsRealtime(.4f);
+   }
+   if(Environment.GetEnvironmentVariable("SO1MATE_SEAT_LIBRARY_QA")=="1"){
+    foreach(var item in memory.Value.actions.Where(a=>a.label!=null&&
+      (a.label.StartsWith("地坐·")&&!a.restSequence||a.label.StartsWith("椅坐"))).ToArray()){
+     HandleControl(new ControlRequest{action="motion_play",id=item.id});
+     float deadline=Time.realtimeSinceStartup+4;
+     while(motions.Playback==null&&Time.realtimeSinceStartup<deadline)yield return null;
+     if(motions.Playback==null){Debug.LogError("No clip for "+item.label);Application.Quit(1);yield break;}
+     yield return new WaitForSeconds(.78f);yield return new WaitForEndOfFrame();
+     if(motions.VisibleTail is CompanionTail seated){
+      CaptureSeatPose(folder,string.Join("_",item.label.Split(Path.GetInvalidFileNameChars())),seated,0);
+      if(seated.LowestJoint-pet.Root.position.y<-.006f){
+       Debug.LogError("Seated tail below floor: "+item.label);Application.Quit(1);yield break;
+      }
+      Debug.Log($"SEATLIB {item.label} floor={seated.LowestJoint-pet.Root.position.y:F3} pivot={seated.Pivot.position.y-pet.Root.position.y:F3}");
+     }
+     if(item.label=="椅坐·完整一轮"){
+      yield return new WaitForSeconds(.84f);yield return new WaitForEndOfFrame();
+      if(motions.VisibleTail!=null){
+       CaptureSeatPose(folder,"chair-settled",motions.VisibleTail,0);
+       CaptureSeatPose(folder,"chair-side",motions.VisibleTail,88);
+       foreach(var joint in motions.VisibleTail.Pivot.GetComponentsInChildren<Transform>())
+        Debug.Log($"Seat joint {joint.name} local={joint.localEulerAngles:F1} offset={(joint.position-motions.VisibleTail.Pivot.position):F3}");
+      }
+     }
+     motions.Stop();yield return new WaitForSeconds(.4f);
+    }
    }
    target.Release();Destroy(target);Destroy(image);Destroy(camera.gameObject);
    Debug.Log("PASS: both ground rest sequences played once and returned through exit blend.");

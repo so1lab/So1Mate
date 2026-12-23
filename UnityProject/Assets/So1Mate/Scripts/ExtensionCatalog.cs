@@ -21,7 +21,7 @@ namespace Mori {
    [JsonIgnore] public string Id=>manifest.id;
   }
   public static readonly string[] HostEvents={"focus.ended","task.completed","avatar.changed"};
-  static readonly string[] Permissions={"pet.read","perception.read","events.read","events.publish","pet.present","tools.provide"};
+  static readonly string[] Permissions={"pet.read","perception.read","events.read","events.publish","pet.present","tools.provide","agent.notify","agent.choice","agent.report","agent.delegate"};
   public static readonly string[] Intents={"attentive","wave","celebrate"};
   static readonly Regex PluginId=new Regex(@"\A[a-z][a-z0-9-]{0,22}\.[a-z][a-z0-9-]{0,28}\z",RegexOptions.CultureInvariant);
   static readonly Regex EventId=new Regex(@"\A[a-z][a-z0-9]*(?:[.-][a-z0-9]+){0,6}\z",RegexOptions.CultureInvariant);

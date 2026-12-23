@@ -13,6 +13,7 @@ internal sealed partial class ManagerForm {
  int extensionTab;
  string extensionId,extensionLogStamp;
  Label extensionStatus,extensionHealth,extensionApi,extensionLogDetail;
+ Button harnessPolicy;
  ListBox extensionRecords;
  ExtensionActivity[] extensionRecordItems=new ExtensionActivity[0];
 
@@ -20,6 +21,7 @@ internal sealed partial class ManagerForm {
  ExtensionView SelectedExtension {get{return InstalledExtensions.FirstOrDefault(item=>item.manifest.id==extensionId);}}
 
  void ClearExtensionControls(){
+  harnessPolicy=null;
   extensionStatus=extensionHealth=extensionApi=extensionLogDetail=null;
   extensionRecords=null;extensionLogStamp=null;
   ClearCapabilityControls();
@@ -78,7 +80,14 @@ internal sealed partial class ManagerForm {
   extensionHealth=ExtensionLabel(library,"",left,244,22,9,true);
   extensionStatus=ExtensionLabel(library,"",left,266,23,9);
   if(manifest.kind=="bridge"){
-   if(selected.managedBinding)
+   if(manifest.id=="so1lab.dsh"){
+    At(library,selected.paired?"重新配对 DSH":"配对 DSH",left,299,PairHarness,true,124).Enabled=selected.enabled&&selected.automatic;
+    At(library,"撤销配对",left+134,299,()=>Send("extension_revoke",manifest.id),false,102).Enabled=selected.paired;
+    if(manifest.permissions.Contains("agent.delegate")){
+     harnessPolicy=At(library,"自动委派…",left+246,299,ChangeHarnessPolicy,false,112);
+     harnessPolicy.Enabled=false;
+    }
+   }else if(selected.managedBinding)
     At(library,selected.accountBound?"管理账号绑定":"绑定账号",left,299,()=>OpenConnectorBinding(manifest.id),false,124);
    else {
     var pair=At(library,"连接外部程序",left,299,()=>{extensionTab=2;Render();},false,124);
@@ -88,6 +97,14 @@ internal sealed partial class ManagerForm {
   if(CapabilitiesListed.Any(item=>item.provider==manifest.id))CapabilityPage(manifest.id);
   ExtensionPermissions(selected);
   ExtensionHistory(selected.manifest.id);
+ }
+
+ void ChangeHarnessPolicy(){
+  var item=SelectedExtension;
+  if(item==null||item.manifest.id!="so1lab.dsh"||string.IsNullOrEmpty(item.delegateLease))return;
+  bool enable=!item.delegateAuto;
+  if(enable&&MessageBox.Show(this,"仅限当前角色和本次 DSH 连接。\n\n桌伴判断为独立的公共主题写作、对比或规划请求时，会把你本条消息原文交给关联的 DSH 会话。识别可能有误，请勿输入隐私。整理附带材料和修改旧稿仍会单独询问。改稿会一并发送原要求、已采用的修改意见和选定的正文。\n\n建议使用专用空白会话。不会授予操作权限，断开或换角色后恢复逐次确认。","允许本次连接自动委派？",MessageBoxButtons.OKCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
+  Send("extension_delegate",item.manifest.id,extra:item.delegateLease,flag:enable);
  }
 
  static bool HasShortcut(ExtensionView entry){
@@ -110,6 +127,9 @@ internal sealed partial class ManagerForm {
  }
 
  void ExtensionSamples(){
+  var dsh=Card("DeepSeek Harness",151,true);
+  Description(dsh,"连接 dsh-so1mate 插件，接收任务提醒、回复普通选项。操作授权仍在 DSH 完成。",49);
+  At(dsh,"查看并安装",20,88,()=>InspectAndInstall(new ControlRequest{action="extension_inspect",id="dsh"}),true,121);
   var qq=Card("QQ 机器人",151,true);
   Description(qq,"接收官方机器人通知，可开启桌面提醒，也可以先用本机模拟通知试用。",49);
   At(qq,"查看并安装",20,88,()=>InspectAndInstall(new ControlRequest{action="extension_inspect",id="qq"}),true,121);
@@ -119,10 +139,10 @@ internal sealed partial class ManagerForm {
   At(mail,"查看并安装",20,88,()=>InspectAndInstall(new ControlRequest{action="extension_inspect",id="mail"}),true,121);
   At(mail,"绑定账号",150,88,()=>StartConnectorBinding("mail"),false,100);
   var focus=Card("专注结束",141);
-  Description(focus,"结束专注时，桌宠会抬头并给你一条休息提醒。",49);
+  Description(focus,"结束专注时，大肥鱼会抬头并给你一条休息提醒。",49);
   At(focus,"查看并安装",20,88,()=>InspectAndInstall(new ControlRequest{action="extension_inspect",id="focus"}),true,121);
   var timer=Card("外部番茄钟",151);
-  Description(timer,"外部计时器到点后，通过本机接口发送事件，桌宠会做出回应。",49);
+  Description(timer,"外部计时器到点后，通过本机接口发送事件，大肥鱼会做出回应。",49);
   At(timer,"查看并安装",20,88,()=>InspectAndInstall(new ControlRequest{action="extension_inspect",id="timer"}),true,121);
   At(timer,"打开示例目录",150,88,OpenExtensionExamples,false,130);
   var tool=Card("本机能力示例",151);
@@ -178,9 +198,17 @@ internal sealed partial class ManagerForm {
   if(extensionApi!=null)extensionApi.Text=state.extensionApiStatus;
   if(extensionStatus!=null&&extensionTab==0&&SelectedExtension!=null){
    var item=SelectedExtension;
-   extensionHealth.Text=!item.enabled?"已停用":item.managedBinding?(item.accountBound?"已绑定账号":"等待绑定账号"):
+   extensionHealth.Text=!item.enabled?"已停用":item.manifest.id=="so1lab.dsh"?
+    (!item.automatic?"请开启自动回应再连接":!item.manifest.permissions.Contains("agent.delegate")?"旧版连接包 · 请从浏览扩展更新":!item.paired?"待配对 · 先点下方配对 DSH":!item.agentOnline?"已配对 · 请在 DSH 关联当前会话":
+     string.IsNullOrEmpty(item.delegateLease)?"已连接 · 等待委派通道":
+     (item.agentRevision?"可读稿和改稿":"仅新任务")+(item.delegateAuto?" · 新任务可自动委派":" · 逐次确认")):
+    item.managedBinding?(item.accountBound?"已绑定账号":"等待绑定账号"):
     item.manifest.kind=="bridge"?(item.paired?"已配对":"等待配对"):"已启用";
    extensionStatus.Text=string.IsNullOrWhiteSpace(item.lastStatus)?"暂无行为记录":item.lastStatus+"  ·  "+item.lastDetail;
+   if(harnessPolicy!=null&&!harnessPolicy.IsDisposed){
+    harnessPolicy.Enabled=!string.IsNullOrEmpty(item.delegateLease);
+    harnessPolicy.Text=item.delegateAuto?"恢复逐次确认":"自动委派…";
+   }
   }
   if(extensionRecords==null)return;
   var records=(state.extensionActivity??new ExtensionActivity[0]).Where(item=>extensionRecords.Tag==null||
@@ -226,11 +254,11 @@ internal sealed partial class ManagerForm {
   if(m.tools!=null&&m.tools.Length>0)text+="\n能力　"+Values(m.tools.Select(tool=>tool.name).ToArray())+"\n安装后可以逐项授权。";
   if(update)text+="\n\n更新自 v"+preview.previousVersion+"，现有配对会撤销。\n新增权限　"+Values(preview.addedPermissions)+
    "\n新增订阅　"+Values(preview.addedSubscriptions)+"\n新增发布　"+Values(preview.addedPublishes);
-  else text+="\n\n安装后可在「已安装」页启用。";
+  else text+=request.id=="dsh"?"\n\n安装并启用后，点击「配对 DSH」授权连接。":"\n\n安装后可在「已安装」页启用。";
   if(MessageBox.Show(this,text,update?"确认扩展更新":"确认安装扩展",MessageBoxButtons.OKCancel,MessageBoxIcon.Information,
       MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
   bool keepEnabled=update&&InstalledExtensions.Any(item=>item.manifest.id==m.id&&item.enabled);
-  var answer=await Exchange(new ControlRequest{action="extension_install",id=preview.ticket,flag=keepEnabled||bind},false);
+  var answer=await Exchange(new ControlRequest{action="extension_install",id=preview.ticket,flag=keepEnabled||bind||request.id=="dsh"},false);
   if(answer!=null&&answer.ok&&!IsDisposed){
    extensionId=m.id;OpenExtensionTab(0);
    if(bind)OpenConnectorBinding(m.id);
@@ -241,6 +269,33 @@ internal sealed partial class ManagerForm {
   if(MessageBox.Show(this,"卸载「"+manifest.name+"」并撤销它的本机配对？","卸载扩展",
       MessageBoxButtons.OKCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
   await Exchange(new ControlRequest{action="extension_remove",id=manifest.id},true);
+ }
+
+ async void PairHarness(){
+  if(MessageBox.Show(this,"允许本机 dsh-so1mate 提醒任务、展示简短回信和接收选项？\n配对文件仅保存在当前 Windows 用户目录。重新配对会撤销旧连接。\n\n下一步在 DSH 说「将本次会话连接到守一桌伴」。",
+   "连接 DeepSeek Harness",MessageBoxButtons.OKCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
+  const string id="so1lab.dsh";
+  var p=await ExtensionRequest<ExtensionPairing>(new ControlRequest{action="extension_pair",id=id});
+  if(p==null||string.IsNullOrEmpty(p.token)){if(!IsDisposed)SetFeedback(p==null?"连接中断。":p.error,true);return;}
+  string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"So1Mate","Bridges");
+  string file=Path.Combine(dir,"dsh.json"),tmp=Path.Combine(dir,Guid.NewGuid().ToString("N")+".tmp");
+  bool saved=false;
+  try{
+   Directory.CreateDirectory(dir);
+   var data=new JavaScriptSerializer().Serialize(new{p.pipe,p.pluginId,p.token,p.apiVersion});
+   File.WriteAllText(tmp,data,new UTF8Encoding(false));
+   if(File.Exists(file))File.Replace(tmp,file,null);else File.Move(tmp,file);
+   saved=true;
+  }catch(Exception error){
+   if(!(error is IOException||error is UnauthorizedAccessException))throw;
+   try{File.Delete(tmp);}catch(IOException){}catch(UnauthorizedAccessException){}
+  }
+  if(!saved){
+   await Exchange(new ControlRequest{action="extension_revoke",id=id},true);
+   if(!IsDisposed)SetFeedback("无法保存 DSH 配对，已撤销本次连接。",true);
+   return;
+  }
+  if(!IsDisposed){await Exchange(new ControlRequest{action="snapshot"},true);SetFeedback("配对已保存，请在 DSH 说「将本次会话连接到守一桌伴」。");}
  }
 
  async void ExportExtensionPairing(ExtensionManifest manifest){
@@ -285,6 +340,10 @@ internal sealed partial class ManagerForm {
    case "events.publish":return "发布自己的事件";
    case "pet.present":return "请求桌宠表现";
    case "tools.provide":return "提供桌宠可调用的能力";
+   case "agent.notify":return "发送任务状态提醒";
+   case "agent.choice":return "接收普通选项的点击结果";
+   case "agent.report":return "显示简短回信";
+   case "agent.delegate":return "接收委托的单条消息并回传文字结果";
    default:return permission;
   }
  }

@@ -97,17 +97,42 @@ namespace Mori {
     if(!VoiceClipReady(h)||!HasCue(h,b.cue)||CatalogState(h.variant,false,memory.Avatar(Settings.avatarId))!="ready")continue;
     var beat=score.beats.FirstOrDefault(x=>x.segment==score.segments[i].id&&x.focusQuote==b.focus);
     if(beat==null)continue;
-    beat.actionId=h.id;beat.gesture="clip";beat.gaze=null;
+    beat.actionId=h.id;beat.gesture="clip";
+    if(!DirectedEyes(b))beat.gaze=null;
     return;
    }
   }
+  // IDs from a replaceable Core are preferences, never permission to unlock a face.
+  bool ValidVoiceFace(GesturePlan plan,string id,string cue){
+   if(plan==null||EmptyCue(id)||!RoleVocabulary.Known(cue)||plan.still||plan.avatarRevision!=gestureAvatarRevision||
+      plan.epoch!=bodyEpoch||Calm(plan)||plan.expressions.Any(h=>h.named||h.requested))return false;
+   var hint=Lookup(plan.expressions,id);
+   return hint!=null&&!hint.explicitFace&&!hint.flatFace&&HasCue(hint,cue)&&AllowedFace(plan,id)!=null;
+  }
+  bool ResolveVoiceFace(GesturePlan plan,PerformanceBeat beat,string id,string faceCue=null){
+   if(beat==null)return false;
+   var cue=string.IsNullOrEmpty(faceCue)?beat.cue:faceCue;
+   if(!ValidVoiceFace(plan,id,cue))return false;
+   beat.expression=id;
+   if(!string.IsNullOrEmpty(faceCue)){
+    plan.faceCues[beat]=cue;
+    if(EmptyCue(beat.tone))beat.tone="catalog";
+   }
+   return true;
+  }
   bool TryMarkedSpeech(ConversationReply r,GesturePlan plan,string prompt,string text,string source){
    var d=DirectiveFor(currentResponse);
+   bool recall=r.bodyRequest=="recall_activity";
+   // A retrospective score has no authority to replay a past action or movement.
+   if(recall&&(d?.beats is not {Length:>0}||!EmptyCue(r.bodyScope)||!EmptyCue(r.actionId)||
+      !EmptyCue(r.actionIntent)||r.describeAction||!EmptyCue(r.postureOp)||r.participation!="act"||
+      d.beats.Any(b=>b==null||b.pinned||!EmptyCue(b.catalogId)||
+       !EmptyCue(b.gesture)&&b.gesture is not ("tilt" or "blink" or "nod" or "lean_forward"))))return false;
    if(d==null||plan==null||plan.still||stageMode!="run"||!MaySpeak||speechPlayer?.options.speechEnabled!=true||
       holdDialoguePose||r.textOnly||TextConstraint(prompt)||r.receiptOnly||r.isCorrection||
       r.company=="quiet"||r.delivery=="quiet"||!EmptyCue(r.intent)||!EmptyCue(r.moveId)||
       !EmptyCue(r.visualEffect)||r.options?.Length>1||
-      (!EmptyCue(r.bodyRequest)&&r.bodyRequest!="perform")||r.text?.Trim()!=text)return false;
+      (!recall&&!EmptyCue(r.bodyRequest)&&r.bodyRequest!="perform")||r.text?.Trim()!=text)return false;
    text=text.Replace("\r\n"," ").Replace('\n',' ').Replace('\r',' ');
    if(d.beats is {Length:>0}){
     if(plan.actions.Any(a=>a.requested&&a.id==r.actionId&&!EmptyCue(r.actionId))||
@@ -115,10 +140,25 @@ namespace Mori {
     var score=SpeechScore(d,text);
     if(score==null||d.beats.Any(b=>!SpeechGestureAllowed(plan,b.gesture)))return false;
     // A conversational score cannot replace a dedicated body request.
-    if(!d.beats.Any(b=>b.pinned)&&(!EmptyCue(r.bodyRequest)||!EmptyCue(r.bodyScope)||!EmptyCue(r.actionId)||
+    if(!recall&&!d.beats.Any(b=>b.pinned)&&(!EmptyCue(r.bodyRequest)||!EmptyCue(r.bodyScope)||!EmptyCue(r.actionId)||
        !EmptyCue(r.actionIntent)||r.describeAction||RequestedSpokenAction(prompt)!=null||RequestedActionSentence(prompt)!=0))return false;
     if(d.beats.Any(b=>!b.pinned&&!EmptyCue(b.gesture)&&(r.actionIntent=="none"||r.participation is "words" or "face")))return false;
-    if(r.participation is not ("words" or "face")&&r.actionIntent!="none")
+    if(!recall&&r.participation!="words"&&!d.beats.Any(b=>b.pinned))
+     for(int i=0;i<d.beats.Length;i++){
+      var b=d.beats[i];
+      if(EmptyCue(b.faceId))continue;
+      var segment=score.segments[i].id;
+      var mark=score.beats.FirstOrDefault(x=>x.segment==segment);
+      if(mark!=null)ResolveVoiceFace(plan,mark,b.faceId,b.faceCue);
+      else if(RoleVocabulary.Known(b.faceCue)){
+       // A facial accent alone is valid. It must not create a body/eye request.
+       var faceOnly=new PerformanceBeat{id="mark-"+(i+1),segment=segment,when="on_show",
+        focusQuote=string.IsNullOrWhiteSpace(b.focus)?null:b.focus};
+       if(ResolveVoiceFace(plan,faceOnly,b.faceId,b.faceCue))
+        score.beats=score.beats.Append(faceOnly).OrderBy(x=>x.segment).ToArray();
+      }
+     }
+    if(!recall&&r.participation is not ("words" or "face")&&r.actionIntent!="none")
      ResolveVoiceClip(score,d.beats,plan);
     return TryStage(new ConversationReply{participation="act",performance=score},plan,text,source,pinned:true,speech:d.beats);
    }
@@ -146,6 +186,8 @@ namespace Mori {
     }
    }
    if(plain)foreach(var beat in draft.beats){beat.cue=null;beat.tone=null;}
+   if(!recall&&r.participation!="words"&&RoleVocabulary.Known(r.faceCue))
+    ResolveVoiceFace(plan,draft.beats.FirstOrDefault(b=>b.focusQuote==word&&b.gesture==gesture),r.expression,r.faceCue);
    return TryStage(new ConversationReply{participation="act",performance=draft,feelingEvent=r.feelingEvent},plan,text,source,pinned:true);
   }
 
@@ -311,6 +353,13 @@ namespace Mori {
       (!EmptyCue(r.actionId)&&r.performance?.version!=2)||r.options?.Length>1||r.describeAction||r.isCorrection){
     Reason("dedicated_path");return;
    }
+   // Validate the optional facial channel against this snapshot. Never infer
+   // a permission from the Core, or replace a specifically requested face.
+   string faceCue=null;
+   if(!string.IsNullOrEmpty(r.faceCue)&&!plan.expressions.Any(h=>h.named||h.requested)){
+    if(ValidVoiceFace(plan,r.expression,r.faceCue))faceCue=r.faceCue;
+    else r.expression=null;
+   }
    // A comparison belongs to the user, not to the model's guesses about a third party.
    bool compared=r.feelingEvent=="compare"&&!string.IsNullOrEmpty(r.feelingQuote)&&prompt.Contains(r.feelingQuote);
    bool repaired=r.feelingEvent=="repair"&&(Feeling?.mode is "jealous" or "irritated"||r.exchangeMode=="settled");
@@ -325,13 +374,19 @@ namespace Mori {
     var scoreArc=ComposeArc(spoken,text,Calm(plan)||r.expressionTone=="comfort",DialoguePosture!="standing",onlyFace);
     var chosenBeat=scoreArc?.beats.FirstOrDefault(b=>b.gesture=="clip");
     if(chosenBeat!=null)chosenBeat.actionId=preferredClip;
+    if(scoreArc!=null&&spoken!=null&&!EmptyCue(r.expression))
+     ResolveVoiceFace(plan,scoreArc.beats.FirstOrDefault(b=>b.cue==spoken.accent),r.expression,faceCue);
     if(scoreArc==null){
-     // Never fall through to a random clip when an anchor is missing.
+     // A stale focus invalidates the gesture. An exact, independently validated
+     // expression may still be used if the emotional cue itself survived.
+     var candidate=Lookup(plan.expressions,r.expression);
      r.participation="words";r.expression=r.scene=r.gestureBeat=null;r.performance=null;
      bool soft=Calm(plan)||r.expressionTone=="comfort"||r.arc.intent=="comfort";
-     string accent=RoleVocabulary.Known(r.arc.accent)?r.arc.accent:r.performanceCue;
+     string accent=faceCue??(RoleVocabulary.Known(r.arc.accent)?r.arc.accent:r.performanceCue);
      if(RoleVocabulary.Known(accent)&&(!soft||SoftCue(accent))){
-      var fallback=PickFace(plan,accent,RoleVocabulary.Tone(accent));
+      var valid=candidate!=null&&!candidate.requested&&!candidate.named&&!candidate.explicitFace&&
+       HasCue(candidate,accent)&&AllowedFace(plan,candidate.id)!=null;
+      var fallback=PickFace(plan,accent,RoleVocabulary.Tone(accent),valid?candidate.id:null);
       if(fallback!=null&&(!soft||HasCue(Lookup(plan.expressions,fallback),accent))){
        r.expression=fallback;r.participation="face";Reason("arc_fallback_face");return;
       }
@@ -374,7 +429,8 @@ namespace Mori {
    if(signal==null&&bodyAllowed)signal=CueOf(preferred)??ToneCue(r.expressionTone);
    if(signal!=null&&!plan.still&&r.actionIntent!="none"&&bodyAllowed&&
       r.expressionTone is not ("firm_decline" or "gentle_decline" or "comfort")&&r.expressionStyle!="subdued"){
-    var pairedFace=PickFace(plan,signal,RoleVocabulary.Tone(signal),compared||repaired?null:r.expression);
+     var lookCue=compared||repaired?signal:faceCue??signal;
+     var pairedFace=PickFace(plan,lookCue,RoleVocabulary.Tone(lookCue),compared||repaired?null:r.expression);
     var pairedMotion=PickMove(plan,signal,face:pairedFace,clipsOnly:true);
     if(pairedMotion!=null){
      r.actionId=pairedMotion.id;r.actionIntent=pairedMotion.variant.intent;r.expression=pairedFace;r.participation="act";
@@ -384,7 +440,7 @@ namespace Mori {
    }
    string face=compared?PickFace(plan,"sour","playful_decline"):
     repaired?PickFace(plan,"relief","gratitude"):null;
-   if(face==null&&signal!=null&&r.participation=="face")face=PickFace(plan,signal,RoleVocabulary.Tone(signal),r.expression);
+   if(face==null&&(faceCue??signal)!=null&&r.participation=="face")face=PickFace(plan,faceCue??signal,RoleVocabulary.Tone(faceCue??signal),r.expression);
    bool expressive=r.expressionTone is "shared_joke" or "playful_decline" or "gratitude" or "surprise" or "embarrassment" or "contained_laughter";
    if(face==null&&expressive&&r.expressionStyle!="subdued"&&!EmptyCue(r.expression))
    {

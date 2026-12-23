@@ -134,7 +134,7 @@ namespace Mori {
     var a=items.Find(x=>x.id==f.id);
     if(a==null)continue;
     Explain(a,f,faces);
-    f.visualFamily=a.family;f.faceCues=a.cues;f.faceContrast=a.contrast;f.faceFlat=a.flat;
+    f.visualFamily=a.family;f.faceCues=CompanionExpressions.RecipeCues(f.id)??a.cues;f.faceContrast=a.contrast;f.faceFlat=a.flat;
     f.faceNote=a.source+(a.flat?"":a.contrast>13?" · 明显":a.contrast>5?" · 适中":" · 轻微");
     if(f.id.StartsWith("preset:",StringComparison.Ordinal)&&a.cues.Length==0)f.faceNote="基础通道";
     if(f.id=="preset:neutral")f.faceNote="自然基准";
@@ -176,6 +176,24 @@ namespace Mori {
    var info=file==null?null:new FileInfo(file);
    return "3/"+(info==null?Application.buildGUID:info.Length+"/"+info.LastWriteTimeUtc.Ticks)+"/"+string.Join("|",faces.Select(x=>x.id));
   }
+  // Built-in silhouette groups work on a first launch without an analysis pass.
+  // They are rotation hints only. Ready state, user tags and the measured cache win.
+  static string BuiltinFaceFamily(string id)=>id switch {
+   "custom:猫猫偷笑" or "custom:一肚子坏水" or "custom:恶作剧得逞" or "blend:side-smile"=>"ink.sly",
+   "custom:Taffy smiles" or "custom:唐笑" or "custom:笑到睁不开" or "blend:squint-smile"=>"ink.beam",
+   "custom:吐舌略略略" or "custom:挤眼大笑" or "blend:knowing-wink" or "blend:mischief-wink"=>"ink.wink",
+   "custom:得意哼哼" or "custom:ClosedSmile" or "blend:trying-not-to-laugh"=>"ink.closed",
+   "custom:傲娇撇嘴" or "custom:气鼓鼓" or "custom:酸溜溜" or "blend:jealous-pout" or "blend:worried-pout"=>"ink.pout",
+   "custom:斜眼打量" or "custom:幽怨盯" or "custom:dislike" or "blend:skeptical" or "blend:mock-offended"=>"ink.glare",
+   "custom:死鱼眼" or "custom:绿豆嫌弃" or "custom:豆豆眼" or "custom:无语黑线"=>"ink.blank",
+   "custom:脸红躲闪" or "custom:偷偷瞄你" or "custom:心虚冒汗" or "blend:embarrassed-smile"=>"ink.avert",
+   "custom:水汪汪" or "custom:可怜巴巴" or "custom:眼泪决堤"=>"ink.tears",
+   "custom:满眼期待" or "custom:元气打气"=>"ink.stars",
+   "custom:SoftSmile" or "blend:shy-smile" or "blend:apologetic" or "blend:soft-sigh"=>"ink.soft",
+   "custom:think" or "blend:ponder-up" or "blend:hesitant"=>"ink.think",
+   "custom:困困半睁眼" or "custom:困到睁不开" or "custom:哈欠连天"=>"ink.sleep",
+   _=>id
+  };
   async void PrepareFaces(string id,List<ExpressionProfile> faces,bool force=false){
    bool builtin=id=="builtin";
    if(!builtin&&!Guid.TryParseExact(id,"N",out _))return;
@@ -186,6 +204,7 @@ namespace Mori {
    if(report.busy)return;
    string folder=builtin?Path.Combine(profileDirectory,"builtin.faces"):memory.AssetPath(id,".faces");
    string cache=Path.Combine(folder,"catalog.json");
+   if(builtin)foreach(var f in faces)f.visualFamily??=BuiltinFaceFamily(f.id);
    if(builtin&&!force&&!File.Exists(cache))return;
    report.busy=true;report.phase="queued";report.done=0;report.notice=null;
    PetBody copy=null;Vrm10Instance vrm=null;

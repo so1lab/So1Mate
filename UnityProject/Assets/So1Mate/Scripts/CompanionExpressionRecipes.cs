@@ -32,23 +32,75 @@ namespace Mori {
    new("embarrassed-smile","尴尬一笑","嘴角轻轻抬起，眉眼带一点为难，适合友善地认领小失误。","embarrassment",("preset:happy",.48f),("preset:sad",.3f),("preset:lookDown",.38f))
   };
 
+  // These IDs are defined by VRM or by this host. An imported custom expression
+  // with a similar display name must never inherit another model's permissions.
+  internal static string[] RecipeCues(string id)=>id switch {
+   "preset:angry"=>new[]{"decline","sour"},
+   "blend:side-smile"=>new[]{"laugh","tease"},
+   "blend:caught-off-guard"=>new[]{"startle","caught","blank"},
+   "blend:apologetic"=>new[]{"decline","comfort","listen"},
+   "blend:soft-sigh"=>new[]{"relief","listen","deadpan"},
+   "blend:worried-pout"=>new[]{"hurt","shy"},
+   "blend:skeptical"=>new[]{"compare","deadpan","decline"},
+   "blend:mock-offended"=>new[]{"decline","tease","sour"},
+   _=>null
+  };
+
+  // Local sub-shapes are never candidates. Each authored native delta splits into
+  // disjoint regions. Equal weights reconstruct the reviewed pose exactly.
+  const string LayerPrefix="custom:__So1MateLayer_";
+  static readonly string[] Regions={"Brow","Eyes","Mouth"};
+  static readonly (string id,float weight)[] SighParts={
+   (LayerPrefix+"Brow_sad",.85f),(LayerPrefix+"Eyes_dislike",.73f),
+   (LayerPrefix+"Mouth_sad",.22f),("preset:blink",.185f),("preset:lookDown",.42f),
+   ("preset:ou",.54f),("preset:oh",.19f)
+  };
+
+  Dictionary<Entry,float> ComposeParts(Recipe recipe){
+   var channels=new Dictionary<Entry,float>();
+   bool sigh=ReviewedFish&&recipe.id=="blend:soft-sigh"&&SighParts.All(p=>byId.ContainsKey(p.id));
+   foreach(var part in sigh?SighParts:recipe.parts){
+    var family=part.id switch{
+     "preset:sad"=>"sad","custom:dislike"=>"dislike","preset:angry"=>"angry","preset:relaxed"=>"relaxed",_=>null
+    };
+    // Fall back as one unit for older rigs and other characters.
+    if(ReviewedFish&&family!=null&&Regions.All(r=>byId.ContainsKey(LayerPrefix+r+"_"+family))){
+     foreach(string region in Regions)channels.Add(byId[LayerPrefix+region+"_"+family],part.weight);
+    }else{
+     if(!byId.TryGetValue(part.id,out var entry))return null;
+     channels.Add(entry,part.weight);
+    }
+   }
+   return channels;
+  }
+
   void AddRecipes(){
+   if(byId.TryGetValue("preset:angry",out var angry))angry.Profile.faceCues=RecipeCues(angry.Profile.id);
    foreach(var recipe in Recipes){
-    if(recipe.parts.Any(part=>!byId.ContainsKey(part.id)))continue;
-    var parts=recipe.parts.ToDictionary(part=>byId[part.id],part=>part.weight);
+    if(ReviewedFish&&RetiredFishExpression(recipe.id))continue;
+    var parts=ComposeParts(recipe);
+    if(parts==null)continue;
     var gaze=parts.Keys.FirstOrDefault(entry=>entry.Key.IsLookAt);
     var profile=new ExpressionProfile{
      id=recipe.id,name=recipe.id.Substring(6),label=recipe.label,description=recipe.description,
-     category="组合",chatMode=GestureChatMode.Auto,recipeTone=recipe.tone
+     category="组合",chatMode=GestureChatMode.Auto,recipeTone=recipe.tone,faceCues=RecipeCues(recipe.id)
     };
-    byId.Add(profile.id,new Entry{Profile=profile,Parts=parts,GazePart=gaze});
+    byId.Add(profile.id,new Entry{Profile=profile,Parts=parts,GazePart=gaze,
+     StageSigh=recipe.id=="blend:soft-sigh"&&parts.Keys.Any(p=>p.Profile.id==LayerPrefix+"Eyes_dislike")});
     Profiles.Add(profile);
    }
   }
 
   static float ChannelWeight(Entry active,Entry physical,float strength){
    if(active.Parts==null)return active==physical?strength:0;
-   return active.Parts.TryGetValue(physical,out var amount)?Mathf.Clamp01(amount*strength):0;
+   if(!active.Parts.TryGetValue(physical,out var amount))return 0;
+   // Share the current fade with clip playback and idle. On a sigh the
+   // downward glance leads the breath. On release, the lips settle first.
+   if(active.StageSigh){
+    bool lip=physical.Key.IsMouth||physical.Profile.id==LayerPrefix+"Mouth_sad";
+    strength=Mathf.SmoothStep(0,1,lip?Mathf.InverseLerp(.4f,1f,strength):Mathf.InverseLerp(0,.8f,strength));
+   }
+   return Mathf.Clamp01(amount*strength);
   }
  }
 }

@@ -124,7 +124,14 @@ namespace Mori {
    if(gripId!=a.grip){EndActivity("superseded");return;}
    if(settlingGrip!=null)return;
    if(a.deadline==0){EndActivity("no_settle");return;}
-   if(perched&&a.phase=="paused"&&a.kind=="window"&&a.window==perchedWindow){
+   if(perched&&a.phase=="paused"&&a.kind=="window"){
+    if(a.window!=perchedWindow||a.process==0||DesktopBridge.SeatOwner(perchedWindow)!=a.process){
+     EndActivity("different_window");return;
+    }
+    if(!desktop.QueryWindow(perchedWindow,out var realBounds)||!TrySeatEdge(realBounds,out _)){
+     EndActivity("window_gone");return;
+    }
+    if(Time.time<seatStarted+seatDuration)return;
     a.fraction=perchFraction;a.resumed=true;
     TransitionActivity(a,"running","placed_on_same_window");return;
    }

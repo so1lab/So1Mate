@@ -14,6 +14,17 @@ namespace Mori {
   public static int BuiltInIndex(string id)=>Array.IndexOf(Files,id);
   readonly Transform root, normal;
   readonly string modelPath;
+  AvatarFinish restingFinish,movingFinish;
+  bool enhanced,subsample;
+  internal void SetFinish(DisplayProfile settings){
+   if(modelPath!=null)return;
+   enhanced=settings!=null&&settings.enhancedAvatar;
+   subsample=enhanced&&settings.msaa>0&&AvatarFinish.SupportsSampleShading;
+   if(enhanced&&restingFinish==null)restingFinish=new AvatarFinish(normal);
+   restingFinish?.Apply(enhanced,subsample);
+   if(enhanced&&movingFinish==null&&avatar!=null)movingFinish=new AvatarFinish(avatar.transform);
+   movingFinish?.Apply(enhanced,subsample);
+  }
   readonly ExpressionPlayback expressionPlayback;
   readonly MotionTransition transition;
   readonly MotionTransition.Rig normalRig;
@@ -83,6 +94,7 @@ namespace Mori {
   }
   public bool Busy {get;private set;}
   public bool ManualBusy=>Busy&&!automatic;
+  internal bool IsTrot=>Walking&&kinetics.AuthoredRun;
   public bool Walking=>automatic&&Playback!=null;
   internal bool LoopingPreview=>Busy&&loopingPreview;
 
@@ -100,9 +112,19 @@ namespace Mori {
   public bool Blending=>transition.Active;
   internal bool RetargetingActive=>MotionVisible&&runtime?.ControlRig!=null&&runtime.VrmAnimation!=null;
   internal CompanionExpressions MotionFace=>MotionVisible?expressions:null;
+  internal Vector3? MotionHeadAim=>MotionVisible?transition.MotionHeadAim:null;
   internal UniHumanoid.Humanoid VisibleHumanoid=>MotionVisible?avatar.Humanoid:normal.GetComponent<Vrm10Instance>().Humanoid;
   internal CompanionTail VisibleTail=>MotionVisible?motionRig.Tail:normalRig.Tail;
-  public void PrepareFrame(){transition.RestoreTargetPose();kinetics?.Restore();fitted?.Restore();seatedPosture?.RestoreHead();}
+  MotionTransition.Pose visibleGait;
+  bool savedGait;
+  public void PrepareFrame(){
+   // Capture the corrected skeleton before Restore removes IK for the next sample.
+   savedGait=MotionVisible&&(transition.Framed||kinetics.enabled&&(kinetics.AuthoredGait||Walking));
+   if(savedGait){
+    visibleGait??=new MotionTransition.Pose(motionRig);
+    visibleGait.Read(motionRig);
+   }
+   transition.RestoreTargetPose();kinetics?.Restore();fitted?.Restore();seatedPosture?.RestoreHead();}
 
   // Only construct the hidden animation rig. Never start a clip or claim a channel.
   internal async void PrepareDialogueRig(){
@@ -118,11 +140,16 @@ namespace Mori {
      if(request!=generation||root==null||avatar!=null){UnityEngine.Object.Destroy(loaded.gameObject);return;}
      if(modelPath==null)loaded.EnablePrefabControlRig();
      CompanionRig.ApplyDesktopMaterials(loaded.transform);
+     if(enhanced){
+      movingFinish=new AvatarFinish(loaded.transform);
+      movingFinish.Apply(true,subsample);
+     }
      auditSampler=loaded.gameObject.AddComponent<MotionAuditSampler>();
 
 
      var tail=CompanionTail.Bind(loaded);
      motionRig=new MotionTransition.Rig(loaded.Humanoid,tail);
+     transition.BindMotionHead(motionRig,loaded.transform);
      seatedPosture=loaded.gameObject.AddComponent<SeatedPosture>();
      seatedPosture.Bind(loaded.Humanoid,loaded.transform,fit);
      if(modelPath!=null){
@@ -131,7 +158,7 @@ namespace Mori {
      }
      runtime=loaded.Runtime;
      if(runtime.ControlRig==null)throw new InvalidOperationException("VRMA playback requires a control rig");
-     expressions=new CompanionExpressions(loaded);
+     expressions=new CompanionExpressions(loaded,builtIn:modelPath==null);
      facing=CompanionRig.CreateFacingPivot(loaded.transform,null);
      SetFacing(facingDegrees);
      facing.SetParent(root,false);
@@ -157,7 +184,7 @@ namespace Mori {
   }
 
   public async void Play(int index,Action<string> notice,string auditDirectory=null,bool automaticWalk=false,
-      string customPath=null,float speed=1,int repetitionsOverride=0,bool danceTail=false,bool loopPreview=false,Action<string> onFinish=null,bool restSequence=false,bool softSeat=false,Action onStarted=null,string label=null,string intent=null){
+      string customPath=null,float speed=1,int repetitionsOverride=0,bool danceTail=false,bool loopPreview=false,Action<string> onFinish=null,bool restSequence=false,bool softSeat=false,Action onStarted=null,string label=null,string intent=null,string packKey=null,bool dialogue=false){
    var previous=finished;finished=onFinish;previous?.Invoke("interrupted");
    int request=++generation;
    Playback=null;
@@ -175,7 +202,7 @@ namespace Mori {
     using var importer=new VrmAnimationImporter(data);
     var instance=await importer.LoadAsync(new ImmediateCaller());
     if(request!=generation){UnityEngine.Object.Destroy(instance.gameObject);return;}
-    var lastVisible=new MotionTransition.Pose(MotionVisible?motionRig:normalRig);
+    var lastVisible=savedGait?visibleGait:new MotionTransition.Pose(MotionVisible?motionRig:normalRig);
     ClearClip();
     if(auditDirectory!=null)
      auditSampler.Audit=new MotionPoseAudit(avatar.Humanoid,Path.Combine(auditDirectory,clipId+".csv"));
@@ -205,8 +232,8 @@ namespace Mori {
     state.speed=speed;
     state.wrapMode=automaticWalk||loopPreview&&authoredLoop||!loopPreview&&repetitions>1?WrapMode.Loop:WrapMode.ClampForever;
     Playback=state;
-    kinetics.Begin(index,clipId,state,automaticWalk);
-    hem.Guard=automaticWalk||index==1||clipId=="VRMA_Focus_Jog"||restSequence||softSeat;
+    kinetics.Begin(index,packKey??clipId,state,automaticWalk);
+    hem.Guard=kinetics.AuthoredGait||automaticWalk||index==1||clipId=="VRMA_Focus_Jog"||restSequence||softSeat;
     fitted?.Begin(index,label,intent,automaticWalk,restSequence||softSeat||danceTail||index==18,state);
     if(softSeat)seatedPosture.Play(state);
     if(holdAndBlend){
@@ -214,9 +241,10 @@ namespace Mori {
      previewBlendSeconds=Mathf.Min(hold>0?.32f:EnterSeconds,previewCycleSeconds*.45f);
      nextPreviewLoop=Time.time+previewCycleSeconds;
     }
-    tailDriver?.Begin(clipId,state,lastVisible.HasTail?lastVisible.TailRotation:Quaternion.identity,danceTail,restSequence);
+    tailDriver?.Begin(automaticWalk&&kinetics.AuthoredGait?(kinetics.AuthoredRun?"VRMA_Focus_Jog":"Walk_Loop"):clipId,state,lastVisible.HasTail?lastVisible.TailRotation:Quaternion.identity,danceTail,restSequence);
     if(tailFloor!=null){tailFloor.RestSequence=restSequence;tailFloor.enabled=true;}
-    transition.Begin(lastVisible,motionRig,EnterSeconds);
+    transition.Begin(lastVisible,motionRig,EnterSeconds,
+     dialogue&&!automaticWalk&&!loopPreview&&!restSequence&&!softSeat&&!danceTail&&index!=18);
     if(automaticWalk)Debug.Log("Autonomous locomotion: "+clipId);
     Debug.Log("Desktop motion: "+clipId);
     onStarted?.Invoke();
@@ -271,7 +299,7 @@ namespace Mori {
    loopingPreview=false;
    InSeatLoop=false;
    Playback=null;nextPreviewLoop=float.PositiveInfinity;
-   var lastVisible=MotionVisible?new MotionTransition.Pose(motionRig):null;
+   var lastVisible=savedGait?visibleGait:MotionVisible?new MotionTransition.Pose(motionRig):null;
    ClearClip();
    if(facing!=null)facing.gameObject.SetActive(false);
    normal.gameObject.SetActive(true);
@@ -280,6 +308,10 @@ namespace Mori {
   }
 
   void ClearClip(){
+   // Transition retains this pose until the mix ends. Never reuse it in-place.
+   if(savedGait)visibleGait=null;
+   savedGait=false;
+   transition.ReleaseFraming();
    if(runtime!=null)runtime.VrmAnimation=null;
    kinetics?.End();
    if(hem!=null)hem.Guard=false;

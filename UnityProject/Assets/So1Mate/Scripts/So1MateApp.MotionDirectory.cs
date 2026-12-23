@@ -153,7 +153,7 @@ namespace Mori {
      bool grouped=GestureMemory.IsActionRole(hint.role);
      lastChatMotion=hint.id;nextChatMotion=UnityEngine.Time.time+(grouped?2.4f:5);lastChatMotionUntil=UnityEngine.Time.time+15;
      if(grouped)recentRoleMotions[hint.id]=UnityEngine.Time.time+35;
-    });
+    },dialogue:true);
    if(!started){if(activeDialogueClip==response)activeDialogueClip=null;SetGestureReceipt(response,"skipped");}
    return started;
   }

@@ -16,6 +16,9 @@ namespace Mori {
   [Serializable] sealed class GestureHint {
    public string id,label,name,description,mode,state,role;
    public string[] tones,cues;
+   public string visualFamily;
+   public bool explicitFace,flatFace,binaryFace;
+   public PetMemory.ActingCard acting;
    public bool requested,named;
    internal bool keepPosition;
    public MotionCapabilityView variant;
@@ -32,6 +35,9 @@ namespace Mori {
 
   int bodyEpoch;
   sealed class GesturePlan {
+   public GrowthRank[] faceRanks;
+   // Only the validated beat in this turn can carry a separate facial cue.
+   public readonly Dictionary<PerformanceBeat,string> faceCues=new();
    public int epoch;
    public int avatarRevision;
    public bool still;
@@ -109,14 +115,21 @@ namespace Mori {
     string state=plan.still?"asked_to_keep_still":cue.Blocks(entry.id,entry.intent,entry.label)?"excluded_by_user":CatalogState(entry,requested,avatar);
     var hint=new GestureHint{keepPosition=cue.KeepPosition||cue.Still||StayPut.IsMatch(prompt),id=entry.id,label=entry.label,description=state=="ready"?entry.description:null,mode=memory.Action(entry.id)?.chatMode??GestureChatMode.Context,
      state=state,requested=requested,role=entry.role,variant=entry,cues=RoleVocabulary.Move(entry)};
-    if(state=="ready")entry.preferred=CatalogPreferred(avatar,entry);
+    if(state=="ready"){
+     entry.preferred=CatalogPreferred(avatar,entry);
+     hint.acting=memory.ActingFor(entry.id);
+     if(hint.acting?.cues is {Length:>0}&&entry.description?.Contains("[cue:")!=true)
+      hint.cues=hint.acting.cues.Where(RoleVocabulary.Known).Distinct().Take(4).ToArray();
+    }
     (state=="ready"?plan.actions:plan.unavailableActions).Add(hint);
    }
    foreach(var candidate in pet.Expressions.Profiles.Select(skill=>(skill,score:GestureMemory.Match(skill,cue))).OrderByDescending(x=>x.score).ThenByDescending(x=>x.skill.category=="组合")){
     var skill=candidate.skill;
     bool requested=cue.RequestsSkill(candidate.score);
     string state=ChatExpressionState(skill,requested,cue);
-    var hint=new GestureHint{id=skill.id,label=skill.label,name=skill.name,description=state=="ready"?skill.description:null,mode=skill.chatMode,state=state,requested=requested,tones=GestureMemory.CatalogTones(skill),cues=RoleVocabulary.Face(skill)};
+    var hint=new GestureHint{id=skill.id,label=skill.label,name=skill.name,description=state=="ready"?skill.description:null,mode=skill.chatMode,state=state,requested=requested,tones=GestureMemory.CatalogTones(skill),cues=RoleVocabulary.Face(skill),
+     visualFamily=skill.visualFamily??(Settings.avatarId=="builtin"?BuiltinFaceFamily(skill.id):null),
+     explicitFace=NeedsFaceChoice(skill.id),flatFace=skill.faceFlat,binaryFace=skill.binary};
     (state=="ready"?plan.expressions:plan.unavailableExpressions).Add(hint);
    }
    return plan;
@@ -239,7 +252,8 @@ namespace Mori {
     tone=reply.expressionStyle=="playful"?"playful_decline":"firm_decline";
    if(preferred?.requested==true)return preferred.id;
    if(!plan.still&&!Calm(plan)&&tone is not ("firm_decline" or "gentle_decline" or "comfort")){
-    string cue=RoleVocabulary.Known(reply.performanceCue)?reply.performanceCue:
+    string cue=ValidVoiceFace(plan,reply.expression,reply.faceCue)?reply.faceCue:
+     RoleVocabulary.Known(reply.performanceCue)?reply.performanceCue:
      CueOf(Lookup(plan.actions,reply.actionId))??ToneCue(tone)??CueOf(preferred);
     if(cue!=null){
      var choice=PickFace(plan,cue,tone,preferred?.id);
@@ -247,7 +261,7 @@ namespace Mori {
     }
    }
    var palette=GestureMemory.ExpressionsForTone(tone);
-   if(palette==null)return reply.expression;
+   if(palette==null)return pet.Expressions.ReviewedFish?preferred?.id:reply.expression;
    if(preferred?.requested==true)return preferred.id;
 
    bool rotate=RotateDialogueFace(tone);
@@ -255,7 +269,7 @@ namespace Mori {
    var candidates=palette.Concat(plan.expressions.Where(item=>item.tones?.Contains(tone)==true).Select(item=>item.id)).Distinct()
     .Where(id=>{
      var face=pet.Expressions.Find(id);
-     return plan.expressions.Any(item=>item.id==id)&&face!=null&&ChatExpressionState(face,false,plan.cue)=="ready";
+     return (!NeedsFaceChoice(id)||id==preferred?.id)&&plan.expressions.Any(item=>item.id==id)&&face!=null&&ChatExpressionState(face,false,plan.cue)=="ready";
     }).ToArray();
 
    if(preferred!=null&&candidates.Contains(preferred.id)&&(!rotate||Time.time-LastUsed(preferred.id)>24))return preferred.id;
@@ -274,7 +288,9 @@ namespace Mori {
     response.expressionResult=string.IsNullOrEmpty(expression)?"none":"skipped";
    }
    var choice=plan.actions.Find(item=>item.id==actionId);
-   if(choice?.variant!=null&&CatalogState(choice.variant,choice.requested,memory.Avatar(Settings.avatarId),choice.named)=="ready")
+   bool blocked=AcceptedSchedule?.allowGesture==false&&(choice?.requested!=true||AcceptedSchedule.focus is "listen" or "contact" or "manual");
+   if(blocked&&actionId!=null&&response!=null)response.bodyReason=AcceptedSchedule?.reason;
+   if(!blocked&&choice?.variant!=null&&CatalogState(choice.variant,choice.requested,memory.Avatar(Settings.avatarId),choice.named)=="ready")
     result=StartCatalogMotion(choice,response);
    if(actionId!=null&&response?.actionResult=="skipped")SetGestureReceipt(response,"skipped");
    var facialChoice=plan.expressions.Find(item=>item.id==expression);

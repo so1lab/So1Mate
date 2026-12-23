@@ -20,7 +20,15 @@ namespace Mori {
    public string[] aliases;
    public bool optional;
   }
+  [Serializable] internal sealed class ActingCard {
+   public string[] cues;
+   public string family,edition;
+   public int strength,millis,attack;
+  }
+  readonly Dictionary<string,ActingCard> actingCards=new(StringComparer.OrdinalIgnoreCase);
+  internal ActingCard ActingFor(string id)=>id!=null&&actingCards.TryGetValue(id,out var card)?card:null;
   sealed class Clip {
+   public ActingCard acting;
    public ActionProfile action;
    public string sha256,kind,section;
    public string[] aliases;
@@ -149,6 +157,7 @@ namespace Mori {
      if(Array.IndexOf(aliases,hash)>=0)match.packUseNormalized=true;
     }
     if(!File.Exists(original)||match.packUseNormalized)bundledClips[match.id]=paths[key];
+    if(clip.acting!=null)actingCards[match.id]=clip.acting;
     knownMotions[clip.sha256]=match;
     foreach(var alias in aliases)knownMotions[alias]=match;
    }

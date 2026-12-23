@@ -390,7 +390,7 @@ class Superseded(Exception):
 
 
 class FrameGate:
-    # faster-qwen3-tts emits PCM only every 7/8 codes. Check between graph
+    # faster-qwen3-tts emits PCM only every 5–8 codes. Check between graph
     # replays so a corrected draft can take over after just one code. Never
     # interrupt a replay or run two generations against the shared KV cache.
     def __init__(self, graph, seq):
@@ -470,17 +470,26 @@ def run():
     warm = len(sys.argv)>3 and sys.argv[3] in allowed
     if warm and not latest:
         send("priming")
+        # Only full, consecutive PCM packets predict sustained service.
+        # Measure the actual codec (including GPU-to-CPU transfer), not
+        # graph capture, prompt setup, or a truncated tail.
+        probe, previous = [], None
         with torch.inference_mode():
             got_pcm=False
             stream=voice_stream(model, refs, designed, sys.argv[3],
-                    text="你好。", language="Chinese", chunk_size=8, max_new_tokens=48,
+                    text="你好，听得到吗？", language="Chinese", chunk_size=6, max_new_tokens=18,
                     instruct=None, temperature=.75)
             for pcm, rate, _ in current_stream(0, stream):
                 got_pcm |= rate==24000 and np.size(pcm)>0
+                if rate==24000 and np.size(pcm)==6*1920:
+                    stamp=time.perf_counter()
+                    if previous is not None:
+                        probe.append(round((stamp-previous)*1000))
+                    previous=stamp
             if not latest and not got_pcm:
                 raise RuntimeError("empty priming stream")
         if not latest:
-            send("primed")
+            send("primed",probeMs=max(probe,default=0))
     alignment.join()
     timing = timings[0] if timings else None
     locator = FocusWorker(timing) if timing is not None else None
@@ -517,7 +526,9 @@ def run():
                 raise ValueError("invalid request")
             begin = time.perf_counter()
             session, gate = gated_model(model, seq)
-            frames = 7 if msg.get("packetFrames")==7 else 8
+            frames = msg.get("packetFrames")
+            if type(frames) is not int or frames not in (5,6,7,8):
+                frames = 8
             if msg.get("prepare") and locator is not None:
                 draft = DraftFocus(seq, text, locator, frames)
             with torch.inference_mode():

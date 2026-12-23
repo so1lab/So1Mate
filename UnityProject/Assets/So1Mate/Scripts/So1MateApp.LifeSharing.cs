@@ -28,7 +28,7 @@ namespace Mori {
   bool ShareBudget=>Settings.shareRetryUtc<=DateTime.UtcNow.Ticks&&
    (Settings.shareAttemptDay!=ShareDay||Settings.shareAttempts<4)&&!Settings.shareAwaiting&&Settings.shareNextUtc<=DateTime.UtcNow.Ticks&&
    (Settings.shareDay!=ShareDay||Settings.shareCount<2);
-  bool ShareMoment=>AttentionNow?.hush!=true&&!LifeQuiet&&!LifeEngaged&&activity==null&&living==null&&FreeToRoam&&
+  bool ShareMoment=>CoordinatorAllowsShare&&AttentionNow?.hush!=true&&!LifeQuiet&&!LifeEngaged&&activity==null&&living==null&&FreeToRoam&&
    PresentationNow.AutomaticReaction&&!SocialGaze&&!dragging&&mind.State=="Idle"&&
    !session.WaitingForReply&&!CanRetryChat&&operationSuggestion==null&&memorySuggestion==null&&
    Time.time>=speechUntil&&desktopObservation is {fullscreen:false,idleSeconds:>=5}&&

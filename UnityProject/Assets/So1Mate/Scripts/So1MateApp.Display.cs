@@ -29,6 +29,8 @@ namespace Mori {
    Application.targetFrameRate=settings.targetFps;
    QualitySettings.antiAliasing=settings.msaa;
    camera3d.allowMSAA=settings.msaa>0;
+   motions?.SetFinish(settings);
+   portraitMotions?.SetFinish(settings);
    portraitLight.intensity=DisplayLight(memory.Avatar(Settings.avatarId).light);
    displayRefreshRate=(float)Screen.currentResolution.refreshRateRatio.value;
    OnDemandRendering.renderFrameInterval=1;
@@ -72,6 +74,8 @@ namespace Mori {
   float DisplayBaseRate()=>Settings.display.sync&&displayRefreshRate>0?displayRefreshRate:Settings.display.targetFps;
 
   DisplayRuntime CurrentDisplay()=>new DisplayRuntime{
+   voiceReady=speechPlayer?.Ready==true,voiceFirstMs=speechPlayer?.LastWorkerMs??0,
+   voiceFrames=speechPlayer?.LastPacketFrames??0,voiceUnderruns=speechPlayer?.Underruns??0,
    fps=measuredDisplayFps,refreshRate=displayRefreshRate,width=Screen.width,height=Screen.height,
    targetFps=Mathf.RoundToInt(DisplayBaseRate()/OnDemandRendering.renderFrameInterval),
    renderInterval=OnDemandRendering.renderFrameInterval,msaa=QualitySettings.antiAliasing,synced=QualitySettings.vSyncCount>0

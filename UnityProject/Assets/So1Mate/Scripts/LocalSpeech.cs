@@ -10,7 +10,7 @@ namespace Mori {
  internal sealed class LocalSpeech : IDisposable {
   [Serializable] internal class Options { public bool speechEnabled;public string speechSpeaker="Spark";public int speechVolume=65;public string speechResidency="smart"; }
   [Serializable] class Request { public int seq,anchor,packetFrames;public string speaker,text,style,pace,focus;public bool prepare,locate,ackDraft; }
-  [Serializable] class Response { public string kind,pcm;public int seq,workerMs,decodeMs; }
+  [Serializable] class Response { public string kind,pcm;public int seq,workerMs,decodeMs,probeMs; }
   // One silent, short-lived candidate. No AudioSource or receipt until Speak adopts it.
   sealed class Draft {
    internal string text,speaker,style,pace;
@@ -19,6 +19,14 @@ namespace Mori {
    internal float expires;
    internal readonly System.Collections.Generic.List<float[]> chunks=new System.Collections.Generic.List<float[]>();
    internal int samples;
+   // A following clause may fill its own silent PCM clip. No source,
+   // current cursor, visemes or receipts are bound before adoption.
+   internal AudioClip reserved;
+   internal bool join;
+   internal void DropClip(){
+    if(reserved!=null)UnityEngine.Object.Destroy(reserved);
+    reserved=null;
+   }
    internal bool complete,voiced,accepted;
    internal bool Matches(string line,string voice,string mood,string speed)=>
     text==line&&speaker==voice&&style==mood&&pace==speed&&Time.realtimeSinceStartup<expires;
@@ -75,7 +83,26 @@ namespace Mori {
   readonly string root,script;
   Process worker;
   int generation,written,onset,anchorSample;
-  int reliablePairs,packetFrames,packets;
+  int reliablePairs,packetFrames,packets,fastFrames,quickPairs;
+  float lastSupplyAt;
+  internal int LastWorkerMs{get;private set;}
+  internal int LastPacketFrames{get;private set;}
+  // A code is 80 ms of speech. Keep 100 ms for low water plus
+  // scheduling margin. A slow sample drops the short-packet tier immediately.
+  internal static int FastTier(float seconds,int frames,int stable){
+   if(seconds<.02f||frames<5||frames>8)return 0;
+   float perCode=seconds/frames;
+   if(stable>=2&&perCode<=.050f)return 5;
+   return perCode<=.054f?6:0;
+  }
+  internal static int StartSamples(int frames,bool resuming,bool measured){
+   if(!resuming&&measured&&frames is 5 or 6)return SpeechMouth.Rate*frames*8/100;
+   return SpeechMouth.Rate/2;
+  }
+  internal static int StreamSize(int fast,int pairs,int misses,float age){
+   if(misses!=0||age>15)return 8;
+   return fast is 5 or 6?fast:PacketSize(pairs,0);
+  }
   float sentAt,firstPacket,lastPairGap,pairAt,packetGuard,firstDecode;
   const float LowWater=.10f;
   // At 12.5 codes/s seven frames yield 560 ms. Leave the same 100 ms
@@ -104,7 +131,11 @@ namespace Mori {
    // Keep the conservative estimate below for legacy or partial packets.
    if(decode>0&&decode<=first+.025f){
     float supply=Mathf.Max(decode,Mathf.Min(prior,decode+.03f));
-    return Mathf.Clamp(supply+LowWater+.05f-span+3*Mathf.Max(0,supply-span),0,.26f);
+    // The second chunk can take substantially longer than an isolated
+    // first decode on the small tiers. Ramp in a modest reserve near
+    // two thirds utilization. Already prepared time counts towards it.
+    float jitter=frames<7?Mathf.Clamp01((decode/span-.60f)/.07f)*.16f:0;
+    return Mathf.Clamp(Mathf.Max(jitter,supply+LowWater+.05f-span+3*Mathf.Max(0,supply-span)),0,.26f);
    }
    if(first<=span+.07f)return 0;
    if(prior>0&&prior<span-LowWater&&first<=span+.12f)return 0;
@@ -129,22 +160,51 @@ namespace Mori {
   void ObserveChunk(float now,Response packet){
    if(++packets==1){
     firstPacket=now;
+    LastWorkerMs=packet.workerMs;
+    LastPacketFrames=packetFrames;
     firstDecode=packet.decodeMs>0&&packet.decodeMs<=packet.workerMs&&FullPacket(packetFrames,packet.pcm)
       ?packet.decodeMs*.001f:0;
     packetGuard=PacketGuard(packetFrames,now-sentAt,now-pairAt<15?lastPairGap:0,firstDecode);
     // Leave extra headroom on slow decoders. Buffered drafts and fully
     // synthesized utterances still start immediately via BufferWait.
-    if(firstDecode+LowWater>=packetFrames*.08f-.075f)
+    if(packetFrames<7&&(firstDecode<=0||firstDecode>packetFrames*.054f)){
+     fastFrames=quickPairs=0;
+    }
+    if(firstDecode+LowWater>=packetFrames*.08f-(packetFrames<7?.025f:.075f))
      packetGuard=Mathf.Max(packetGuard,Underruns>0?.18f:.12f);
     Trace($"packet {packetFrames} first {(now-sentAt)*1000:F0}ms worker={packet.workerMs}ms decode={packet.decodeMs}ms guard={packetGuard*1000:F0}ms");
    }else if(packets==2){
     if(!FullPacket(packetFrames,packet.pcm))return;
+    float gap=now-firstPacket;
+    // Drafts can be delivered together after a stall. Such observations
+    // do not establish that the GPU can sustain a smaller buffer.
+    if(gap>=.02f&&firstDecode>0){
+     var cost=Mathf.Max(gap,firstDecode);
+     quickPairs=cost<=packetFrames*.050f?Math.Min(2,quickPairs+1):0;
+     fastFrames=FastTier(cost,packetFrames,quickPairs);
+     // On a cold GPU the first decode includes clock ramp. Only admit
+     // six codes when the next measured gap confirms sustainable output.
+     if(fastFrames==0&&firstDecode<=packetFrames*.059f&&gap<=packetFrames*.054f)
+      fastFrames=6;
+     lastSupplyAt=now;
+    }else fastFrames=quickPairs=0;
     reliablePairs=PairQuality(reliablePairs,now-firstPacket,packetFrames,firstDecode);
     if(now-firstPacket>=.02f){lastPairGap=now-firstPacket;pairAt=now;}
     Trace($"packet {packetFrames} next {(now-firstPacket)*1000:F0}ms");
    }
   }
   int lastCursor;
+  // Only read synchronously by the speech-ended callback. The cursor may
+  // already be past the written PCM after a Unity frame hitch.
+  internal float QuietAtEnd {get;private set;}
+  internal static float PlayedQuiet(float[] pcm,int count,int cursor){
+   if(pcm==null||count<=0||count>pcm.Length||cursor<count)return 0;
+   int rate=SpeechMouth.Rate;
+   int i=count,stop=Math.Max(0,count-rate/4);
+   // Never remove samples or search across an interior consonant.
+   while(i>stop&&Mathf.Abs(pcm[i-1])<=.001f)i--;
+   return Math.Min(.5f,(cursor-i)/(float)rate);
+  }
   float progressAt;
   bool started;
   internal Action<string,int,int> Ended;
@@ -221,7 +281,7 @@ namespace Mori {
    if(worker!=null)return;
    if(!Installed){Error="未安装本地 Qwen3-TTS 语音包。";return;}
    Error=null;Ready=warmed=false;retryAt=0;exitSeenAt=-1;loadingSince=Time.realtimeSinceStartup;
-   reliablePairs=0;lastPairGap=packetGuard=0;
+   reliablePairs=fastFrames=quickPairs=LastWorkerMs=LastPacketFrames=0;lastPairGap=packetGuard=lastSupplyAt=0;
    Advance("starting",loadingSince);
    try{
     int hostPid;
@@ -256,7 +316,7 @@ namespace Mori {
    }catch(Exception){Fail();}
   }
   void Write(string text,string style=null,string pace=null,int anchor=0,string focus=null,bool prepare=false){
-   packets=0;sentAt=Time.realtimeSinceStartup;packetFrames=PacketSize(reliablePairs,Underruns);
+   packets=0;sentAt=Time.realtimeSinceStartup;packetFrames=StreamSize(fastFrames,reliablePairs,Underruns,sentAt-lastSupplyAt);
    Send(new Request{seq=++generation,text=text,speaker=Speaker,style=style,pace=pace,anchor=anchor,focus=focus,prepare=prepare,ackDraft=prepare,packetFrames=packetFrames});
   }
   void Send(Request req){
@@ -272,8 +332,8 @@ namespace Mori {
   }
   // The caller has released the current word locator. Only lend the worker
   // to a following segment when the current audio can finish entirely locally.
-  internal bool PrepareNext(SpeechBeat next){
-   if(next==null||!Ready||draft!=null||Busy&&(!started||!complete||!Audible||
+  internal bool PrepareNext(SpeechBeat next,bool sealedLead=false){
+   if(next==null||!Ready||draft!=null||Busy&&(!started||!complete||(!Audible&&!sealedLead)||
       paused||anchorPending||attachFocus||Remaining<=0))return false;
    bool prepared=PrepareDraft(next.text?.Trim(),next.style,next.pace,next);
    if(prepared&&Busy)Trace($"next segment preparing with {Remaining:F3}s left");
@@ -285,15 +345,16 @@ namespace Mori {
     CancelPreparation();return false;
    }
    if(draft!=null&&draft.seq==generation&&draft.segment==segment&&draft.Matches(text,Speaker,style,pace))return true;
+   draft?.DropClip();
    draft=new Draft{text=text,speaker=Speaker,style=style,pace=pace,segment=segment,expires=Time.realtimeSinceStartup+30f};
    try{Write(text,style,pace,prepare:true);draft.seq=generation;return true;}
    catch(Exception){CancelPreparation();return false;}
   }
   // A later segment must be revealed by the same score. Matching text alone
   // cannot adopt it. Speak still rechecks its voice, wording, pace and expiry.
-  internal void RevealSegment(SpeechBeat segment,Action speak){
+  internal void RevealSegment(SpeechBeat segment,Action speak,bool joined=false){
    if(draft!=null){
-    if(segment!=null&&draft.segment==segment)draft.segment=null;
+    if(segment!=null&&draft.segment==segment){draft.segment=null;draft.join=joined&&!segment.pinned;}
     else CancelPreparation();
    }
    try{speak();}
@@ -301,15 +362,15 @@ namespace Mori {
   }
   internal void CancelPreparation(){
    if(draft==null)return;
-   draft=null;
+   draft.DropClip();draft=null;
    if(worker!=null)try{Write("");}catch(Exception){}
   }
   internal void Speak(string text,string style="neutral",string pace=null,int anchor=0,string focus=null){
    if(Busy)Stop();
-   var candidate=draft;draft=null;
-   Wake();if(worker==null)return;
+   Wake();if(worker==null){CancelPreparation();return;}
    reference=voices?.For(Speaker);
    if(reference==null||reference.Length!=5*SpeechMouth.Features){Fail();return;}
+   var candidate=draft;draft=null;
    Busy=true;requestedAt=lastPacket=Time.realtimeSinceStartup;
    Style=style;focusFloor=focusSample=onset=anchorSample=-1;anchorPending=anchor>0;
    try{
@@ -318,20 +379,32 @@ namespace Mori {
      Trace(candidate.complete?"prepared audio hit":"prepared stream adopted");
      attachFocus=true;lateFocus=focus;
      if(candidate.accepted)SendFocus();
-     foreach(var pcm in candidate.chunks)Append(pcm);
+     bool reserved=candidate.reserved!=null;
+     if(reserved){source.clip=candidate.reserved;candidate.reserved=null;}
+     foreach(var pcm in candidate.chunks)Append(pcm,reserved);
      complete=candidate.complete;
      PreparationHits++;
+     // Speak was authorized and the new text has now been exposed. Arm an
+     // eligible prepared clause on this frame rather than waiting for Update
+     // again. A stalled render no longer adds an entire frame to the silence.
+     if(candidate.join&&onset>=0&&written>0&&!Playing){
+      source.volume=Mathf.Clamp01(options.speechVolume*.01f);
+      if(StartBuffered(Time.realtimeSinceStartup,written))Trace("joined on reveal");
+     }
     }else Write(text,style,pace,anchor,focus);
    }catch(Exception){Fail();}
+   finally{candidate?.DropClip();}
   }
   void ResetAudio(string state){
    if(Busy){
     int total=complete&&onset>=0?written-onset:0;
     int played=started&&onset>=0?Math.Max(0,Math.Min(written,Math.Max(lastCursor,Cursor))-onset):0;
+    QuietAtEnd=state=="completed"&&started&&complete?PlayedQuiet(buffer,written,Cursor):0;
     Busy=false;
     try{Ended?.Invoke(state,played,total);}
     catch(Exception e){Debug.LogWarning("Speech receipt: "+e.GetType().Name);}
    }
+   QuietAtEnd=0;
    source.Stop();
    if(source.clip!=null){var clip=source.clip;source.clip=null;UnityEngine.Object.Destroy(clip);}
    mouth.Clear();focusFloor=focusSample=onset=-1;lastCursor=written=0;started=paused=complete=attachFocus=false;lateFocus=null;
@@ -357,6 +430,10 @@ namespace Mori {
    if(packet.kind!="chunk"||draft.complete){CancelPreparation();return;}
    try{
     var pcm=Decode(packet.pcm,draft.samples);
+    if(draft.segment!=null){
+     draft.reserved??=AudioClip.Create("Prepared clause",buffer.Length,1,SpeechMouth.Rate,false);
+     if(!draft.reserved.SetData(pcm,draft.samples))throw new InvalidOperationException();
+    }
     draft.voiced=draft.voiced||Array.Exists(pcm,x=>Mathf.Abs(x)>.012f);
     draft.chunks.Add(pcm);draft.samples+=pcm.Length;
    }catch(Exception){CancelPreparation();}
@@ -368,7 +445,7 @@ namespace Mori {
    if(!string.IsNullOrEmpty(lateFocus))Send(new Request{seq=generation,text="",locate=true,focus=lateFocus});
    attachFocus=false;lateFocus=null;
   }
-  void Append(float[] pcm){
+  void Append(float[] pcm,bool reserved=false){
    // Ignore lead-in silence for the first gesture. Keep the unmodified PCM for lip analysis.
    if(onset<0){
     int first=Array.FindIndex(pcm,x=>Mathf.Abs(x)>.012f);
@@ -380,7 +457,7 @@ namespace Mori {
     SendFocus(); // Compatibility with workers without the draft acknowledgement.
    }
    if(source.clip==null)source.clip=AudioClip.Create("Local speech",buffer.Length,1,SpeechMouth.Rate,false);
-   if(!source.clip.SetData(pcm,written))throw new InvalidOperationException();
+   if(!reserved&&!source.clip.SetData(pcm,written))throw new InvalidOperationException();
    Array.Copy(pcm,0,buffer,written,pcm.Length);written+=pcm.Length;
   }
   // Seek over digital padding only on the initial start. Keep every sample in
@@ -398,6 +475,35 @@ namespace Mori {
    if(!sealedClip)skip=Math.Min(skip,available-rate*640/1000);
    return skip>=rate/50?skip:0;
   }
+  // Only digital lead-in guaranteed to survive LeadPadding may contribute
+  // to a conversational breath. Do not delete, fade, or concatenate audio.
+  internal static float SafeLead(float[] pcm){
+   if(pcm==null)return 0;
+   int i=0,limit=Math.Min(pcm.Length,SpeechMouth.Rate*80/1000);
+   while(i<limit&&Mathf.Abs(pcm[i])<=.0005f)i++;
+   return i/(float)SpeechMouth.Rate;
+  }
+  internal float PreparedLead(SpeechBeat next){
+   if(next==null||next.pinned||draft==null||draft.segment!=next||draft.seq!=generation||
+      !draft.voiced||draft.chunks.Count==0||!draft.Matches(next.text?.Trim(),Speaker,next.style,next.pace))return 0;
+   return SafeLead(draft.chunks[0]);
+  }
+  // Both adoption and normal playback must observe the same buffer reserve.
+  bool StartBuffered(float now,int left){
+   if(started&&!paused||Playing||!complete&&left<StartSamples(packetFrames,paused,firstDecode>0))return false;
+   float age=now-(paused?lastPacket:firstPacket);
+   if(BufferWait(packetGuard,age,paused,left,complete)>0)return false;
+   if(!complete&&(paused||packetGuard>0))
+    Trace($"stream reserve {(paused?"resume":"start")} age={age*1000:F0}ms buffered={left*1000f/SpeechMouth.Rate:F0}ms");
+   if(paused)source.UnPause();
+   else{
+    int skip=LeadPadding(buffer,written,onset,complete);
+    if(skip>0){source.timeSamples=skip;Trace($"lead padding {skip} samples");}
+    source.Play();
+   }
+   started=true;paused=false;progressAt=now;
+   return true;
+  }
   internal void Tick(){
    if(worker==null)return;
    try{
@@ -412,7 +518,12 @@ namespace Mori {
      if(r.kind=="alignment"){writer.Enable();Advance("alignment",now);continue;}
      if(r.kind=="timing"){TimingAvailable=true;continue;}
      if(r.kind=="priming"){Advance("priming",now);continue;}
-     if(r.kind=="primed"){warmed=true;Trace("primed");continue;}
+     if(r.kind=="primed"){
+      warmed=true;
+      fastFrames=FastTier(r.probeMs*.001f,6,0);
+      lastSupplyAt=now;
+      Trace($"primed probe={r.probeMs}ms tier={fastFrames}");continue;
+     }
      if(r.kind=="pressure"){
       if(Ready&&!Busy&&ReleaseIdle(options.speechResidency,options.speechEnabled,now-idleSince,true)){
        Trace("release under pressure");Dispose();return;
@@ -479,19 +590,7 @@ namespace Mori {
     }
     // Count silent draft time towards the guard. It does not move the
     // sample clock, audio anchor, receipt, or time of the first lip pose.
-    if((!started||paused)&&!Playing&&(complete||left>=SpeechMouth.Rate/2)){
-     float age=now-(paused?lastPacket:firstPacket);
-     if(BufferWait(packetGuard,age,paused,left,complete)>0){mouth.Clear();return;}
-     if(!complete&&(paused||packetGuard>0))
-      Trace($"stream reserve {(paused?"resume":"start")} age={age*1000:F0}ms buffered={left*1000f/SpeechMouth.Rate:F0}ms");
-     if(paused)source.UnPause();
-     else{
-      int skip=LeadPadding(buffer,written,onset,complete);
-      if(skip>0){source.timeSamples=skip;left-=skip;Trace($"lead padding {skip} samples");}
-      source.Play();
-     }
-     started=true;paused=false;progressAt=now;
-    }
+    if((!started||paused)&&StartBuffered(now,left))left=written-Cursor;
     if(Playing&&!complete&&left<SpeechMouth.Rate*LowWater){
      source.Pause();paused=true;Underruns++;
     }
@@ -509,7 +608,7 @@ namespace Mori {
   }
   public void Dispose()=>Shutdown("interrupted");
   void Shutdown(string state){
-   draft=null;
+   draft?.DropClip();draft=null;
    ResetAudio(state);Ready=warmed=TimingAvailable=false;Error=null;
    var old=worker;worker=null;
    if(old!=null){

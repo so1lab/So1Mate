@@ -99,7 +99,7 @@ public static class DemoBuild {
  static void BuildExtensionSamples(string streaming){
   string output=Path.Combine(streaming,"MoriExtensions");
   Directory.CreateDirectory(output);
-  foreach(string sample in new[]{"focus","timer","tool","qq","mail","agent"}){
+  foreach(string sample in new[]{"focus","timer","tool","qq","mail","agent","dsh"}){
    using var file=File.Create(Path.Combine(output,sample+".zip"));
    using var zip=new ZipArchive(file,ZipArchiveMode.Create);
    using var manifest=zip.CreateEntry("manifest.json").Open();

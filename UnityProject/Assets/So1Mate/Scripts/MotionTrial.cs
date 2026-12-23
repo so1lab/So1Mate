@@ -12,10 +12,12 @@ namespace Mori {
   async void Start(){
    try{
     string directory=Environment.GetEnvironmentVariable("MORI_TRIAL");
-    var avatar=await Vrm10.LoadPathAsync(Path.Combine(directory,"Companion.vrm"));
+    var avatar=await Vrm10.LoadPathAsync(Path.Combine(directory,"Companion.vrm"),canLoadVrm0X:true);
     CompanionRig.Validate(avatar.GetComponent<Animator>());
     var tail=CompanionTail.Bind(avatar);
     var runtime=avatar.Runtime;
+    var expressions=new CompanionExpressions(avatar);
+    var faceTrack=new ExpressionPlayback();
     CompanionRig.CreateFacingPivot(avatar.transform,null);
     MotionTailDriver tailDriver=null;
     if(tail!=null){
@@ -50,7 +52,7 @@ namespace Mori {
      var motion=source.GetComponent<Vrm10AnimationInstance>();
      motion.BoxMan.enabled=false;
      var playback=motion.GetComponent<Animation>();
-     runtime.VrmAnimation=motion;
+     runtime.VrmAnimation=expressions.ReviewedFish?expressions.WithPlayback(motion,faceTrack):motion;
      playback.wrapMode=WrapMode.Loop;
      if(!playback.Play())throw new InvalidOperationException("VRMA clip did not start");
      string name=Path.GetFileNameWithoutExtension(path);

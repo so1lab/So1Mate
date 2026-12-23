@@ -33,12 +33,12 @@ internal sealed partial class DesktopInputForm : Form {
 
  DesktopInputForm(string pipe,string session,DesktopInputState initial,string proof) {
   this.pipe=pipe;this.session=session;
-  Text="桌宠 · 桌面输入";AccessibleName="桌宠桌面对话";AutoScaleMode=AutoScaleMode.None;
+  Text="大肥鱼 · 桌面输入";AccessibleName="大肥鱼桌面对话";AutoScaleMode=AutoScaleMode.None;
   StartPosition=FormStartPosition.Manual;FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;
   TopMost=true;BackColor=Paper;DoubleBuffered=true;
   editor.BorderStyle=BorderStyle.None;editor.BackColor=Paper;editor.ForeColor=Ink;
   editor.Multiline=true;editor.AcceptsReturn=true;editor.WordWrap=true;editor.MaxLength=int.MaxValue;
-  editor.ImeMode=ImeMode.NoControl;editor.AccessibleName="跟桌宠说话";editor.Text=initial.draft??"";
+  editor.ImeMode=ImeMode.NoControl;editor.AccessibleName="跟大肥鱼说话";editor.Text=initial.draft??"";
   editor.Submit=()=>{if(voiceActive)StopVoice();else Submit();};editor.Dismiss=()=>{if(voiceActive)CancelVoice();else if(voiceCountdown)CancelCountdown();else RequestClose(true);};
   editor.TextChanged+=(s,e)=>{if(voiceCountdown)CancelCountdown();UpdateControls();};
   editor.GotFocus+=(s,e)=>UpdateControls();
@@ -182,6 +182,7 @@ internal sealed partial class DesktopInputForm : Form {
    }
    var update=await Exchange("desktop_editor_send",draft,false);
    if(IsDisposed||update==null)return;
+   if(update.submitted)acceptedRecording=0;
    if(update.submitted&&string.Equals(editor.Text,draft,StringComparison.Ordinal)){voiceNotice=null;editor.Clear();}
    if(!update.open){Close();return;}
    ApplyState(update);
@@ -207,13 +208,24 @@ internal sealed partial class DesktopInputForm : Form {
  [DllImport("user32.dll",EntryPoint="SendMessageW")] static extern IntPtr EditMessage(IntPtr window,int message,IntPtr wParam,IntPtr lParam);
  async Task<DesktopInputState> Exchange(string action,string draft,bool restore,long started=0) {
   int rows=Math.Max(1,Math.Min(12,EditMessage(editor.Handle,0xBA,IntPtr.Zero,IntPtr.Zero).ToInt32())); // EM_GETLINECOUNT includes soft wraps.
+  // No handoff for typed text, mixed drafts, or a changed transcript.
+  long commit=action=="desktop_editor_send"&&draft==voiceAccepted?acceptedRecording:0;
   bool capturing=started!=0;
+  int energy=capturing&&voiceActive?Math.Min(100,Math.Max(0,voiceLevel)):0;
+  bool phrase=capturing&&voiceActive&&(!string.IsNullOrWhiteSpace(voicePartial)||!string.IsNullOrWhiteSpace(voiceAccepted));
+  // Only the current recording, never pre-existing typed text or clipboard content.
+  string heard=phrase&&!voiceStopping?voiceAccepted+voicePartial:null;
+  if(heard!=null&&heard.Length>128){
+   int start=heard.Length-128;
+   if(char.IsLowSurrogate(heard[start]))start++;
+   heard=heard.Substring(start);
+  }
   bool unclear=!capturing&&pendingUnclear&&action=="desktop_editor_draft";
   if(unclear)pendingUnclear=false;
   int height=62+(int)Math.Ceiling(rows*editor.Font.Height*96.0/savedDpi);
   exchanging=true;
   try {
-   return await Task.Run(()=>NativePipe.Request<DesktopInputState>(pipe,new ControlRequest{action=action,id=session,text=draft,flag=restore,voiceCapturing=capturing,voiceUnclear=unclear,voiceStartedTicks=started,editorHeightDip=height},500));
+   return await Task.Run(()=>NativePipe.Request<DesktopInputState>(pipe,new ControlRequest{action=action,id=session,text=draft,flag=restore,voiceCapturing=capturing,voiceEnergy=energy,voicePhrase=phrase,voicePreview=heard,voiceUnclear=unclear,voiceStartedTicks=started,voiceCommitTicks=commit,editorHeightDip=height},500));
   } catch(IOException) {return null;}
     catch(TimeoutException) {return null;}
     catch(InvalidOperationException) {return null;}

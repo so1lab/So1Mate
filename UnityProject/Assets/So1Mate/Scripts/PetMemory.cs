@@ -34,7 +34,14 @@ namespace Mori {
    this.directory=directory;
    path=Path.Combine(directory,"pet-profile.json");
    Directory.CreateDirectory(directory);
-   try { Value=File.Exists(path)?JsonUtility.FromJson<Data>(File.ReadAllText(path)):new Data(); }
+   try {
+    var json=File.Exists(path)?File.ReadAllText(path):null;
+    Value=json==null?new Data():JsonUtility.FromJson<Data>(json);
+    // Older Unity saves predate the render switch. Do not replace an explicit choice of original.
+    if(Value?.settings?.display!=null&&!Value.settings.display.enhancedAvatar&&
+       json!=null&&json.IndexOf("\"enhancedAvatar\"",StringComparison.Ordinal)<0)
+     Value.settings.display.enhancedAvatar=true;
+   }
    catch(Exception e) {
     Debug.LogWarning("Profile load: "+e.GetType().Name);
     File.Copy(path,Path.Combine(directory,"unreadable-"+Guid.NewGuid().ToString("N")+".json"));
@@ -152,7 +159,8 @@ namespace Mori {
    action.localMotion=local;
    return changed;
   }
-  internal void LoadSkills(string avatarId,List<ExpressionProfile> faces) {
+  internal void LoadSkills(string avatarId,CompanionExpressions expressions) {
+   var faces=expressions.Profiles;
    bool changed=false;
    foreach(var action in Value.actions){
     if(!Value.dailyActionDefaultsChecked)changed|=GestureMemory.UpgradeActionDefault(action);
@@ -161,10 +169,36 @@ namespace Mori {
    }
    if(!Value.dailyActionDefaultsChecked){Value.dailyActionDefaultsChecked=true;changed=true;}
    if(!Value.catalogActionDefaultsChecked){Value.catalogActionDefaultsChecked=true;changed=true;}
+   // SoftSmile was retired on the reviewed fish. Its absence must not
+   // demote the remaining custom expressions to unnamed imported skills.
+   bool commissioned=expressions.ReviewedFish||
+    faces.Exists(f=>f.id=="custom:SoftSmile")&&faces.Exists(f=>f.id=="custom:ClosedSmile")&&faces.Exists(f=>f.id=="custom:傲娇撇嘴");
    foreach(var face in faces) {
     var record=Value.expressionSkills.Find(s=>s.avatarId==avatarId&&s.expressionId==face.id);
-    GestureMemory.Seed(face,avatarId=="builtin");
+    GestureMemory.Seed(face,avatarId=="builtin"||commissioned);
     if(record==null){record=new FaceSkill{avatarId=avatarId,expressionId=face.id};Value.expressionSkills.Add(record);}
+    if(commissioned&&!record.chatModeCustomized&&(face.id=="custom:SoftSmile"||face.id=="custom:ClosedSmile")&&
+       record.description=="当前模型的自定义表情「"+face.name+"」。点名时可试播，具体神态与适用场景可在表情页补充。"){
+     record.description=face.description;record.chatMode=face.chatMode;changed=true;
+    }
+    // Only migrate the previous stock description. Keep edited notes and chat permissions.
+    if(avatarId=="builtin"&&!record.chatModeCustomized&&
+       ((face.id=="custom:一肚子坏水"&&record.description=="侧眼歪嘴一笑，眼角闪光，像刚想到个鬼点子。")||
+        (face.id=="custom:恶作剧得逞"&&record.description=="眯起一只眼笑出声，脸旁闪起星光，适合玩笑得逞时得意一下。")||
+        (face.id=="custom:吐舌略略略"&&record.description=="单眼眨起，吐一小截舌头，适合友好的挑衅和逗趣。")||
+        (face.id=="custom:恶作剧得逞"&&record.description=="双眼笑成月牙，脸颊泛红，露出一颗小虎牙。适合恶作剧得逞、逗到对方后忍不住笑出来。")||
+        (face.id=="custom:得意哼哼"&&record.description=="抬眼斜睨，嘴角偏向一边，脸边一闪。适合猜中了、赢了一局或被夸后的自得。")||
+        (face.id=="custom:得意哼哼"&&record.description=="一边眉毛挑起，眼皮半垂，嘴角歪向一边。适合猜对了、赢了一局或被夸后装作不在意。")||
+        (face.id=="custom:绿豆嫌弃"&&record.description=="眯着眼往旁边瞥，小小的瞳孔配上省略号。适合接荒唐的梗、装作不买账。"))){
+     record.description=face.description;changed=true;
+    }
+    if(commissioned&&face.id=="custom:唐笑"&&!record.chatModeCustomized&&
+       (record.description=="双眼笑弯，脸颊微红，嘴角轻轻翘起，咧嘴露出一点上牙。适合熟人接梗、装傻或恶作剧得逞时傻乐。"||
+        record.description=="双眼弯成两道月牙，脸颊微红，露出小小一排整齐的牙。适合熟人接梗、装傻或恶作剧得逞时傻乐。"||
+        record.description=="笑弯双眼，脸颊泛红，咧嘴露出整排白牙。适合熟人互损、接住荒唐的梗或恶作剧得逞时夸张地笑，避免用于安慰和认真道歉。"||
+        record.description=="一只眼睛眯得更深，脸颊泛红，嘴角歪着露出一点虎牙。适合熟人之间接梗、装傻或恶作剧后忍不住笑。")){
+     record.description=face.description;changed=true;
+    }
     if(!record.dailyDefaultChecked&&(face.id is "preset:blinkLeft" or "preset:blinkRight")){
      if(GestureMemory.IsOldFaceDefault(face.id,record.description,record.chatMode)){
       record.description=face.description;record.chatMode=face.chatMode;

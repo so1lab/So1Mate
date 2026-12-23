@@ -27,6 +27,7 @@ namespace Mori {
    right=new PetBody.ApproachLeg(Bone,basis,false);
    hip=Bone(B.Hips);
    hipOrigin=transform.InverseTransformPoint(hip.position);
+   BindGait();
    sign=Mathf.Sign(transform.InverseTransformVector(Bone(B.LeftUpperArm).position-Bone(B.RightUpperArm).position).x);
    enabled=false;
   }
@@ -34,7 +35,8 @@ namespace Mori {
    clip=state;automatic=auto;running=name=="VRMA_Focus_Jog";talking=index==3;daydream=flutter=prone=false;
    length=running?1.82f:1.16f;
    phase=running?.11f:.20f;weight=1;
-   enabled=talking||running||index==1;
+   BeginGait(name);
+   enabled=AuthoredGait||talking||running||index==1;
   }
   internal void RestOnElbows(bool playful){flutter=playful;prone=true;listen=0;requested=false;proneBase??=new MotionTransition.Pose(bones);enabled=true;}
   internal void Restore(){
@@ -53,6 +55,13 @@ namespace Mori {
    // One cycle includes both steps. Vary cadence with leg length and actual displacement.
    float distance=pixelsPerSecond/Mathf.Max(1,95*root.lossyScale.y*Leg);
    float rate=distance/length;
+   if(AuthoredGait){
+    float effort=Mathf.InverseLerp(running?.44f:.27f,running?2.16f:.84f,distance);
+    weight=Mathf.MoveTowards(weight,effort,Time.deltaTime*7);
+    phase=Mathf.Repeat(phase+rate*Time.deltaTime,2);
+    SampleTravel();
+    return true;
+   }
    phase=Mathf.Repeat(phase+rate*Time.deltaTime,1);
    clip.speed=rate*clip.length;
    weight=Mathf.MoveTowards(weight,Mathf.Clamp01(distance/(running?1.35f:.58f)),Time.deltaTime*5);
@@ -65,6 +74,7 @@ namespace Mori {
    if(prone){float t=Mathf.Clamp01(clip.normalizedTime);BellyRest(t);RollToListen(t);return;}
    float time=Mathf.Repeat(clip.normalizedTime,1);
    if(talking){Explain(time);return;}
+   if(AuthoredGait){NaturalGait();return;}
    if(!automatic)phase=time;
    Step();
   }
