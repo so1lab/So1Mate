@@ -17,10 +17,21 @@ namespace Mori {
    };}
   internal const int Rate=24000, Window=768, Features=12;
   internal readonly float[] weights=new float[5];
+  // For the commissioned rig: filter the vowel proportions separately from
+  // the jaw envelope. A short consonant should close the lips without swapping
+  // a narrow O for a wide I on consecutive 30 Hz frames.
+  readonly float[] vowelMix=new float[5];
+  readonly float[] articulated=new float[5];
+  float jaw;
+  bool sampled,started;
+  internal bool SpeechSurface=>Active&&(!sampled||started);
+  internal float[] Articulated=>sampled?articulated:weights;
   internal bool Active;
   internal float Articulation{get;private set;}
   internal float Rms;
   internal void Clear(){
+   sampled=started=false;jaw=0;
+   Array.Clear(articulated,0,5);Array.Clear(vowelMix,0,5);
    Active=false;Rms=Articulation=0;Array.Clear(weights,0,weights.Length);
   }
 
@@ -58,6 +69,21 @@ namespace Mori {
     total+=result[i];
    }
    if(total<.01f){result[0]=1;total=1;}
+   // The existing stream is kept for other avatars. On the ink rig let
+   // stressed syllables carry further and keep quiet syllables legible.
+   float dt=Mathf.Min(.08f,Time.unscaledDeltaTime);
+   float drive=Mathf.Max(0,Rms-.004f);
+   float aperture=.94f*Mathf.Sqrt(drive/(drive+.057f));
+   float follow=1-Mathf.Exp(-dt*(aperture>jaw?34:42));
+   float move=jaw<.075f?1:1-Mathf.Exp(-dt*19);
+   jaw=Mathf.Lerp(jaw,aperture,follow);
+   if(jaw<.009f)jaw=0;
+   for(int i=0;i<5;i++){
+    if(drive>0)vowelMix[i]=Mathf.Lerp(vowelMix[i],result[i]/total,move);
+    articulated[i]=jaw*vowelMix[i];
+   }
+   started|=jaw>.048f;
+   sampled=true;
    float volume=Mathf.Sqrt(Mathf.InverseLerp(.004f,.125f,Rms));
    float blend=1-Mathf.Exp(-Mathf.Min(.08f,Time.unscaledDeltaTime)*32);
    Articulation=Mathf.Lerp(Articulation,Mathf.Clamp01(volume*1.7f),blend);
@@ -75,15 +101,19 @@ namespace Mori {
   internal float[] ActualSpeech(){
    var values=new float[5];
    foreach(var pair in avatar.Runtime.Expression.ActualWeights){
-    int slot=SpeechMouth.Channel(pair.Key.Preset);if(slot>=0)values[slot]=pair.Value;
+    int slot=SpeechMouth.Channel(pair.Key.Preset);
+    if(slot<0&&talkVowels.Count!=0)slot=talkVowels.IndexOf(pair.Key);
+    if(slot>=0)values[slot]=Mathf.Max(values[slot],pair.Value);
    }
    return values;
   }
   float MixSpeech(ExpressionPlayback playback,Entry e,float original){
    var mouth=playback.Mouth;
-   if(!mouth.Active)return original;
+   if(!(talkVowels.Count==5?mouth.SpeechSurface:mouth.Active))return original;
    int slot=SpeechMouth.Channel(e.Key.Preset);
    if(slot>=0){
+    if(OwnVowels(playback))return 0;
+    if(talkVowels.Count==5&&HasSpeechFace(playback))return mouth.Articulated[slot];
     if(slot!=0)return mouth.weights[slot];
     float open=mouth.weights[0];
     if(!byId.ContainsKey("preset:ih"))open+=mouth.weights[1]*.45f;

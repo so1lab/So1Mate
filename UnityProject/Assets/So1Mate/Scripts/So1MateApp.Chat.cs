@@ -52,7 +52,7 @@ namespace Mori {
 
   void InitializeChat() {
    var config=Settings.connection;
-   hasApiKey=desktop.Available&&ModelCredentials.HasKey(config);
+   hasApiKey=!vaultQA&&desktop.Available&&ModelCredentials.HasKey(config);
    session.Configure(ModelEndpoint.ChatUrl(config));
   }
 
@@ -62,6 +62,9 @@ namespace Mori {
    if(!string.IsNullOrWhiteSpace(key))ModelCredentials.SaveKey(profile,key.Trim());
    var before=Settings.connection;
    bool destinationChanged=before.provider!=profile.provider||before.baseUrl!=profile.baseUrl||before.model!=profile.model;
+   if((destinationChanged||!string.IsNullOrWhiteSpace(key))&&Settings.firstMeet!=null){
+    Settings.firstMeet.verifiedModel=Settings.firstMeet.verifiedProvider=null;
+   }
    if(destinationChanged||before.includeMemory!=profile.includeMemory||!profile.enabled||
       before.agentRuntime=="dsh"||profile.agentRuntime=="dsh")
     InvalidateModelContext();
@@ -283,6 +286,7 @@ namespace Mori {
     ShowChatLine("好，我在。","本机 · 对话动作");
     return;
    }
+   if(OfferMeetGrant(prompt))return;
    bool afterChoice=modelQuestion;
    CancelDesktopLayout();
    ClearQuestion();session.ForgetRetry();
@@ -507,18 +511,18 @@ namespace Mori {
      .Select(h=>new SubjectSkill{id=h.id,label=h.label,kind=h.variant.intent,onRequest=h.mode==GestureChatMode.Request||h.state=="by_request"})
      .Take(400).ToArray():null};
   }
-  void BeginModelRequest(string prompt,bool test,bool afterChoice=false,bool refreshed=false,int inputCount=1,ListeningReceipt hearing=null,bool directChat=false,string excerpt=null) {
+  void BeginModelRequest(string prompt,bool test,bool afterChoice=false,bool refreshed=false,int inputCount=1,ListeningReceipt hearing=null,bool directChat=false,string excerpt=null,ModelProfile oneTurn=null) {
    if(modelStatusLive.pending)throw new InvalidOperationException("上一条请求还在处理。");
-   var config=Settings.connection;
+   var config=oneTurn??Settings.connection;
    if(SelfManagedChat)config=new ModelProfile{provider="core",baseUrl="",model="本地核心",enabled=true,includeMemory=config.includeMemory,desktopBubble=config.desktopBubble};
    if(ModelEndpoint.RequiresKey(config.provider)&&!hasApiKey)throw new InvalidOperationException(ModelEndpoint.MissingKey(config.provider));
    // Design requests may describe operations. Never offer live tools or a sequence plan for them.
    bool drafting=!test&&IsBehaviorDesign(prompt)&&config.agentRuntime!="dsh";
    bool addressed=!test&&HarnessTurn(prompt);
    bool primary=config.agentRuntime=="dsh"&&config.provider=="deepseek"&&
-    (test||!drafting&&excerpt==null&&!prompt.StartsWith(AttachmentMarker,StringComparison.Ordinal)&&
+    (test||oneTurn!=null||!drafting&&excerpt==null&&!prompt.StartsWith(AttachmentMarker,StringComparison.Ordinal)&&
       !WantsScreen(prompt)&&!IsCompoundRequest(prompt)&&personaTrial?.pending!=true);
-   bool sequence=!test&&!drafting&&!addressed&&IsCompoundRequest(prompt);
+   bool sequence=oneTurn==null&&!test&&!drafting&&!addressed&&IsCompoundRequest(prompt);
    if(sequence&&(emotionCore?.Ready!=true||!emotionCore.ToolPlans||config.provider!="deepseek")){
     ShowChatLine("当前核心或连接不支持多步任务，尚未执行。","本机 · 任务");return;
    }
@@ -770,7 +774,12 @@ namespace Mori {
    }
    if(!turn.Test&&currentResponse?.id==turn.traceId&&currentResponse!=null)
     currentResponse.modelReturnedUtc=DateTime.UtcNow.ToString("o");
-   if(turn.Test){managerNotice=modelStatusLive.detail;return;}
+   if(turn.Test){
+    if(result.Error!=null&&Settings.firstMeet is {step:2,complete:false}&&Settings.firstMeet.firstDay!=null&&Settings.connection==config){
+     Settings.connection.enabled=false;memory.Save();SavePreviewSwitches();
+    }
+    managerNotice=modelStatusLive.detail;return;
+   }
    if(agentCheck&&turn.subject?.coachingVersion==1)
     Debug.Log($"P24 QA result v={result.coaching?.version} kind={result.coaching?.kind} exact={result.coaching?.line==result.Reply?.text} review={result.reviewScreen} draft={result.studyReport?.save} task={result.agentProposal}");
    if(result.Error!=null){CancelPreparedLine();StopProbe();AddChat("notice",result.Error+" 可以重试上条消息。","模型连接");return;}
@@ -930,6 +939,18 @@ namespace Mori {
    bool wordsOnly=turn.inputCount>1&&TextConstraint(turn.Prompt);
    if(wordsOnly){spokenAction=null;if(plan!=null)plan.still=true;}
    string requestedAction=retrospective||wordsOnly?null:RequestedSpokenAction(turn.Prompt);
+   if(plan!=null&&!wordsOnly&&!retrospective&&!reply.textOnly&&reply.delivery!="quiet"&&reply.company!="quiet"){
+    plan.faceInhibited=reply.faceSource=="inhibit";
+    if(reply.faceSource is "named" or "react"&&plan.expressions.Any(f=>f.id==reply.facePick&&f.state=="ready")){
+     plan.coreFace=reply.facePick;plan.coreNamed=reply.faceSource=="named";
+     if(plan.coreNamed&&reply.participation=="face"&&EmptyCue(reply.bodyRequest)&&EmptyCue(reply.intent)&&requestedAction==null){
+      var exact=ReadyCoreFace(plan);
+      currentResponse.presentationReason=exact==null?"face_blocked":"core_named_face";
+      DeliverModelLine(text,config.model,null,exact,plan,null,false);
+      return;
+     }
+    }
+   }
    if(reply.company=="resume")quietCompanyUntil.Remove(memory.CurrentPersonaId);
    if(reply.company=="quiet"&&requestedAction==null){
     KeepQuietCompany(180);
@@ -1011,6 +1032,8 @@ namespace Mori {
    bool describeAction=!suppressBody&&(reply.describeAction||exactAction!=null);
    string expression=reply.textOnly||reply.participation=="words"?null:
     currentResponse.presentationReason?.EndsWith("_face",StringComparison.Ordinal)==true?reply.expression:SelectDialogueExpression(plan,reply);
+   if(plan?.faceInhibited==true)expression=null;
+   else if(plan?.coreFace!=null&&!reply.textOnly)expression=ReadyCoreFace(plan);
    var capability=offered.FirstOrDefault(item=>item.view.id==reply.intent);
    if(capability==null&&!QuietCompany&&reply.company!="quiet"&&!turn.AfterChoice&&reply.options!=null){
     var choices=reply.options.Where(x=>!string.IsNullOrWhiteSpace(x)).Select(x=>x.Trim()).Distinct().Take(2).ToArray();
@@ -1076,6 +1099,8 @@ namespace Mori {
     // This performance owns its own hands and face, so a second gesture does not replace them.
     actionId=null;expression=null;describeAction=false;
    }
+   if(plan?.faceInhibited==true)expression=null;
+   else if(plan?.coreFace!=null&&!reply.textOnly&&visual==null)expression=ReadyCoreFace(plan);
    var visualOwner=currentResponse;
    DeliverModelLine(text,config.model,walking?null:actionId,expression,plan,
     walking||suppressBody||exactAction!=null||visual==ProtestEffect?null:reply.scene,describeAction,

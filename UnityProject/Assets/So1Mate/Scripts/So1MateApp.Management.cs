@@ -44,12 +44,6 @@ namespace Mori {
     profileScope=new DesktopProfileScope(Path.GetFullPath(Path.Combine(Application.dataPath,"..")),
      Application.streamingAssetsPath,false,root,test,directTest);
     startupScope=profileScope.DirectoryPath;
-    if(profileScope.Channel=="agent-preview"){
-     var temp=Directory.CreateDirectory(Path.Combine(startupScope,"Temp")).FullName;
-     Environment.SetEnvironmentVariable("TEMP",temp);
-     Environment.SetEnvironmentVariable("TMP",temp);
-     Environment.SetEnvironmentVariable("SO1MATE_DISABLE_METRICS","1");
-    }
     if(testRoot)Debug.Log($"PROFILE channel={profileScope.Channel} instance={profileScope.InstanceName} scope={startupScope}");
     return true;
    }catch(Exception error)when(error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException){
@@ -81,12 +75,7 @@ namespace Mori {
      Debug.LogWarning("无法读取预览版开关，已暂停模型和工具。");
      return new ModelProfile{agentRuntime="dsh",disableWeb=true};
     }
-    return ModelEndpoint.Normalize(new ModelProfile{
-     agentRuntime="dsh",enabled=true,includeMemory=true,desktopBubble=true,disableWeb=false,
-     agentWorkspace=true,agentCompute=true,agentExport=true,
-     agentMcpInstalled=ModelEndpoint.McpBrowser|ModelEndpoint.McpFiles|ModelEndpoint.McpSlides,
-     agentMcpEnabled=ModelEndpoint.McpBrowser|ModelEndpoint.McpFiles|ModelEndpoint.McpSlides
-    });
+    return new ModelProfile{agentRuntime="dsh",disableWeb=true,desktopBubble=true};
    }
    internal static void Store(string path,ModelProfile profile){
     if(path==null||profile.provider!="deepseek"||profile.agentRuntime!="dsh")return;
@@ -98,6 +87,7 @@ namespace Mori {
   }
 
   void SavePreviewSwitches(){
+   if(vaultHome!=null)return;
    try{PreviewSwitches.Store(profileScope.PreviewSwitchPath,Settings.connection);}
    catch(Exception e)when(e is IOException or UnauthorizedAccessException){
     Debug.LogWarning("连接设置已在本版保存，未能同步至下个预览版。");
@@ -106,16 +96,15 @@ namespace Mori {
 
   void InitializeManagement(string[] args) {
    if(profileScope.RestoreOldAffinity)RestoreLegacyAffinity(Path.GetFileName(startupScope));
+   if(vaultHome!=null)mind.LoadAffinity(startupScope,vaultChannel=="daily");
    profileDirectory=Path.Combine(startupScope,"CompanionProfile-v3");
    try {MigratePreviousProfile();}
    catch(IOException){managerNotice="旧版档案暂时不可读取，当前使用默认设置。";}
    catch(UnauthorizedAccessException){managerNotice="当前无法读取旧版档案，当前使用默认设置。";}
-   bool newAgentProfile=profileScope.Channel=="agent-preview"&&!File.Exists(Path.Combine(profileDirectory,"pet-profile.json"));
+   bool newAgentProfile=vaultHome==null&&profileScope.Channel=="agent-preview"&&!File.Exists(Path.Combine(profileDirectory,"pet-profile.json"));
+   bool fresh=!File.Exists(Path.Combine(profileDirectory,"pet-profile.json"))&&string.IsNullOrEmpty(managerNotice);
    memory=new PetMemory(profileDirectory);
-   if(newAgentProfile){
-    Settings.connection=PreviewSwitches.FirstConnection(profileScope.PreviewSwitchPath);
-    memory.Save();
-   }
+   PrepareMeeting(args,fresh,newAgentProfile);
    InitializeChat();
    // A legacy distribution can keep its profile, but never auto-install a second avatar.
    try{
@@ -213,7 +202,9 @@ namespace Mori {
    string proof=Environment.GetEnvironmentVariable("MORI_MANAGER_QA");
    if(Environment.GetCommandLineArgs().Contains("--qa-manager")&&!string.IsNullOrEmpty(proof))args+=" \""+Path.GetFullPath(proof)+"\"";
    var launch=new ProcessStartInfo(ManagerPath,args){UseShellExecute=false};
+   VaultManager(launch);
    launch.EnvironmentVariables["SO1MATE_MIGRATION_HOME"]=profileDirectory;
+   if(meetOpening)launch.EnvironmentVariables["SO1MATE_MEET"]="1";
    managementProcess=Process.Start(launch);
    desktop.ExcludedProcess=managementProcess?.Id??0;
    if(managementProcess!=null)desktop.AllowInputFocus(managementProcess.Id);
@@ -292,6 +283,7 @@ namespace Mori {
   }
 
   ControlSnapshot Snapshot(bool ok,string notice,bool omitConversation=false)=>new ControlSnapshot {
+   audioPageRequest=audioPageRequest,userNickname=UserNickname(),standaloneReady=standaloneReady,voiceReady=speechPlayer?.Installed==true,
    speechPhase=SpeechPhase,speechDetail=SpeechDetail(),speechSeconds=speechPlayer?.Elapsed??0,
    guideHighlight=guidance?.step,diary=Diary,ideaStatus=IdeaStatus(),lifeShareStatus=ShareStatus(),lifeView=CurrentLifeView,appVersion=Application.version,knowledge=KnowledgeIndex(),personaTrial=personaTrial,desktopObservation=desktopObservation,desktopMonitors=desktopMonitors,folderWatchStatus=folderWatchStatus,folderWatchChanges=folderWatchChanges,folderWatchChangedAt=folderWatchChangedAt,importTicket=memory.ImportTicket,actionLibraryRequest=actionLibraryRequest,handPageRequest=handPageRequest,organizeReviewRequest=organizeReviewRequest,desktopX=feet.x,desktopY=feet.y,dialogueAttention=DialogueAttentionPhase,question=pendingQuestion,persona=memory.CurrentPersona,relationship=Relation(),desktopTask=LatestMailTask(),ok=ok,notice=notice,status=BehaviorMind.Label(mind.State),reason=mind.Reason,
    lastResult=lastAction,settings=Settings,avatars=memory.Value.avatars,actions=memory.Value.actions,memories=memory.Value.memories,
@@ -314,6 +306,7 @@ namespace Mori {
    if(encore!=null&&request.action is ("chat_retry" or "appearance" or "models_use" or "expression" or "bottom" or "watch" or "focus" or "desktop_toggle_focus" or "desktop_task_open" or "motion_play" or "models_import" or "perch" or "extension_test"))CancelEncore();
    if(room!=null&&request.action is ("desktop_open_chat" or "chat" or "chat_retry" or "appearance" or "models_use" or "expression" or "bottom" or "watch" or "focus" or "desktop_toggle_focus" or "desktop_task_open" or "motion_play" or "models_import" or "perch" or "extension_test"))LeaveRoom();
    switch(request.action) {
+    case "first_meet":return AdvanceMeeting(request);
     case "speech_reload":ReloadSpeech(false);return null;
     case "speech_preview":ReloadSpeech(true,request.id);return null;
     case "speech_stop":StopSpeech(true);return null;
@@ -739,7 +732,7 @@ namespace Mori {
   }
 
   void Express(string expression) {
-   var face=pet.Expressions.Find(expression);
+   var face=pet.Expressions.Find(pet.Expressions.SceneFace(expression));
    if(face!=null)expressionPlayback.Show(face.id,.75f,2.6f,false);
   }
 

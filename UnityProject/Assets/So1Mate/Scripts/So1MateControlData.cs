@@ -84,7 +84,26 @@ namespace Mori {
   public string changed;
   public GuideWidget[] widgets;
  }
+ [Serializable] public sealed class MeetingState {
+  public int version,step;
+  public bool paused,complete;
+  public string firstDay,verifiedProvider,verifiedModel;
+ }
+ [Serializable] public sealed class MeetingInput {
+  public string op,value,provider;
+  public int step;
+  public bool recall,web,files,compute;
+ }
+ [Serializable] public sealed class MeetingPacket {
+  public MeetingState state;
+  public MeetingInput input;
+  public ModelProfile profile;
+  public bool runtime,verified,saved;
+  public string error,nickname,permission;
+  public float initiative;
+ }
  [Serializable] public sealed class ControlRequest {
+  public MeetingInput meeting;
   public BroadcastLayout broadcast;
   public GuideWindow guideWindow;
   public string action, id, text, extra, tone, expression, description, chatMode, catalogIntent;
@@ -265,6 +284,9 @@ namespace Mori {
   public float energy,curiosity,boredom;
  }
  [Serializable] public sealed class ControlSnapshot {
+  public bool standaloneReady,voiceReady;
+  public int audioPageRequest;
+  public string userNickname;
   public McpServerProfile mcpDiscovered;
   public string speechPhase,speechDetail;
   public int speechSeconds;
@@ -325,6 +347,7 @@ namespace Mori {
  }
 
  [Serializable] public sealed class PetSettings {
+  public MeetingState firstMeet;
   public bool handEnabled,handGpu;
   public bool handFingerTouch;
   public bool handRequireV; // Legacy serialized key for the optional palm wake gate.

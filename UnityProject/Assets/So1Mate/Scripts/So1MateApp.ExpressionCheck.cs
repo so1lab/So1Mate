@@ -19,13 +19,8 @@ namespace Mori {
    }
    var faces=pet.Expressions.Profiles;
    var model=pet.Model.GetComponent<Vrm10Instance>();
-#if SO1MATE_OFFICIAL_AVATAR
-   if(!Check(faces.Count(f=>f.id.StartsWith("preset:"))==18&&faces.Count(f=>f.category=="自定义")==47&&
-    faces.Count(f=>f.category=="组合")==17&&faces.Select(f=>f.id).Distinct().Count()==82,
-    "18 presets, 47 custom channels and 17 recipes"))yield break;
-#else
    if(!Check(faces.Select(f=>f.id).Distinct().Count()==faces.Count,"unique expression identifiers"))yield break;
-#endif
+
    foreach(var face in faces) {
     HandleControl(new ControlRequest{action="expression",id=face.id,value=.65f,flag=true});
     yield return null;

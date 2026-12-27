@@ -35,6 +35,8 @@ internal sealed class VoiceOptions {
  static readonly bool Preview=string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MORI_TEST_PROFILE"))&&
   File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"So1Mate.preview"));
  internal static string SettingsFile {get{
+  string vault=Environment.GetEnvironmentVariable("SO1MATE_VAULT_FOLDER");
+  if(!String.IsNullOrWhiteSpace(vault))return Path.Combine(vault,"voice-v1.json");
   return Preview?Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","AgentPreviewData","voice-v1.json")):
    Path.Combine(Home,"voice-v1.json");
  }}
@@ -51,7 +53,7 @@ internal sealed class VoiceOptions {
  internal static VoiceOptions Load(){
   try{
    string current=SettingsFile;
-   if(Preview&&!File.Exists(current))current=Path.Combine(Home,"voice-v1.json");
+   if(Preview&&String.IsNullOrEmpty(Environment.GetEnvironmentVariable("SO1MATE_VAULT_FOLDER"))&&!File.Exists(current))current=Path.Combine(Home,"voice-v1.json");
    if(File.Exists(current)){
     var o=new JavaScriptSerializer().Deserialize<VoiceOptions>(File.ReadAllText(current));
     o.delay=Math.Max(1,Math.Min(10,o.delay));return o;

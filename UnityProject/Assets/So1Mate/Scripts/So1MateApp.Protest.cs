@@ -66,7 +66,7 @@ namespace Mori {
    Mathf.Clamp01((ProtestDuration-Time.unscaledTime+protestStart)/.42f);
 
   string ShowProtestExpression(float duration,bool gentle=false){
-   var choices=gentle?new[]{"blend:worried-pout","custom:dislike","preset:sad"}:
+   var choices=pet.Expressions.SimpleFish?(gentle?new[]{"custom:半眼吐槽","custom:dislike","preset:sad"}:new[]{"custom:压眉生气","preset:angry"}):gentle?new[]{"blend:worried-pout","custom:dislike","preset:sad"}:
     new[]{"blend:jealous-pout","custom:dislike","blend:worried-pout","preset:angry"};
    foreach(string id in choices){
     var face=pet.Expressions.Find(id);

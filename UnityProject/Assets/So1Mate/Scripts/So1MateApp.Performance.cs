@@ -703,6 +703,13 @@ namespace Mori {
      FinishEffect(e,"skipped",StageBlockedBy);
     StageChanged();return;
    }
+   // Keep timing and gaze from the original score. A separate setup
+   // can precede the Core's choice; later beats retain their own cues.
+   if(run.catalog.faceInhibited)face=null;
+   else if(!run.catalog.corePlayed&&run.catalog.coreFace!=null&&b.tone!="neutral"&&
+    run.owner.effects.Any(e=>e.channel=="expression"&&e.state=="scheduled"&&e.id.StartsWith(run.owner.id+"/"+b.id+"/",StringComparison.Ordinal))){
+    face=ReadyCoreFace(run.catalog);run.catalog.corePlayed=true;
+   }
    bool wantsClip=b.gesture=="clip";
    // A completed clip may make way for a later, separately authorised sentence.
    var clip=wantsClip&&(!run.usedClip||run.transcript!=null&&run.clip==null&&run.pendingClip==null)&&(run.posture=="standing"||perched)&&!run.catalog.still&&!Calm(run.catalog)?

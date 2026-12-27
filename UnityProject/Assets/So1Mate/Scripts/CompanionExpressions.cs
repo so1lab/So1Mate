@@ -47,16 +47,68 @@ namespace Mori {
    public ExpressionKey? SpeechVariant;
   }
 
+  // Optional mouth-only clips keep native expressions and weighted recipes intact.
+  // The target is the public expression ID, never an individual recipe ingredient.
+  readonly List<(ExpressionKey key,string id)> talkOverlays=new();
+  readonly List<ExpressionKey> talkVowels=new();
+  readonly HashSet<string> talkIds=new(StringComparer.Ordinal);
+  bool Speaking(ExpressionPlayback playback)=>talkVowels.Count==5?playback.Mouth.SpeechSurface:playback.Mouth.Active;
+  bool HasSpeechFace(ExpressionPlayback playback){
+   var id=playback.ActiveId??(playback.MotionAccent?playback.motionFace:null);
+   return id!=null&&byId.TryGetValue(id,out var face)&&face.SpeechVariant.HasValue;
+  }
+  bool OwnVowels(ExpressionPlayback playback){
+   if(talkVowels.Count!=5||!Speaking(playback))return false;
+   string id=playback.ActiveId??(playback.MotionAccent?playback.motionFace:null);
+   return id!=null&&talkIds.Contains(id)&&TalkWeight(playback,id)>0;
+  }
+  float TalkWeight(ExpressionPlayback playback,string id) {
+   if(!Speaking(playback))return 0;
+   if(playback.ActiveId is string face)return face==id&&playback.Weight>0?1:0;
+   return playback.MotionAccent&&playback.motionFace==id&&playback.motionWeight>0?1:0;
+  }
   readonly Vrm10Instance avatar;
   readonly Dictionary<string,Entry> byId=new Dictionary<string,Entry>(StringComparer.Ordinal);
   readonly List<Entry> entries=new List<Entry>();
   readonly bool gazeUsesExpressions;
   internal List<ExpressionProfile> Profiles {get;}=new List<ExpressionProfile>();
 
-  // The review applies to this commissioned rig only. Imported avatars may
-  // share a title, labels or custom keys. A reimport of the R3 rig carries
-  // private layer clips, while the built-in model is known to the host.
+  // The ten simple clips and their private speech partners identify this rig
+  // even when motion playback creates a second instance without a builtin ID.
   internal bool ReviewedFish {get;}
+  internal bool SimpleFish {get;}
+  internal static readonly string[] SimpleNames={
+   "弯眼微笑","半月露齿笑","挤眼猫嘴","俏皮单眨眼","平眼无语","泪汪大哭","弯眼偷乐","半眼吐槽","晕晕圈圈","压眉生气"
+  };
+  static bool VisibleFishFace(string id)=>id is
+   "preset:happy" or "preset:angry" or "preset:sad" or "preset:relaxed" or "preset:surprised" or
+   "preset:blink" or "preset:blinkLeft" or "preset:blinkRight" or
+   "custom:SoftSmile" or "custom:ClosedSmile" or "custom:Taffy smiles" or "custom:daze" or
+   "custom:dislike" or "custom:surprise" or "custom:think" or "custom:❤️" ||
+   (id.StartsWith("custom:",StringComparison.Ordinal)&&SimpleNames.Contains(id.Substring(7)));
+
+  // Only migrate stored cues and internal scenes. Direct requests for removed IDs must fail.
+  internal string SceneFace(string id){
+   if(!SimpleFish||string.IsNullOrEmpty(id)||byId.ContainsKey(id))return id;
+   var key=id.StartsWith("custom:",StringComparison.Ordinal)?id.Substring(7):id;
+   return key switch {
+    "斜眼打量" or "死鱼眼" or "绿豆嫌弃" or "blend:skeptical" or "blend:mock-offended"=>"custom:半眼吐槽",
+    "幽怨盯" or "无语黑线" or "困困半睁眼" or "哈欠连天" or "blend:soft-sigh"=>"custom:平眼无语",
+    "灵魂出窍" or "晕乎乎"=>"custom:晕晕圈圈",
+    "心虚冒汗" or "被拆穿了" or "一脸问号" or "blend:caught-off-guard" or "blend:lightbulb"=>"preset:surprised",
+    "傲娇撇嘴" or "哼不理你" or "酸溜溜" or "气鼓鼓" or "气到炸毛" or "blend:jealous-pout"=>"custom:压眉生气",
+    "可怜巴巴" or "水汪汪" or "blend:worried-pout" or "blend:apologetic"=>"preset:sad",
+    "眼泪决堤"=>"custom:泪汪大哭",
+    "满眼期待" or "馋到流口水" or "飞吻"=>"custom:❤️",
+    "吐舌略略略" or "元气打气" or "blend:knowing-wink" or "blend:mischief-wink"=>"custom:俏皮单眨眼",
+    "一肚子坏水" or "猫猫偷笑" or "blend:side-smile"=>"custom:挤眼猫嘴",
+    "挤眼大笑" or "唐笑" or "笑到睁不开"=>"custom:半月露齿笑",
+    "恶作剧得逞" or "得意哼哼" or "嘴硬忍笑" or "blend:trying-not-to-laugh"=>"custom:弯眼偷乐",
+    "困到睁不开" or "偷偷瞄你" or "脸红躲闪" or "假装乖巧" or "blend:squint-smile" or "blend:shy-smile" or "blend:embarrassed-smile"=>"custom:弯眼微笑",
+    "blend:ponder-up" or "blend:hesitant"=>"custom:think",
+    "豆豆眼"=>"custom:daze",_=>id
+   };
+  }
   static bool IsReviewedFish(bool builtIn,Func<string,bool> has) =>
    has("custom:ClosedSmile")&&has("custom:唐笑")&&has("custom:吐舌略略略")&&has("custom:恶作剧得逞")&&
    (builtIn||(has("custom:__So1MateLayer_Brow_sad")&&has("custom:__So1MateLayer_Eyes_dislike")&&
@@ -95,13 +147,20 @@ namespace Mori {
      OverridesEyes=clip.OverrideLookAt!=ExpressionOverrideType.none||clip.OverrideBlink!=ExpressionOverrideType.none};
     entries.Add(entry);byId.Add(profile.id,entry);Profiles.Add(profile);
    }
-   ReviewedFish=IsReviewedFish(builtIn,byId.ContainsKey);
+   SimpleFish=byId.ContainsKey("custom:ClosedSmile")&&SimpleNames.All(n=>
+    byId.ContainsKey("custom:"+n)&&byId.ContainsKey("custom:__So1MateSpeech_"+n));
+   ReviewedFish=SimpleFish||IsReviewedFish(builtIn,byId.ContainsKey);
    // Remove physical tracks before pairing, loading recipes or building a
    // VRMA expression map. A retired face cannot return via a speech partner.
    void Remove(Entry e){
     byId.Remove(e.Profile.id);entries.Remove(e);Profiles.Remove(e.Profile);
    }
-   if(ReviewedFish)foreach(var e in entries.Where(e=>RetiredFishExpression(e.Profile.id)).ToArray())Remove(e);
+   if(SimpleFish){
+    foreach(var e in entries.Where(e=>e.Profile.id.StartsWith("custom:",StringComparison.Ordinal)&&
+      !PrivateClip(e.Profile.id)&&!VisibleFishFace(e.Profile.id)).ToArray())Remove(e);
+    // Keep phonemes, gaze and the neutral reset bound to the renderer only.
+    Profiles.RemoveAll(p=>!VisibleFishFace(p.id));
+   }else if(ReviewedFish)foreach(var e in entries.Where(e=>RetiredFishExpression(e.Profile.id)).ToArray())Remove(e);
 
    // A paired expression replaces only the mouth artwork for the duration of speech.
    // The user and dialogue planner see a single stable expression ID.
@@ -111,7 +170,22 @@ namespace Mori {
      face.SpeechVariant=variant.Key;
     Remove(variant);
    }
-   AddRecipes();
+   if(!SimpleFish)AddRecipes();
+   // Some native expressions already open the jaw. Route the five visemes to
+   // the speech surface alone on those faces, leaving the underlying jaw at rest.
+   const string vowelPrefix="custom:__So1MateVowel_";
+   if(ReviewedFish&&Enumerable.Range(0,5).All(i=>byId.ContainsKey(vowelPrefix+i))){
+    for(int i=0;i<5;i++){
+     var channel=byId[vowelPrefix+i];talkVowels.Add(channel.Key);Remove(channel);
+    }
+   }
+   const string talkPrefix="custom:__So1MateTalk_";
+   foreach(var overlay in entries.Where(e=>e.Profile.id.StartsWith(talkPrefix,StringComparison.Ordinal)).ToArray()){
+    string id=overlay.Profile.id.Substring(talkPrefix.Length);
+    if(ReviewedFish&&byId.TryGetValue(id,out var face)&&!face.SpeechVariant.HasValue&&!PrivateClip(id))
+     {talkOverlays.Add((overlay.Key,id));talkIds.Add(id);}
+    Remove(overlay);
+   }
    // A recipe retains its Entry references for rendering, but helpers must
    // never be addressable via Find, explicit playback or motion accents.
    foreach(var e in entries.Where(e=>PrivateClip(e.Profile.id))){
@@ -155,8 +229,11 @@ namespace Mori {
 
   internal void ApplyIdle(ExpressionPlayback playback,float blink,float happy,float relaxed,float surprised,string cue=null,float strength=0,Vector2 eyes=default) {
    var expression=avatar.Runtime.Expression;
+   bool local=OwnVowels(playback);
+   for(int i=0;i<talkVowels.Count;i++)expression.SetWeight(talkVowels[i],local?playback.Mouth.Articulated[i]:0);
+   foreach(var overlay in talkOverlays)expression.SetWeight(overlay.key,TalkWeight(playback,overlay.id));
    void Apply(Entry entry,float weight){
-    bool speaking=entry.SpeechVariant.HasValue&&playback.Mouth.Active;
+    bool speaking=entry.SpeechVariant.HasValue&&Speaking(playback);
     expression.SetWeight(entry.Key,speaking?0:MixSpeech(playback,entry,weight));
     if(entry.SpeechVariant is ExpressionKey partner)expression.SetWeight(partner,speaking?weight:0);
    }
@@ -293,9 +370,15 @@ namespace Mori {
        value*=1-SpokenEyeWeight(playback.motionEyes);
       return value;
      }
-     weights.Add(entry.Key,()=>entry.SpeechVariant.HasValue&&playback.Mouth.Active?0:model.MixSpeech(playback,entry,Weight()));
-     if(entry.SpeechVariant is ExpressionKey partner)weights.Add(partner,()=>playback.Mouth.Active?Weight():0);
+     weights.Add(entry.Key,()=>entry.SpeechVariant.HasValue&&model.Speaking(playback)?0:model.MixSpeech(playback,entry,Weight()));
+     if(entry.SpeechVariant is ExpressionKey partner)weights.Add(partner,()=>model.Speaking(playback)?Weight():0);
     }
+    for(int i=0;i<model.talkVowels.Count;i++){
+     int slot=i;
+     weights.Add(model.talkVowels[i],()=>model.OwnVowels(playback)?playback.Mouth.Articulated[slot]:0);
+    }
+    foreach(var overlay in model.talkOverlays)
+     weights.Add(overlay.key,()=>model.TalkWeight(playback,overlay.id));
     ExpressionMap=weights;
    }
    public void ShowBoxMan(bool enable)=>source.ShowBoxMan(enable);

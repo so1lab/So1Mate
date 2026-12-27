@@ -374,7 +374,7 @@ namespace Mori {
     if(test==0)ReloadSpeech(true);
     if(test==1){
      v.options.speechSpeaker=designed?"Mochi":"Serena";
-     expressionPlayback.Show("blend:jealous-pout",1,5,false);
+     expressionPlayback.Show(pet.Expressions.SceneFace("blend:jealous-pout"),1,5,false);
      AddChat("assistant","她是挺可爱的。你刚刚已经夸过一遍啦。","QA");
     }
     if(test==2){

@@ -312,6 +312,7 @@ namespace Mori {
  }
  [Serializable] public sealed class BondFeedback {public string key,direction,quote;}
  [Serializable] public sealed class ConversationReply {
+  public string facePick,faceIntent,faceSource;
   // Optional Core-derived receipt dependencies, never model-supplied.
   public string[] workFaces;
   public string recallSources;

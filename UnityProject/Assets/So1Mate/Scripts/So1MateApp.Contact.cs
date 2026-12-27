@@ -88,6 +88,9 @@ namespace Mori {
   string ContactFace(string kind){
    var options=kind switch{
     "impact"=>new[]{"custom:surprise","preset:surprised","custom:daze"},
+    "annoyed" when pet.Expressions.SimpleFish=>new[]{"custom:压眉生气","preset:angry"},
+    "pout" when pet.Expressions.SimpleFish=>new[]{"custom:压眉生气","custom:半眼吐槽","custom:dislike"},
+    "puzzled" when pet.Expressions.SimpleFish=>new[]{"custom:晕晕圈圈","custom:think","preset:surprised"},
     "annoyed"=>new[]{"preset:angry","custom:dislike"},
     "pout"=>new[]{"blend:jealous-pout","custom:dislike","blend:worried-pout","preset:angry"},
     "puzzled" when pet.Expressions.ReviewedFish=>new[]{"blend:ponder-up","blend:hesitant","preset:surprised"},

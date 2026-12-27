@@ -10,6 +10,9 @@ namespace Mori {
   internal const string Cues="tease|sour|proud|caught|shy|deadpan|blank|sleepy|laugh|comfort|hug|listen|hesitate|compare|idea|promise|self|celebrate|decline|hush|startle|expect|grateful|relief|explain|welcome|farewell|hurt|cold|drink|tired|mimic|phone|call|tap|tinker";
   internal static bool Known(string s)=>!string.IsNullOrEmpty(s)&&s.Length<24&&Cues.Split('|').Contains(s);
   static readonly Dictionary<string,string> Faces=new(){
+   ["弯眼微笑"]="grateful relief comfort",["半月露齿笑"]="laugh celebrate",["挤眼猫嘴"]="tease laugh",
+   ["俏皮单眨眼"]="tease welcome",["平眼无语"]="deadpan blank",["泪汪大哭"]="hurt",
+   ["弯眼偷乐"]="proud tease laugh",["半眼吐槽"]="deadpan compare decline",["晕晕圈圈"]="blank startle",["压眉生气"]="sour decline",
    ["猫猫偷笑"]="tease laugh",
    ["笑到睁不开"]="laugh",
    ["得意哼哼"]="proud",

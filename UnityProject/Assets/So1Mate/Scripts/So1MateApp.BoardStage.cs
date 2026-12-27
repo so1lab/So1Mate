@@ -44,11 +44,11 @@ namespace Mori {
    arcadeAudio.pitch=pitch;
    arcadeAudio.PlayOneShot(clip,volume*Mathf.Clamp(speechPlayer.options.speechVolume/50f,0,1.25f));
   }
-  string ArcadeFace(string cue)=>cue switch{
+  string ArcadeFace(string cue)=>pet.Expressions.SceneFace(cue switch{
    string id when id.Length<64&&(id.StartsWith("blend:")||id.StartsWith("custom:"))=>id,
    "puzzled"=>ContactFace("puzzled"),"eager"=>"custom:满眼期待","sweat"=>"custom:心虚冒汗",
    "cautious"=>"custom:心虚冒汗","dizzy"=>"custom:晕乎乎","proud"=>"custom:得意哼哼",
-   "hurt"=>"custom:可怜巴巴","smile"=>"custom:ClosedSmile","tease"=>"custom:猫猫偷笑",_=>null};
+   "hurt"=>"custom:可怜巴巴","smile"=>"custom:ClosedSmile","tease"=>"custom:猫猫偷笑",_=>null});
   bool AdvanceSurvey(ArcadeSession a,float now){
    var s=a.stage;
    if(s.pending!=null){

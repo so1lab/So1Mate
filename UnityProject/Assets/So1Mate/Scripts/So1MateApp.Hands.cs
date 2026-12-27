@@ -96,6 +96,7 @@ namespace Mori {
   Vector2 handTip,handPalm,handVelocity,handCatch;
   string HandPath=>Path.Combine(Path.GetDirectoryName(ManagerPath),"Hand","So1MateHand.exe");
   void StartHands(bool list){
+   if(vaultQA)return;
    if(handPipe!=null||(!list&&!Settings.handEnabled))return;
    handStatus=list?"正在查找摄像头…":"正在启动本机手势识别…";
    try{

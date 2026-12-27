@@ -39,10 +39,17 @@ namespace Mori {
   void InitializeSpeech(string[] args,string test){
    var home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"So1Mate");
    speechSettings=Path.Combine(string.IsNullOrEmpty(test)?home:test,"voice-v1.json");
+   if(meetAuto&&!File.Exists(speechSettings)){
+    try{
+     Directory.CreateDirectory(Path.GetDirectoryName(speechSettings));
+     using var init=new StreamWriter(new FileStream(speechSettings,FileMode.CreateNew,FileAccess.Write,FileShare.None));
+     init.Write("{\"enabled\":false,\"speechEnabled\":false,\"speechSpeaker\":\"So1Fish\"}");
+    }catch(IOException){}catch(UnauthorizedAccessException){}
+   }
    // The preview used to save its switches via the manager in LocalAppData
    // while Unity read only its own empty directory. Read the old choices until
    // the first local change. Never inherit settings in an isolated test.
-   previewVoiceFallback=profileScope.Channel=="agent-preview"?Path.Combine(home,"voice-v1.json"):null;
+   previewVoiceFallback=vaultHome==null&&profileScope.Channel=="agent-preview"&&Settings.firstMeet?.version!=1?Path.Combine(home,"voice-v1.json"):null;
    string app=Path.GetFullPath(Path.Combine(Application.dataPath,".."));
    string root=SpeechRoot(app);
    bool check=test!=null&&args.Contains("--qa-speech-output");
@@ -67,6 +74,7 @@ namespace Mori {
     else if(previewVoiceFallback!=null){
      opt.speechEnabled=true;opt.speechSpeaker="So1Fish";
     }
+    if(vaultQA)opt.speechEnabled=false;
     opt.speechSpeaker=LocalSpeech.ResolveSpeaker(opt.speechSpeaker);
     bool disabling=v.options.speechEnabled&&!opt.speechEnabled;
     if(disabling||opt.speechSpeaker!=v.options.speechSpeaker){

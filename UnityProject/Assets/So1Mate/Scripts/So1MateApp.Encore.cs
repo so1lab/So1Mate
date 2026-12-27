@@ -44,7 +44,7 @@ namespace Mori {
    // Keep the existing scene timing and expression IDs for other avatars.
    // For the reviewed fish use a distinct approved pose for each beat.
    string Face(string id,string fallback,string reviewed=null)=>
-    (pet.Expressions.ReviewedFish?pet.Expressions.Find(reviewed)?.id:null)??
+    (pet.Expressions.ReviewedFish?pet.Expressions.Find(pet.Expressions.SceneFace(reviewed))?.id:null)??
     pet.Expressions.Find(id)?.id??pet.Expressions.Find(fallback)?.id;
    encore=new EncoreScene{actor=pet,persona=memory.CurrentPersonaId,seated=perched,name=string.IsNullOrEmpty(name)?"大肥鱼":name,
     since=CloseNow,available=CloseNow,deadline=CloseNow+90,

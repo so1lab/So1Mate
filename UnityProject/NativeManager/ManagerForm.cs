@@ -11,9 +11,9 @@ using Mori;
 
 internal sealed partial class ManagerForm : Form {
  const string RolePage="角色与表情",AbilitiesPage="能力与扩展",MemoryPage="性格与记忆";
- static readonly string[] Pages={"概览","聊天",RolePage,"动作与行为","显示与性能",MemoryPage,AbilitiesPage,"AI 与连接",AboutPageTitle};
+ static readonly string[] Pages={"概览","聊天",RolePage,"动作与行为","显示与性能",MemoryPage,AbilitiesPage,"AI 与连接","档案与数据",AboutPageTitle};
  static readonly string[] PageNotes={"查看桌宠状态、待办和最近活动","查看对话记录和待处理的建议","管理角色的外观、表情和档案",
-  "试播动作，设定肥鱼在什么情况下主动行动","调整目标帧率、抗锯齿与全局光照","设置角色性格，查看相处约定和记忆","选择互动方式，管理设备、权限和扩展","设置大模型服务、地址与密钥","查看版本与正式更新"};
+  "试播动作，设定肥鱼在什么情况下主动行动","调整目标帧率、抗锯齿与全局光照","设置角色性格，查看相处约定和记忆","选择互动方式，管理设备、权限和扩展","设置大模型服务、地址与密钥","管理本机备份、历史档案和换机迁移","查看版本与正式更新"};
  readonly string pipe;
  readonly int owner;
  readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer {Interval=550};
@@ -56,7 +56,21 @@ internal sealed partial class ManagerForm : Form {
   Resize+=(_,__)=>{if(WindowState==FormWindowState.Minimized)UpdateWindowLayer();};
   focusTimer.Tick+=(_,__)=>UpdateWindowLayer();
   focusTimer.Start();
-  Shown+=async (_,__)=>{await Exchange(null,true);if(!IsDisposed){timer.Start();if(verificationPath!=null)await VerifyWindow(verificationPath);}};
+  bool firstLaunch=Environment.GetEnvironmentVariable("SO1MATE_MEET")=="1";
+  if(firstLaunch){Opacity=0;ShowInTaskbar=false;}
+  Shown+=async (_,__)=>{
+   PlaceMeeting(this);
+   if(!firstLaunch&&Environment.GetEnvironmentVariable("SO1PET_TEST_DESKTOP")!=null){await Task.Delay(260);if(IsDisposed)return;PlaceMeeting(this);}
+   await Exchange(null,true);
+   if(!IsDisposed){
+    timer.Start();
+    if(firstLaunch){
+     if(state!=null&&state.settings.firstMeet!=null&&!state.settings.firstMeet.complete)OpenMeeting(true);
+     else {Opacity=1;ShowInTaskbar=true;}
+    }
+    if(verificationPath!=null)await VerifyWindow(verificationPath);
+   }
+  };
   timer.Tick+=async (_,__)=>{
    try {using(var p=Process.GetProcessById(owner))if(p.HasExited){Close();return;}}
    catch(ArgumentException){Close();return;}
@@ -95,7 +109,7 @@ internal sealed partial class ManagerForm : Form {
     Place(rail,TextLabel(group,8.5f,true,Muted),23,y,150,18);y+=20;
    }
    var b=ButtonFor(target,()=>OpenPage(target));
-   MarkGuide(b,new[]{"home","talk","avatar","motion","display","memory","access","ai","about"}[i]);
+   MarkGuide(b,new[]{"home","talk","avatar","motion","display","memory","access","ai","profiles","about"}[i]);
    b.Navigation=true;b.Glyph=PageGlyphs[i];b.Font=Face(10,true);
    feedbackTip.SetToolTip(b,PageNotes[i]);
    nav.Add(Place(rail,b,14,y,173,32));y+=34;
@@ -230,6 +244,7 @@ internal sealed partial class ManagerForm : Form {
    case MemoryPage: Memory();break;
    case AbilitiesPage: Capabilities();break;
    case "AI 与连接": AIPage();break;
+   case "档案与数据": VaultPage();break;
    case AboutPageTitle: AboutPage();break;
   }
   SizeCards();stack.ResumeLayout();stack.AutoScrollPosition=new Point(0,scroll);UpdateLive();
@@ -336,6 +351,7 @@ internal sealed partial class ManagerForm : Form {
   MarkGuide(At(now,"去桌面对话",20,151,OpenChatBesidePet,true,112),"quickTalk");
   MarkGuide(At(now,"打开动作库",142,151,()=>{actionTab=0;OpenPage("动作与行为");},false,107),"quickMotion");
   MarkGuide(At(now,RolePage,259,151,()=>OpenPage(RolePage),false,109),"quickAvatar");
+  MeetOverview();
   var task=Card("待办与专注",123);
   taskState=Description(task,"",47,27);
   focusButton=At(task,"进入专注",20,75,()=>Send("focus",flag:!state.settings.focus),true);
@@ -767,7 +783,7 @@ internal sealed partial class ManagerForm : Form {
 
  void UpdateLive() {
   if(state==null)return;
-  UpdateSpeechStatus();
+  UpdateSpeechStatus();MeetLive();
   var profile=state.avatars.Find(a=>a.id==state.settings.avatarId);
   profileName.Text=profile==null?"桌面在线":profile.name;
   if(activity!=null){activity.Text=state.status;reason.Text=state.reason;overviewSkills.Text=state.actions.Count+" 个动作  ·  "+CurrentExpressions.Count()+" 个表情";}
@@ -782,7 +798,7 @@ internal sealed partial class ManagerForm : Form {
    var config=state.settings.connection;
    var status=state.connectionStatus;
    overviewModel.Text=config==null||!config.enabled?"本地对话可用 · 大模型对话已关闭":ModelEndpoint.RequiresKey(config.provider)&&!state.hasKey?
-    "等待配置模型密钥":config.model+"  ·  "+(status==null?"尚未测试":status.phase);
+    "等待配置模型密钥":config.model+"  ·  "+MeetingConnection();
    overviewModel.ForeColor=status!=null&&status.phase=="连接失败"?Alert:Muted;
   }
   if(overviewGrants!=null)overviewGrants.Text="已启用 "+InstalledExtensions.Count(item=>item.enabled)+" 个扩展  ·  "+
@@ -847,7 +863,10 @@ internal sealed partial class ManagerForm : Form {
    if(before!=null&&before.settings.avatarId!=next.settings.avatarId&&
      (selectedAvatarId==null||selectedAvatarId==before.settings.avatarId||!before.avatars.Exists(a=>a.id==next.settings.avatarId)))
     selectedAvatarId=next.settings.avatarId;
-   if(next.handPageRequest!=0&&(before==null||before.handPageRequest!=next.handPageRequest)){
+   if(next.audioPageRequest!=0&&(before==null||before.audioPageRequest!=next.audioPageRequest)){
+    page=AbilitiesPage;ShowHub(2,-1);
+   }
+   else if(next.handPageRequest!=0&&(before==null||before.handPageRequest!=next.handPageRequest)){
     page=AbilitiesPage;hubOrigin=hubOffset=0;hubDetail=0;ShowHub(0,0);
     var proof=Environment.GetEnvironmentVariable("MORI_TEST_PROFILE");
     if(Environment.GetEnvironmentVariable("MORI_HAND_ROUTE_QA")=="1"&&Directory.Exists(proof))

@@ -38,6 +38,7 @@ namespace Mori {
    if(!SelectProfileScope(args))return;
    if(args.Contains("--qa-profile-root"))Debug.Log("PLAYER version="+Application.version);
    if(!args.Any(a=>a.StartsWith("--qa-",StringComparison.Ordinal))&&Application.platform==RuntimePlatform.WindowsPlayer&&!ClaimDesktopInstance())return;
+   if(!OpenVault(args))return;
    Application.runInBackground=true;
    camera3d=new GameObject("Portrait camera").AddComponent<Camera>();camera3d.transform.position=new Vector3(0,0,-12);camera3d.orthographic=true;camera3d.clearFlags=CameraClearFlags.SolidColor;camera3d.backgroundColor=Color.clear;camera3d.allowHDR=false;camera3d.allowMSAA=true;
    portraitLight=new GameObject("Portrait soft light").AddComponent<Light>();portraitLight.type=LightType.Directional;portraitLight.intensity=AvatarProfile.DefaultLight;portraitLight.transform.rotation=Quaternion.Euler(25,-25,0);RenderSettings.ambientLight=new Color(.35f,.38f,.43f);
@@ -61,13 +62,14 @@ namespace Mori {
    mind=new BehaviorMind();mind.Changed=OnState;mind.Set("Idle","刚刚醒来，先熟悉这里。",2);
    InitializeManagement(args);
    if(!string.IsNullOrEmpty(isolatedTest)&&args.Contains("--qa-work-film"))StartCoroutine(WorkFilm(isolatedTest));
-   InitializeSpeech(args,profileScope.Channel=="agent-preview"?startupScope:isolatedTest);
+   InitializeSpeech(args,vaultHome!=null||profileScope.Channel=="agent-preview"?startupScope:isolatedTest);
    if(args.Contains("--qa-palm-wake")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(CheckPalmWake());
    if(args.Contains("--qa-flick-film")&&!string.IsNullOrEmpty(isolatedTest))StartCoroutine(FilmFlick(isolatedTest));
    emotionCore=new CoreClient(WorkerCall.CorePath,Path.Combine(profileDirectory,"Life-v2"));
    emotionCore.OnAffect=ReceiveFeeling;
    ApplyDisplaySettings();
    InitializeExtensions();
+   if(!CommitVault())return;
    StartDesktopTray();
    files=new DemoFiles(Path.Combine(startupScope,"DemoFiles"));files.Seed();goal=feet;speechUntil=0;
    AddEvent("启动 · 本地行为引擎就绪");AddEvent("文件工具 · 仅限自建演示目录");
@@ -133,7 +135,8 @@ namespace Mori {
    if(Array.IndexOf(args,"--qa-rest-sequences")>=0)StartCoroutine(CheckRestSequences());
    if(Array.IndexOf(args,"--qa-motion-loops")>=0)StartCoroutine(CheckMotionLoops());
    if(Array.IndexOf(args,"--qa-expressions")>=0)StartCoroutine(CheckExpressions());
-   if(Array.IndexOf(args,"--manage")>=0)OpenManagement();
+   if(meetAuto)StartCoroutine(FirstHello());
+   else if(Array.IndexOf(args,"--manage")>=0)OpenManagement();
   }
   IEnumerator CheckMotions(){
    yield return new WaitForSeconds(2);
@@ -870,7 +873,7 @@ namespace Mori {
    if(manualProcess!=null&&!manualProcess.HasExited)manualProcess.CloseMainWindow();
    manualProcess?.Dispose();
    if(feedProcess!=null&&!feedProcess.HasExited)feedProcess.CloseMainWindow();
-   feedProcess?.Dispose();managementProcess?.Dispose();desktopInputProcess?.Dispose();StopResidentEntry();PlayerPrefs.Save();
+   feedProcess?.Dispose();managementProcess?.Dispose();desktopInputProcess?.Dispose();StopResidentEntry();PlayerPrefs.Save();vaultSession?.Dispose();
   }
 
   void InitStyles(){

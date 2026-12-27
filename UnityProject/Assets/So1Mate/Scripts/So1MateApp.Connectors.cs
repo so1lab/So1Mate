@@ -200,6 +200,7 @@ namespace Mori {
   }
 
   void StartConnector(ConnectorSlot slot){
+   if(vaultQA)return;
    if(slot.worker!=null)return;
    try {
     var binding=slot.binding;

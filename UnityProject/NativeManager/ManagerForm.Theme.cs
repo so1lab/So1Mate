@@ -14,7 +14,7 @@ internal sealed partial class ManagerForm {
  [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int processId);
  const TextFormatFlags PaintedText=TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|
   TextFormatFlags.NoPrefix|TextFormatFlags.PreserveGraphicsClipping|TextFormatFlags.PreserveGraphicsTranslateTransform;
- static readonly string[] PageGlyphs={"\uE80F","\uE8BD","\uE77B","\uE768","\uE7F4","\uE8BC","\uE713","\uE968","\uE74C"};
+ static readonly string[] PageGlyphs={"\uE80F","\uE8BD","\uE77B","\uE768","\uE7F4","\uE8BC","\uE713","\uE968","\uE8B7","\uE74C"};
  static readonly Lazy<Bitmap> CompanionPreview=new Lazy<Bitmap>(()=>{
   using(var stream=typeof(ManagerForm).Assembly.GetManifestResourceStream("MoriManager.CompanionPreview.png")) {
    if(stream==null)return null;

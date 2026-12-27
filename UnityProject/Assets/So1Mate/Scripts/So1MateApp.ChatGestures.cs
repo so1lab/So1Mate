@@ -34,7 +34,16 @@ namespace Mori {
    .Select(group=>new GestureDirectoryGroup{state=group.Key,names=group.Select(item=>item.label).ToArray()}).ToArray();
 
   int bodyEpoch;
+  string ReadyCoreFace(GesturePlan plan){
+   if(plan==null||string.IsNullOrEmpty(plan.coreFace)||plan.still||QuietCompany||Settings.focus||
+      !CanStyleFace||ListeningNow||plan.epoch!=bodyEpoch||plan.avatarRevision!=gestureAvatarRevision||
+      memory.CurrentPersona.expressionStrength<=0||pet.Expressions.Find(plan.coreFace)==null)return null;
+   var h=plan.expressions.Find(f=>f.id==plan.coreFace&&f.state=="ready");
+   if(h==null||!plan.coreNamed&&(h.explicitFace||plan.faceRanks?.Any(x=>x!=null&&x.id==h.id&&x.bias<=-40)==true))return null;
+   return h.id;
+  }
   sealed class GesturePlan {
+   public string coreFace; public bool coreNamed,faceInhibited,corePlayed;
    public GrowthRank[] faceRanks;
    // Only the validated beat in this turn can carry a separate facial cue.
    public readonly Dictionary<PerformanceBeat,string> faceCues=new();
@@ -243,6 +252,8 @@ namespace Mori {
 
   string SelectDialogueExpression(GesturePlan plan,ConversationReply reply) {
    if(reply==null||plan==null||plan.avatarRevision!=gestureAvatarRevision)return null;
+   if(plan.faceInhibited)return null;
+   if(plan.coreFace!=null)return ReadyCoreFace(plan);
    var preferred=Lookup(plan.expressions,reply.expression);
    if(currentResponse?.presentationReason=="catalog_pair"&&preferred!=null)return preferred.id;
    if(reply.expressionTone=="none")return preferred!=null&&(preferred.requested||reply.participation=="face")?preferred.id:null;

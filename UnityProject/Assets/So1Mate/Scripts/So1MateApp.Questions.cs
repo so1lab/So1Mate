@@ -13,6 +13,7 @@ namespace Mori {
   bool QuestionPinned=>pendingQuestion!=null&&Time.unscaledTime<pinUntil||agentQuestion!=null&&Time.unscaledTime<agentPin;
 
   void ClearQuestion(){
+   ResetMeetGrant();
    DismissStudyFile();
    DismissSkill();DismissDraft();
    DismissDelegation();
@@ -37,6 +38,7 @@ namespace Mori {
    string answer=option=="first"?q.options[0]:option=="second"?q.options[1]:option=="write"?written?.Trim():null;
    if(string.IsNullOrWhiteSpace(answer))throw new ArgumentException("请选择一项，或写下自己的回答。");
    InterruptMotionPreviewForChat();
+   if(meetGrant!=null){AnswerMeetGrant(option);return;}
    if(studyFileConsent!=null){AnswerStudyFile(option,answer);return;}
    if(excerptConsent!=null){AnswerExcerpt(option);return;}
    if(visionConsent!=null){AnswerVision(option,answer);return;}

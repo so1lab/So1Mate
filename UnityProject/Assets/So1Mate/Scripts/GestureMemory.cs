@@ -55,6 +55,16 @@ namespace Mori {
    ["preset:ou"]=new Meaning("嘴唇收圆，做 U 音口型。适合演示发音或口型。",Request,"U口型","呜口型"),
    ["preset:ee"]=new Meaning("做 E 音口型。适合演示发音或口型。",Request,"E口型"),
    ["preset:oh"]=new Meaning("嘴唇张圆，做 O 音口型。适合演示发音或口型。",Request,"O口型"),
+   ["custom:弯眼微笑"]=new Meaning("弯眼轻轻一笑，适合温柔回应、安心和道谢。",Context),
+   ["custom:半月露齿笑"]=new Meaning("眯成月牙眼，咧嘴露齿笑，适合听到笑话或庆祝。",Context),
+   ["custom:挤眼猫嘴"]=new Meaning("挤眼、猫咪嘴，适合卖萌、逗你或接梗。",Context),
+   ["custom:俏皮单眨眼"]=new Meaning("睁一只眼俏皮一眨，适合暗示、打招呼或撒娇。",Context),
+   ["custom:平眼无语"]=new Meaning("平平的闭眼和一字嘴，适合一时语塞、无奈停顿。",Context),
+   ["custom:泪汪大哭"]=new Meaning("闭眼挂着两行泪，适合自己委屈大哭或夸张诉苦。",Context),
+   ["custom:弯眼偷乐"]=new Meaning("眼尾上挑，弯着眼睛偷偷笑，适合小得意或玩笑得逞。",Context),
+   ["custom:半眼吐槽"]=new Meaning("半垂蓝眼、平嘴，适合冷幽默、无力吐槽和怀疑。",Context,"死鱼眼","半眼吐槽"),
+   ["custom:晕晕圈圈"]=new Meaning("双眼转成螺旋，小小的波浪嘴，适合被绕晕或一时混乱。",Context),
+   ["custom:压眉生气"]=new Meaning("眉头向下压，轻轻撇嘴，适合抗议、吃醋、赌气或拒绝。",Context),
    ["custom:SoftSmile"]=new Meaning("嘴角微微弯起，适合安静听完、温和认同或轻声安慰。",Context),
    ["custom:ClosedSmile"]=new Meaning("闭上眼睛露出甜笑，适合安心、被照顾后的满足和感谢。",Context),
    ["custom:傲娇撇嘴"]=new Meaning("偏开眼睛，抿起嘴角，适合被说中又不肯承认。",Context),
@@ -105,16 +115,16 @@ namespace Mori {
   };
 
   static readonly Dictionary<string,string[]> ToneExpressions=new Dictionary<string,string[]>{
-   ["shared_joke"]=new[]{"custom:Taffy smiles","custom:挤眼大笑","preset:blinkRight","preset:blinkLeft","preset:happy"},
-   ["playful_decline"]=new[]{"custom:dislike","custom:daze","preset:neutral"},
-   ["gentle_decline"]=new[]{"preset:relaxed","preset:neutral"},
+   ["shared_joke"]=new[]{"custom:挤眼猫嘴","custom:俏皮单眨眼","custom:半月露齿笑","custom:Taffy smiles","custom:挤眼大笑","preset:blinkRight","preset:blinkLeft","preset:happy"},
+   ["playful_decline"]=new[]{"custom:半眼吐槽","custom:压眉生气","custom:dislike","custom:daze","preset:neutral"},
+   ["gentle_decline"]=new[]{"custom:平眼无语","preset:relaxed","preset:neutral"},
    ["firm_decline"]=new[]{"preset:neutral","preset:relaxed"},
-   ["thinking"]=new[]{"custom:think","custom:daze","preset:neutral"},
-   ["comfort"]=new[]{"preset:relaxed","preset:sad","preset:neutral"},
-   ["surprise"]=new[]{"preset:surprised","custom:surprise"},
-   ["gratitude"]=new[]{"custom:❤️","preset:happy"},
-   ["contained_laughter"]=new[]{"custom:唐笑","blend:trying-not-to-laugh","blend:squint-smile","preset:happy"},
-   ["embarrassment"]=new[]{"blend:embarrassed-smile","blend:shy-smile","custom:daze"}
+   ["thinking"]=new[]{"custom:平眼无语","custom:think","custom:daze","preset:neutral"},
+   ["comfort"]=new[]{"custom:弯眼微笑","preset:relaxed","preset:sad","preset:neutral"},
+   ["surprise"]=new[]{"custom:晕晕圈圈","preset:surprised","custom:surprise"},
+   ["gratitude"]=new[]{"custom:弯眼微笑","custom:❤️","preset:happy"},
+   ["contained_laughter"]=new[]{"custom:弯眼偷乐","custom:唐笑","blend:trying-not-to-laugh","blend:squint-smile","preset:happy"},
+   ["embarrassment"]=new[]{"custom:平眼无语","blend:embarrassed-smile","blend:shy-smile","custom:daze"}
   };
 
   internal static string[] ExpressionsForTone(string tone)=>tone!=null&&ToneExpressions.TryGetValue(tone,out var ids)?ids:null;

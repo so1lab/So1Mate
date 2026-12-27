@@ -179,6 +179,10 @@ namespace Mori {
   // Built-in silhouette groups work on a first launch without an analysis pass.
   // They are rotation hints only. Ready state, user tags and the measured cache win.
   static string BuiltinFaceFamily(string id)=>id switch {
+   "custom:弯眼偷乐" or "custom:半月露齿笑"=>"ink.beam",
+   "custom:挤眼猫嘴" or "custom:俏皮单眨眼"=>"ink.wink",
+   "custom:平眼无语" or "custom:半眼吐槽"=>"ink.blank",
+   "custom:压眉生气"=>"ink.pout","custom:泪汪大哭"=>"ink.tears","custom:弯眼微笑"=>"ink.soft",
    "custom:猫猫偷笑" or "custom:一肚子坏水" or "custom:恶作剧得逞" or "blend:side-smile"=>"ink.sly",
    "custom:Taffy smiles" or "custom:唐笑" or "custom:笑到睁不开" or "blend:squint-smile"=>"ink.beam",
    "custom:吐舌略略略" or "custom:挤眼大笑" or "blend:knowing-wink" or "blend:mischief-wink"=>"ink.wink",

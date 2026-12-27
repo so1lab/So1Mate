@@ -142,6 +142,7 @@ namespace Mori {
     .Select(x=>x.hint).FirstOrDefault();
    face=null;
    if(memory.CurrentPersona.expressionStrength<=0)return;
+   if(pet.Expressions.SimpleFish)faces=faces.Select(pet.Expressions.SceneFace).ToArray();
    face=plan.expressions.Where(f=>!f.requested&&faces.Contains(f.id))
     .OrderBy(f=>Rank(faces,f.id,null,lastSharedFace)).FirstOrDefault()?.id;
    if(face==null)face=SelectDialogueExpression(plan,new ConversationReply{

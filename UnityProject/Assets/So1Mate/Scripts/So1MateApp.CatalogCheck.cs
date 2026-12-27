@@ -43,8 +43,8 @@ namespace Mori {
     var stale=PlanGestures("闲聊");stale.epoch--;
     check(ResolveSpokenArc(want,stale,false,out var oldId).gesture!="clip"&&oldId==null,"stale menu cannot play");
    }
-   string jealous=pet.Expressions.Find("custom:酸溜溜")!=null?"custom:酸溜溜":"blend:jealous-pout";
-   string caught=pet.Expressions.Find("custom:心虚冒汗")!=null?"custom:心虚冒汗":"blend:embarrassed-smile";
+   string jealous=pet.Expressions.SimpleFish?"custom:压眉生气":pet.Expressions.Find("custom:酸溜溜")!=null?"custom:酸溜溜":"blend:jealous-pout";
+   string caught=pet.Expressions.SimpleFish?"preset:surprised":pet.Expressions.Find("custom:心虚冒汗")!=null?"custom:心虚冒汗":"blend:embarrassed-smile";
    if(!memory.Value.actions.Any(a=>a.label=="抱臂偷偷看")||pet.Expressions.Find(jealous)==null||pet.Expressions.Find(caught)==null){
     Debug.Log("SKIP: catalog pack not installed");yield break;
    }

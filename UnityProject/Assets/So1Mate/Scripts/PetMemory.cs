@@ -162,6 +162,9 @@ namespace Mori {
   internal void LoadSkills(string avatarId,CompanionExpressions expressions) {
    var faces=expressions.Profiles;
    bool changed=false;
+   if(expressions.SimpleFish&&faces.Count==26){
+    changed=Value.expressionSkills.RemoveAll(x=>x.avatarId==avatarId&&!faces.Exists(face=>face.id==x.expressionId))>0;
+   }
    foreach(var action in Value.actions){
     if(!Value.dailyActionDefaultsChecked)changed|=GestureMemory.UpgradeActionDefault(action);
     changed|=GestureMemory.Seed(action);
