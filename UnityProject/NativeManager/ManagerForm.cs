@@ -436,7 +436,107 @@ internal sealed partial class ManagerForm : Form {
 
  void Memory() {
   PageTabs(new[]{"性格设定","记忆与知识","她的生活","成长与手记"},memoryTab,index=>{memoryTab=index;Render();});
-  if(memoryTab==0)SelfDescriptionPage();else if(memoryTab==2)LifePage();else if(memoryTab==3)DiaryPage();else KnowledgeMemoryPage();
+  if(memoryTab==0)SelfDescriptionPage();else if(memoryTab==2)LifePage();else if(memoryTab==3)DiaryPage();else {CompanionRecordsCard();KnowledgeMemoryPage();}
+ }
+
+ sealed class CompanionRows { public string error,archiveStamp; public MemoryItem[] memories; }
+ void CompanionRecordsCard(){
+  var card=Card("角色长期记忆",106);
+  Description(card,"查看当前角色的约定和偏好，更正记错的内容，核对有出入的说法。",49,42);
+  AtRight(card,"查看与整理",144,12,()=>ShowCompanionRecords(state.persona.id,state.persona.name));
+ }
+ string EditCompanionRecord(Form ownerForm,MemoryItem item){
+  using(var editor=new Form{Text="更正记忆",Font=Face(10),BackColor=Paper,ForeColor=Ink,ShowInTaskbar=false,
+    StartPosition=FormStartPosition.CenterParent,MinimizeBox=false,MaximizeBox=false,
+    FormBorderStyle=FormBorderStyle.FixedDialog,ClientSize=new Size(520,242)}){
+   var panel=new Panel{Dock=DockStyle.Fill,BackColor=Paper};editor.Controls.Add(panel);
+   Place(panel,TextLabel(item.label,10,true),20,16,480,25);
+   Place(panel,TextLabel("仅更正这条记忆的内容，保留原事项和责任人。",9,false,Muted),20,45,480,23);
+   var text=Place(panel,new TextBox{Text=item.content,Font=Face(10),BackColor=Paper,ForeColor=Ink,
+     Multiline=true,ScrollBars=ScrollBars.Vertical,AccessibleName="更正内容"},20,74,480,100);
+   var count=Place(panel,TextLabel("",9,false,Muted),20,195,200,26);
+   var cancel=At(panel,"取消",264,190,()=>editor.DialogResult=DialogResult.Cancel);
+   var save=At(panel,"保存更正",388,190,()=>editor.DialogResult=DialogResult.OK,true);
+   editor.CancelButton=cancel;
+   Action validate=()=>{
+    var value=text.Text.Trim();
+    count.Text=value.Length+" / 120 个字符";
+    save.Enabled=value.Length>0&&value.Length<=120&&value!=(item.content??"").Trim();
+   };
+   text.TextChanged+=(_,__)=>validate();validate();
+   editor.Shown+=(_,__)=>{text.Focus();text.SelectAll();};
+   return editor.ShowDialog(ownerForm)==DialogResult.OK?text.Text.Trim():null;
+  }
+ }
+ async void ShowCompanionRecords(string role,string name){
+  var data=await ExtensionRequest<CompanionRows>(new ControlRequest{action="companion_list",text=role});
+  if(IsDisposed||data==null)return;
+  if(!string.IsNullOrEmpty(data.error)||data.memories==null||string.IsNullOrEmpty(data.archiveStamp)){SetFeedback(data.error??"暂时无法读取角色档案。",true);return;}
+  using(var form=new Form{Text=(name??"当前角色")+" · 长期记忆",BackColor=Paper,ForeColor=Ink,Font=Face(10),
+    StartPosition=FormStartPosition.CenterParent,ShowInTaskbar=false,MinimizeBox=false,MaximizeBox=false,
+    ClientSize=new Size(630,458),FormBorderStyle=FormBorderStyle.FixedDialog}){
+   var panel=new Panel{Dock=DockStyle.Fill,BackColor=Paper};form.Controls.Add(panel);
+   var status=Place(panel,TextLabel("",10,true),20,12,590,27);
+   var list=LibraryList(panel,"角色长期记忆",20,45,590,178,29);
+   var detail=Place(panel,new TextBox{ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,
+    Font=Face(10),BackColor=Paper,ForeColor=Ink,AccessibleName="条目详情"},20,233,590,87);
+   Place(panel,TextLabel("待核对的说法确认后才生效。忘记条目会移除相关修订，原聊天仍保留在聊天页，已忘内容不会从旧聊天自动恢复。",9,false,Muted),20,330,590,56);
+   Button forget=null,clear=null,edit=null;
+   // Management rows carry a Core-approved operation. Never infer eligibility
+   // from a localized label, the displayed text or a previous selection.
+   list.SelectedIndexChanged+=(_,__)=>{
+    int i=list.SelectedIndex;
+    var selected=i<0||i>=data.memories.Length?null:data.memories[i];
+    forget.Enabled=selected!=null;
+    edit.Visible=selected!=null&&(selected.source=="companion_correct"||selected.source=="companion_confirm");
+    edit.Text=selected!=null&&selected.source=="companion_confirm"?"确认采用":"更正内容";
+    detail.Text=selected==null?"":selected.label+"\r\n"+selected.content;
+   };
+   Action<string> draw=notice=>{
+    list.Items.Clear();detail.Clear();
+    foreach(var item in data.memories)list.Items.Add(item.label+"　"+item.content);
+    status.Text=notice+(data.memories.Length==0?"当前角色暂无长期记忆。":"当前角色共 "+data.memories.Length+" 条，最近更新的排在前面。");
+    clear.Enabled=data.memories.Length>0;forget.Enabled=edit.Visible=false;
+    if(clear.Enabled)list.SelectedIndex=0;
+   };
+   Action<string> apply=async action=>{
+    bool all=action=="companion_clear";
+    if(!panel.Enabled||(!all&&list.SelectedIndex<0))return;
+    var item=all?null:data.memories[list.SelectedIndex];
+    string correction=null,notice;
+    if(action=="edit"){
+     if(item.source=="companion_confirm"){
+      if(MessageBox.Show(form,"确认用这条说法替换原来的记录？\n\n"+item.label+"\n"+item.content,
+       "确认采用",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+      notice="已采用新说法。";
+     }else if(item.source=="companion_correct"){
+      correction=EditCompanionRecord(form,item);
+      if(correction==null)return;
+      notice="已保存更正。";
+     }else return;
+     action=item.source;
+    }else{
+     if(MessageBox.Show(form,(all?"清空当前角色的全部档案条目？\n单独设置的偏好不受影响。":"忘记这条记忆？\n"+item.content)+
+      "\n\n相关修订历史将一并删除，无法撤销。原聊天记录仍保留。","请确认",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+     notice=all?"已清空档案。":"已忘记所选条目。";
+    }
+    panel.Enabled=false;form.ControlBox=false;
+    var updated=await ExtensionRequest<CompanionRows>(new ControlRequest{action=action,
+      id=all?null:item.id,text=role,extra=data.archiveStamp,description=correction});
+    if(form.IsDisposed)return;
+    panel.Enabled=true;form.ControlBox=true;
+    if(updated==null||!string.IsNullOrEmpty(updated.error)||updated.memories==null||
+       string.IsNullOrEmpty(updated.archiveStamp)||updated.archiveStamp==data.archiveStamp){
+     MessageBox.Show(form,updated==null?"请重新查看档案。":updated.error??"请重新查看档案。","档案未刷新");form.Close();return;
+    }
+    data=updated;draw(notice);
+   };
+   forget=At(panel,"忘记这条",20,401,()=>apply("companion_forget"));
+   clear=At(panel,"清空本角色档案",144,401,()=>apply("companion_clear"),false,146);
+   edit=At(panel,"更正内容",374,401,()=>apply("edit"));
+   At(panel,"完成",498,401,()=>form.Close(),true);
+   draw("");form.ShowDialog(this);
+  }
  }
 
  void MemoryTransferCard(){
@@ -553,7 +653,7 @@ internal sealed partial class ManagerForm : Form {
   external.CheckedChanged+=(_,__)=>Send("capability",id:"guide_external",flag:external.Checked);
   Description(pointing,"把鼠标放在按钮上问「这个做什么？」。需开启上方对应的窗口或图标感知。",79,22);
   Description(pointing,"提问时会把控件短名称和类型发给对话模型。普通桌面文件名仅在本机识别。",107,22);
-  Description(pointing,"不会截屏、读取输入框或代你点击。守一管理页的指引无需开启此项。",135,22);
+  Description(pointing,"鼠标停在选文上说「解释选区」，确认后仅发送选文。跳过输入框。",135,22);
   MarkGuide(external,"external");
  }
  void VisionCard(){

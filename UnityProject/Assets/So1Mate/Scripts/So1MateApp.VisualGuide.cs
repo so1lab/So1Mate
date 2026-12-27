@@ -25,7 +25,7 @@ namespace Mori {
   [DllImport("user32.dll",EntryPoint="GetWindow")] static extern IntPtr AbovePatch(IntPtr window,uint command);
   [DllImport("dwmapi.dll",EntryPoint="DwmGetWindowAttribute")] static extern int VisualCloaked(IntPtr window,int attribute,out int value,int size);
   static readonly Regex LocalLook=new Regex(@"看这里|看看这里|看这儿|看一下这里|看这块|看我指|局部看屏|局部识别|看这一块|看一下我指|看鼠标|看看鼠标|看光标|我指的这(?:张|幅|段|块)|(?:鼠标|光标|指着|指的).{0,16}(?:图片|图里|画面|视频|网页|游戏|图案|颜色|文字|写的|写着|这张图|这段字)");
-  static readonly Regex SceneFind=new Regex(@"(?:图中|图里|图片|这张图|插图|这幅图|画面|网页|视频|游戏|这块|这里|这一帧|局部).{0,32}(?:找|指给|指出|圈出|标出|指一下|在哪|在哪里|哪儿)|(?:帮我找|给我指|帮我指|标出|圈出).{0,16}(?:图中|图里|图片|这张图|画面|网页|视频|游戏)");
+  static readonly Regex SceneFind=new Regex(@"(?:图中|图里|图片|这张图|插图|这幅图|画面|网页(?:上|里|中|内|里的)|视频(?:里|中|内|上)|游戏(?:里|中|内|界面|画面)|这块|这里|这一帧|局部)[^，。！？；\n]{0,32}(?:找|指给|指出|圈出|标出|指一下|在哪|在哪里|哪儿)|(?:帮我找|给我指|帮我指|标出|圈出)[^，。！？；\n]{0,16}(?:图中|图里|图片|这张图|画面|网页|视频|游戏)");
   static readonly Regex NoLocalLook=new Regex(@"(?:不要|别|不许|不用|不准|禁止|无需|停止|取消|拒绝).{0,10}(?:看|识别|读|截|拍|发|传|扫|找|指)|隐私|权限|关闭看屏|如何开启|怎么开启|截图快捷键");
   bool TryVisualGuide(string prompt){
    bool follow=FollowRequest.IsMatch(prompt)&&!FollowStop.IsMatch(prompt);

@@ -53,6 +53,7 @@ namespace Mori {
   }
   void MarkInterruption(ResponseRecord owner,string reason,long started=0){
    if(owner==null||!string.IsNullOrEmpty(owner.interruptSource))return;
+   owner.commitLesson=null;
    var received=DateTime.UtcNow;
    owner.interruptReceivedUtc=received.ToString("o");
    owner.interruptUtc=ValidVoiceTime(started,received.Ticks)?

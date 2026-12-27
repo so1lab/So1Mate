@@ -99,13 +99,15 @@ public static class DemoBuild {
  static void BuildExtensionSamples(string streaming){
   string output=Path.Combine(streaming,"MoriExtensions");
   Directory.CreateDirectory(output);
-  foreach(string sample in new[]{"focus","timer","tool","qq","mail","agent","dsh"}){
+  foreach(string sample in new[]{"focus","timer","tool","qq","mail","agent","dsh","mines"}){
    using var file=File.Create(Path.Combine(output,sample+".zip"));
    using var zip=new ZipArchive(file,ZipArchiveMode.Create);
    using var manifest=zip.CreateEntry("manifest.json").Open();
    using var input=File.OpenRead(Path.Combine("PluginSdk","samples",sample,"manifest.json"));
    input.CopyTo(manifest);
   }
+  foreach(string cue in new[]{"Blast","Tap","Zip"})
+   File.Copy(Path.Combine("PluginSdk","samples","mines",cue+".pcm"),Path.Combine(output,"mines-"+cue+".pcm"),true);
   File.Copy(Path.Combine("PluginSdk","samples","timer","timer_client.py"),Path.Combine(output,"timer_client.py"),true);
   File.Copy(Path.Combine("PluginSdk","samples","tool","clock_client.py"),Path.Combine(output,"clock_client.py"),true);
   foreach(string source in new[]{"connector_worker.py","qq_client.py","mail_client.py"})
@@ -141,12 +143,15 @@ public static class DemoBuild {
   args.Add(Quote(Path.Combine(Application.dataPath,"So1Mate/Scripts/So1MateControlData.cs")));
   args.Add(Quote(Path.Combine(Application.dataPath,"So1Mate/Scripts/So1MateExtensionData.cs")));
   args.Add(Quote(Path.Combine(Application.dataPath,"So1Mate/Scripts/ModelEndpoint.cs")));
+  args.Add("/resource:"+Quote(Path.Combine(project,"NativeManager/Assets/So1MateSeaside.png"))+",So1Mate.Live.png");
   CompileNative(framework,args);
   var worker=new System.Collections.Generic.List<string>{"/nologo","/codepage:65001","/target:exe","/reference:System.Web.Extensions.dll",
    "/out:"+Quote(Path.Combine(outDir,"So1MateCapability.exe")),Quote(Path.Combine(project,"CapabilityWorker/Program.cs"))};
   foreach(var src in new[]{"FolderCapability.cs","So1MateExtensionData.cs","So1MateControlData.cs","ModelEndpoint.cs"})
    worker.Add(Quote(Path.Combine(Application.dataPath,"So1Mate/Scripts",src)));
   CompileNative(framework,worker);
+  CompileNative(framework,new System.Collections.Generic.List<string>{"/nologo","/codepage:65001","/target:exe","/reference:System.Web.Extensions.dll",
+   "/out:"+Quote(Path.Combine(outDir,"So1MateMines.exe")),Quote(Path.Combine(project,"PluginSdk/samples/mines/Game.cs"))});
  }
  static void CompileNative(string framework,System.Collections.Generic.List<string> args){
   using var compiler=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(framework,"csc.exe"),string.Join(" ",args)){

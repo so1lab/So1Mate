@@ -1,5 +1,7 @@
 # 守一桌伴语音模块 v1
 
+下文四种参考音色适用于 1.0.0 官方 Windows 发行包。公开源码自编译提供小星、糯米和汽水。守一大肥鱼专属参考音频仅随官方包提供。
+
 ## 构建
 
 在仓库根目录配置本机的 `.so1mate-storage`，运行 `.\UnityProject\VoiceWorker\Setup-Voice.ps1`，再运行 `.\build.ps1`。安装脚本只准备引擎依赖、语音活动检测和许可文件。构建会把工作进程和这些依赖放在 `Windows\Voice` 下。没有准备依赖时仍可构建，仅含 Windows 听写和外部模块接口。
@@ -81,7 +83,7 @@
 
 ### 声线包
 
-安装脚本默认安装 Qwen3-TTS 1.7B Base，可选择「小星」「糯米」「汽水」。它们分别使用来自本地 Qwen3-TTS VoiceDesign 的原创合成参考音频，随构建放在 Voice/Voices。用户的麦克风录音和聊天数据不会用于制作声线。语音输出页可试听，不会自动修改以前选好的音色。
+安装脚本默认安装 Qwen3-TTS 1.7B Base。「守一大肥鱼」使用 A 版声线，音色娇小、轻快，带一点傲娇。另有「小星」「糯米」「汽水」可选。四种声线分别使用本地 Qwen3-TTS VoiceDesign 制作的独立参考音频，随构建放在 Voice/Voices。用户的麦克风录音和聊天数据不会用于制作声线。语音输出页可试听，不会自动修改以前选好的音色。
 
 如需 Vivian 或 Serena，另装 CustomVoice 包。旧命令中的 -Designed 仍可用于安装 Base。
 
@@ -90,7 +92,7 @@
 .\UnityProject\VoiceWorker\Setup-QwenSpeech.ps1 -CustomVoice -VerifyOnly
 ~~~
 
-模型目录为语音根目录的 Base 子目录。首轮需要加载 Base 并编码选定声线的参考声音，后续复用缓存。在三种少女声线间切换可共享 Base，切回 Vivian 或 Serena 会停止旧进程再加载 CustomVoice。声线对应的口型参数分别保存在 SpeechProfiles.json 中。校准时按前文的顺序准备各声线样本，文件前缀为 Spark、Mochi 和 Soda，使用同一份角色模型的五个 VRM 元音通道。
+模型目录为语音根目录的 Base 子目录。首轮需要加载 Base 并编码选定声线的参考声音，后续复用缓存。在四种 Base 声线间切换可共享 Base，切回 Vivian 或 Serena 会停止旧进程再加载 CustomVoice。声线对应的口型参数分别保存在 SpeechProfiles.json 中。校准时按前文的顺序准备各声线样本，文件前缀为 Spark、Mochi、Soda 和 So1Fish，使用同一份角色模型的五个 VRM 元音通道。
 
 ### 首次加载与排错
 

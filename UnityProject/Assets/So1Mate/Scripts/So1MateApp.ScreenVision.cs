@@ -21,6 +21,7 @@ namespace Mori {
   static bool WantsScreen(string text){
    if(string.IsNullOrWhiteSpace(text)||text.StartsWith(AttachmentMarker,StringComparison.Ordinal)||
       Regex.IsMatch(text,@"(?:不要|不许|不用|不准|(?<!分)别|禁止|无需|停止|取消).{0,8}(?:看|读|截|拍|发|传|扫|识别|访问)|(?:隐私|权限|关闭看屏|如何开启|怎么开启|截屏快捷键|截图快捷键)"))return false;
+   if(DesktopDestination.IsMatch(text))return false;
    if(Regex.IsMatch(text,@"^(?:请|帮我|你)?(?:看屏|看全屏|截屏看看|截图看看|看看屏幕|截(?:一张|个)?全屏)"))return true;
    if(!Regex.IsMatch(text,@"屏幕|全屏|显示器|桌面|画面|屏上|主屏|副屏|屏里|电脑上|电脑里"))return false;
    if(Regex.IsMatch(text,@"(?:整理|删除|移动|打开|新建|重命名).{0,6}桌面|(?:图标|快捷方式).{0,8}(?:几个|多少|排布)|(?:几个|多少).{0,6}图标"))return false;

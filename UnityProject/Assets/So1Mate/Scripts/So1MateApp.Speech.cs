@@ -7,7 +7,7 @@ using UnityEngine;
 namespace Mori {
  public sealed partial class So1MateApp {
   LocalSpeech speechPlayer;
-  string speechSettings,speechError;
+  string speechSettings,speechError,previewVoiceFallback;
   bool speechPreview;
   string speechHint;
   float speechHintUntil;
@@ -19,17 +19,32 @@ namespace Mori {
   bool MaySpeak=>!ListeningNow&&!Settings.focus&&!QuietCompany&&!avatarLoading&&
    (desktopObservation?.fullscreen!=true||Settings.allowFullscreenActivity)&&
    desktopSession!="locked"&&desktopSession!="suspended";
+  static string SpeechRoot(string app){
+   var specified=Environment.GetEnvironmentVariable("SO1MATE_QWEN_ROOT");
+   if(!string.IsNullOrWhiteSpace(specified))return specified;
+   var bundled=Path.Combine(app,"Voice","Qwen");
+   var history=Directory.GetParent(app)?.Parent;
+   if(Directory.Exists(bundled)||history?.Name!="History"||history.Parent==null)return bundled;
+   var storage=history.Parent;
+   var local=Path.Combine(storage.FullName,"Work","QwenVoice");
+   if(Directory.Exists(local)||storage.Name!="HostStorage"||!File.Exists(Path.Combine(app,"So1Mate.preview")))return local;
+   // The standalone pilot lives in Core/Work/<project>/HostStorage.
+   // Only this developer layout may use the local sibling Main's Qwen install.
+   var work=storage.Parent?.Parent;
+   var core=work?.Parent;
+   if(work?.Name!="Work"||core?.Name!="Core"||core.Parent==null)return local;
+   var shared=Path.Combine(core.Parent.FullName,"Main","Work","QwenVoice");
+   return Directory.Exists(shared)?shared:local;
+  }
   void InitializeSpeech(string[] args,string test){
-   var home=string.IsNullOrEmpty(test)?Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"So1Mate"):test;
-   speechSettings=Path.Combine(home,"voice-v1.json");
+   var home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"So1Mate");
+   speechSettings=Path.Combine(string.IsNullOrEmpty(test)?home:test,"voice-v1.json");
+   // The preview used to save its switches via the manager in LocalAppData
+   // while Unity read only its own empty directory. Read the old choices until
+   // the first local change. Never inherit settings in an isolated test.
+   previewVoiceFallback=profileScope.Channel=="agent-preview"?Path.Combine(home,"voice-v1.json"):null;
    string app=Path.GetFullPath(Path.Combine(Application.dataPath,".."));
-   string root=Environment.GetEnvironmentVariable("SO1MATE_QWEN_ROOT");
-   if(string.IsNullOrWhiteSpace(root)){
-    root=Path.Combine(app,"Voice","Qwen");
-    var history=Directory.GetParent(app)?.Parent;
-    if(!Directory.Exists(root)&&history?.Name=="History"&&history.Parent!=null)
-     root=Path.Combine(history.Parent.FullName,"Work","QwenVoice");
-   }
+   string root=SpeechRoot(app);
    bool check=test!=null&&args.Contains("--qa-speech-output");
    var profile=Resources.Load<TextAsset>("SpeechProfiles");
    var voices=profile==null?null:JsonUtility.FromJson<SpeechMouth.Profile>(profile.text);
@@ -41,13 +56,17 @@ namespace Mori {
    if(check)StartCoroutine(CheckSpeechOutput(test));
    else if(!string.IsNullOrEmpty(test)&&args.Contains("--qa-speech-film"))StartCoroutine(FilmSpokenChat(test));
   }
-  void ReloadSpeech(bool preview){
+  void ReloadSpeech(bool preview,string audition=null){
    speechError=speechHint=null;
    var v=speechPlayer;
    if(v==null){speechError="语音引擎还未准备好。";return;}
    try{
     var opt=new LocalSpeech.Options();
-    if(File.Exists(speechSettings))JsonUtility.FromJsonOverwrite(File.ReadAllText(speechSettings),opt);
+    var file=File.Exists(speechSettings)?speechSettings:previewVoiceFallback;
+    if(file!=null&&File.Exists(file))JsonUtility.FromJsonOverwrite(File.ReadAllText(file),opt);
+    else if(previewVoiceFallback!=null){
+     opt.speechEnabled=true;opt.speechSpeaker="So1Fish";
+    }
     opt.speechSpeaker=LocalSpeech.ResolveSpeaker(opt.speechSpeaker);
     bool disabling=v.options.speechEnabled&&!opt.speechEnabled;
     if(disabling||opt.speechSpeaker!=v.options.speechSpeaker){
@@ -68,7 +87,14 @@ namespace Mori {
     if(stage!=null)stage.muteRemaining=true;
     StopSpeech(false,"preview");speechHint=null;
     speechPreview=true;
-    v.Speak("听得到吗？以后我就用这个声音陪你聊天啦。");
+    // One-off auditions use the normal synth and lip sync, outside the chat and memory pipeline.
+    switch(audition){
+     case "happy":v.Speak("看见没？就差这一格。哼，我就说这局扫雷还得靠我吧！","happy");break;
+     case "mischievous":v.Speak("你这文件叫最终版？那旁边那六个，谁才是最后一个呀？","mischievous","quick");break;
+     case "shy":v.Speak("那个，桌上的米饭嘛……我就尝了一口。好吧，碗是我舔干净的。","shy");break;
+     case "gentle":v.Speak("眼睛都揉红了。你先趴一会儿吧，我就在这儿，陪你。","gentle","gentle");break;
+     default:v.Speak("听得到吗？以后我就用这个声音陪你聊天啦。");break;
+    }
    }
    speechError=v.Error;
   }
@@ -119,7 +145,7 @@ namespace Mori {
    while(speechPlayer?.Loading==true&&speechPlayer.options.speechEnabled&&!DesktopWaiting){
     if(ColdVoiceIdle&&emotionCore?.Ready==true&&emotionCore.ModelPipe&&emotionCore.PerformanceV2&&
        Settings.connection is {enabled:true,desktopBubble:true,provider:"deepseek"} profile&&
-       hasApiKey&&!SelfManagedChat&&stageMode!="off"){
+       hasApiKey&&!SelfManagedChat&&profile.agentRuntime!="dsh"&&stageMode!="off"){
      string core=WorkerCall.CorePath;
      string scope=ModelConnection.PipeScope(profileDirectory,memory.CurrentPersonaId,profile);
      _=System.Threading.Tasks.Task.Run(()=>WorkerCall.PrimeModelPipe(core,scope));
@@ -183,9 +209,12 @@ namespace Mori {
    }
   }
   void SpeechEnded(string state,int played,int total){
+   ConfirmArcadeLine(state,played,total);
    var owner=speechOwner;speechOwner=null;
    if(owner==null)return;
    SettleSpeech(owner.speech,state,played,total,speechStopReason);
+   if(owner.commitLesson!=null&&owner.speech?.state=="completed"&&owner.speech.playedMs>0&&!owner.speech.filtered)
+    ConfirmStudyDelivery(conversation.LastOrDefault(l=>l.role=="assistant"&&l.response==owner));
    if(PresenceEnabled&&currentResponse==owner&&owner.speech?.state=="completed"&&state=="completed"&&!speechPreview)
     presence.Finish(Time.unscaledTime,speechPlayer?.Style);
    SetStageSpeechResult(owner,state,played,total,speechStopReason);

@@ -33,6 +33,11 @@ namespace Mori {
    }
   }
 
+  IEnumerator WaitVisionRoute(string prompt){
+   BeginChat(prompt);
+   float until=Time.realtimeSinceStartup+65;
+   while(modelStatusLive.pending&&Time.realtimeSinceStartup<until)yield return null;
+  }
   IEnumerator CheckScreenVision(){
    bool ok=true;
    void Check(bool pass,string name){ok&=pass;Debug.Log("VISION "+(pass?"PASS ":"FAIL ")+name);}
@@ -44,6 +49,8 @@ namespace Mori {
    string prompt="你看看桌面上的两条鱼 都是什么穿搭呀";
    Check(WantsScreen(prompt)&&WantsScreen("我屏幕上有什么？")&&WantsScreen("看看副屏上的报错"),"visual requests");
    Check(!WantsScreen("先别看我的屏幕")&&!WantsScreen("看一下桌面有几个图标")&&!WantsScreen("今天过得怎么样")&&!WantsScreen("整理我的桌面"),"nonvisual routing");
+   Check(WantsDesktopLayout("看看我桌面整洁不")&&SceneQuestion("帮我看看桌面上有什么"),"preserve desktop inventory");
+   Check(!WantsDesktopLayout("改好之后给我看看，放在桌面")&&!WantsScreen("给我看看，放在桌面上"),"destination not observation");
    var monitors=VisionMonitors();
    if(desktop.VisibleOnUserDesktop()){
     try{
@@ -57,22 +64,29 @@ namespace Mori {
    int reads=0;
    visionFixture=()=>{reads++;return new[]{VisionProbe.Fixture(true,a),VisionProbe.Fixture(false,b)};};
    Check(hasApiKey,"configured");
-   SetCapability("screen_vision",false);BeginChat(prompt);
+   SetCapability("screen_vision",false);yield return WaitVisionRoute(prompt);
    Check(pendingQuestion==null&&reads==0,"disabled");
-   SetCapability("screen_vision",true);BeginChat(prompt);
+   SetCapability("screen_vision",true);yield return WaitVisionRoute(prompt);
    Check(visionConsent!=null&&reads==0,"consent before pixels");
    if(visionConsent==null){Application.Quit(1);yield break;}
    AnswerQuestion(pendingQuestion.id,"second");
    Check(reads==0&&!modelStatusLive.pending&&visionConsent==null,"cancel");
-   BeginChat(prompt);visionConsent.expires=-1;AnswerQuestion(pendingQuestion.id,"first");
+   yield return WaitVisionRoute(prompt);
+   if(visionConsent==null){Check(false,"expiry consent missing");Application.Quit(1);yield break;}
+   visionConsent.expires=-1;AnswerQuestion(pendingQuestion.id,"first");
    Check(reads==0&&!modelStatusLive.pending,"expired");
-   BeginChat(prompt);visionConsent.layout="stale";AnswerQuestion(pendingQuestion.id,"first");
+   yield return WaitVisionRoute(prompt);
+   if(visionConsent==null){Check(false,"layout consent missing");Application.Quit(1);yield break;}
+   visionConsent.layout="stale";AnswerQuestion(pendingQuestion.id,"first");
    Check(reads==0&&!modelStatusLive.pending,"screen layout changed");
-   BeginChat(prompt);AnswerQuestion(pendingQuestion.id,"first");SetCapability("screen_vision",false);
+   yield return WaitVisionRoute(prompt);
+   if(visionConsent==null){Check(false,"revocation consent missing");Application.Quit(1);yield break;}
+   AnswerQuestion(pendingQuestion.id,"first");SetCapability("screen_vision",false);
    yield return new WaitForSecondsRealtime(.35f);
    Check(reads==0&&!modelStatusLive.pending,"revoke before capture");
    SetCapability("screen_vision",true);
-   BeginChat("看屏，分别告诉我两块显示器左上角是什么颜色的什么形状，右下角展签编号各是什么？请原样读出编号。");
+   yield return WaitVisionRoute("看屏，分别告诉我两块显示器左上角是什么颜色的什么形状，右下角展签编号各是什么？请原样读出编号。");
+   if(visionConsent==null){Check(false,"fixture consent missing");Application.Quit(1);yield break;}
    AnswerQuestion(pendingQuestion.id,"first");
    for(int i=0;i<650&&modelStatusLive.pending;i++)yield return new WaitForSecondsRealtime(.1f);
    var result=conversation.Last().text;

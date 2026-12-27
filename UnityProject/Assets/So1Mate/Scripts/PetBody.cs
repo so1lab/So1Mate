@@ -42,7 +42,10 @@ namespace Mori {
    internal float step,lift,weightShift,knee,bend,twist,braceLeft,braceRight,lean,mouth;
    internal float footPlant,leftTravel,rightTravel,turn;
    internal float wall,wallSide,toWall;
-   internal float flickAir,flickDown,flickPush,flickYaw;
+   internal float flickAir,flickDown,flickPush,flickYaw,workSit;
+   internal float playSide,pointWeight,press,ponder,cheer,gameWeight,gamePalm;
+   internal Vector3 gameHand;
+   internal Vector2 aim;
    internal Vector2 eyes;
    internal Vector3 forward;
   }
@@ -406,8 +409,10 @@ namespace Mori {
    seatWeight=Mathf.MoveTowards(seatWeight,seatTarget,dt*(drag?14:7));
    float seat=seatWeight;
    hem.Guard=seat>.01f||walk;
-   seat=Mathf.Max(seat,screen.flickDown);
+   seat=Mathf.Max(seat,Mathf.Max(screen.flickDown,screen.workSit));
+   if(screen.workSit>0)hem.Guard=true;
    float seatTransfer=sit?Ease(perchProgress/.25f)*(1-Ease((perchProgress-.67f)/.33f)):0;
+   seatSwing*=1-screen.workSit;
    if(daily?.id is -21 or -30 or -31)seatSwing*=1-daily.weight;
    if(daily?.id==8)seatSwing*=1-daily.weight*.86f;
    // Momentum after sitting, then pairs of gentle kicks separated by quiet stretches.
@@ -609,7 +614,7 @@ namespace Mori {
    TuckHands(standing.pockets&&state=="Idle"&&!carrying&&!watchCard&&!dozing&&
     daily==null&&seat<.01f&&land<.01f&&balance<.01f&&armWave<.01f&&shrug<.01f&&waveWeight<.01f&&
     handsOnHips.left+handsOnHips.right<.001f&&GuideArm.sqrMagnitude<.0001f&&focusTuck<.01f,
-    ref leftUpper,ref leftForearm,ref rightUpper,ref rightForearm);
+    ref leftUpper,ref leftForearm,ref rightUpper,ref rightForearm,screen.playSide);
    Aim(HumanBodyBones.LeftUpperArm,HumanBodyBones.LeftLowerArm,leftUpper);
    Aim(HumanBodyBones.RightUpperArm,HumanBodyBones.RightLowerArm,rightUpper);
    Aim(HumanBodyBones.LeftLowerArm,HumanBodyBones.LeftHand,leftForearm);
@@ -640,10 +645,13 @@ namespace Mori {
     float lap=sit?seat:0;
     float together=lap*Mathf.Lerp(.27f,.33f,Fit.Weight);
     Aim(HumanBodyBones.LeftUpperLeg,HumanBodyBones.LeftLowerLeg,
-     Vector3.Lerp(thigh,new Vector3(leftSide*(.16f-together)+lap*.10f,-.14f,1),liftKnees));
+     Vector3.Lerp(thigh,new Vector3(leftSide*(.16f-together)+lap*.10f,-.14f+.14f*screen.workSit,1),liftKnees));
     Aim(HumanBodyBones.RightUpperLeg,HumanBodyBones.RightLowerLeg,
-     Vector3.Lerp(thigh,new Vector3(rightSide*(.17f-together)+lap*.10f,-.18f,1),liftKnees));
-    if(screen.flickDown>.001f){
+     Vector3.Lerp(thigh,new Vector3(rightSide*(.17f-together)+lap*.10f,-.18f+.16f*screen.workSit,1),liftKnees));
+    if(screen.workSit>.001f){
+     Aim(HumanBodyBones.LeftLowerLeg,HumanBodyBones.LeftFoot,Vector3.Lerp(shin,new Vector3(leftSide*.27f,-.22f,1),screen.workSit));
+     Aim(HumanBodyBones.RightLowerLeg,HumanBodyBones.RightFoot,Vector3.Lerp(shin,new Vector3(rightSide*.27f,-.22f,1),screen.workSit));
+    }else if(screen.flickDown>.001f){
      Aim(HumanBodyBones.LeftLowerLeg,HumanBodyBones.LeftFoot,Vector3.Lerp(shin,new Vector3(leftSide*.08f,-.11f,1),screen.flickDown));
      Aim(HumanBodyBones.RightLowerLeg,HumanBodyBones.RightFoot,Vector3.Lerp(shin,new Vector3(rightSide*.23f,-.27f,1),screen.flickDown));
     }else{
@@ -655,8 +663,8 @@ namespace Mori {
      Aim(HumanBodyBones.LeftLowerLeg,HumanBodyBones.LeftFoot,Vector3.Lerp(shin,new Vector3(0,-1,swing*.39f),seat));
      Aim(HumanBodyBones.RightLowerLeg,HumanBodyBones.RightFoot,Vector3.Lerp(shin,new Vector3(0,-1,otherSwing*.39f),seat));
     }
-    Pose(HumanBodyBones.LeftFoot,ankle*11f+air*6f,0,0);
-    Pose(HumanBodyBones.RightFoot,-ankle*9f+air*6f,0,0);
+    Pose(HumanBodyBones.LeftFoot,ankle*11f+air*6f+screen.workSit*23,0,0);
+    Pose(HumanBodyBones.RightFoot,-ankle*9f+air*6f+screen.workSit*23,0,0);
    }else{
     Pose(HumanBodyBones.LeftUpperLeg,hover?dangle*10-7:stride*(running?37:19)-19*focusTuck,0,0);
     Pose(HumanBodyBones.RightUpperLeg,hover?-dangle*10-7:-stride*(running?37:19)-19*focusTuck,0,0);
@@ -677,6 +685,7 @@ namespace Mori {
    TurnCuff(leftHandRig,leftSide,Tucked.x);
    TurnCuff(rightHandRig,rightSide,Tucked.y);
    DailyFinish();
+   if(screen.playSide!=0)PlayBoardPose(screen);
    PeekAtEdge(screen);
    if(screen.braceLeft>0)BraceScreen(true,screen.braceLeft,seat);
    if(screen.braceRight>0)BraceScreen(false,screen.braceRight,seat);

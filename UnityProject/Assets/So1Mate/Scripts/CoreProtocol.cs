@@ -65,6 +65,7 @@ namespace Mori {
   public bool ideas,canPlan,wishes,musicPermission,windowPermission;
   public long playbackProbe;
   public bool wonderEnabled,reflectEnabled,diaryReady,storyEnabled,topicsEnabled,allowTalkTopics;
+  public bool memoryReflection;
   public bool allowFullscreen,attend,held,task,responding,audioPermission;
   public bool enabled,window,sit,music,engaged,game,ledgeNearby,goals,suppressed,sharing,canShare;
   public string running,attention,description,avatarRoleNote;

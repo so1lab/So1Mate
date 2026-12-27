@@ -85,12 +85,14 @@ namespace Mori {
    plan.actions.Any(a=>a.variant?.intent==gesture&&a.state=="ready");
   bool VoiceClipReady(GestureHint h)=>h!=null&&!h.requested&&!h.named&&h.state=="ready"&&
    h.cues?.Length>0&&(h.variant?.adapter=="daily"||h.variant?.adapter=="vrma"&&memory.Action(h.id) is {restSequence:false});
-  // A speech hint can only promote one beat to a clip from this turn's ready catalog.
+  // A sentence score may promote two well-separated clips. Legacy scores retain one.
   // Keep the original micro gesture if posture, permission or the actor changed.
-  void ResolveVoiceClip(PerformanceDraft score,SpeechBeat[] speech,GesturePlan plan){
+  void ResolveVoiceClip(PerformanceDraft score,SpeechBeat[] speech,GesturePlan plan,bool sentences=false){
    if(Calm(plan)||plan.still||plan.epoch!=bodyEpoch||plan.avatarRevision!=gestureAvatarRevision||
       (!perched&&DialoguePosture!="standing")||speech.Any(x=>x.pinned)||plan.actions.Any(a=>a.requested||a.named))return;
+   int lastClip=-3,clips=0;
    for(int i=0;i<speech.Length;i++){
+    if(i-lastClip<2)continue;
     var b=speech[i];
     if(string.IsNullOrEmpty(b.catalogId)||string.IsNullOrEmpty(b.focus)||!RoleVocabulary.Known(b.cue))continue;
     var h=Lookup(plan.actions,b.catalogId);
@@ -99,7 +101,8 @@ namespace Mori {
     if(beat==null)continue;
     beat.actionId=h.id;beat.gesture="clip";
     if(!DirectedEyes(b))beat.gaze=null;
-    return;
+    lastClip=i;
+    if(!sentences||++clips>=2)return;
    }
   }
   // IDs from a replaceable Core are preferences, never permission to unlock a face.
@@ -120,7 +123,54 @@ namespace Mori {
    }
    return true;
   }
+  // Only a Core-validated DSH score can take this path. Validate text and
+  // catalog permissions again. Markup is retained in one history record.
+  bool TrySentenceStage(ConversationReply r,GesturePlan plan,string prompt,string text,string source){
+   var d=DirectiveFor(currentResponse);
+   if(d?.sentenceVersion!=1||d.mode!="allow"||d.beats is not {Length:>=1 and <=96}||text.Length>3600||
+      r.text!=text||r.textOnly||r.receiptOnly||r.describeAction||plan==null||plan.still||TextConstraint(prompt)||
+      holdDialoguePose||QuietCompany||mind.Quiet||Settings.focus||r.company=="quiet"||r.delivery=="quiet"||
+      !EmptyCue(r.intent)||!EmptyCue(r.moveId)||!EmptyCue(r.bodyRequest)||!EmptyCue(r.bodyScope)||
+      !EmptyCue(r.visualEffect)||r.options?.Length>1||RequestedActionSentence(prompt)!=0||
+      plan.actions.Any(x=>x.requested||x.named)||plan.expressions.Any(x=>x.requested||x.named))return false;
+   var parts=new TurnSegment[d.beats.Length];
+   var marks=new PerformanceBeat[parts.Length];
+   var raw=new string[parts.Length];
+   bool calm=Calm(plan);
+   int cursor=0;
+   for(int i=0;i<parts.Length;i++){
+    var b=d.beats[i];
+    if(b==null||string.IsNullOrWhiteSpace(b.transcript)||b.transcript.Length>text.Length-cursor||
+       string.CompareOrdinal(text,cursor,b.transcript,0,b.transcript.Length)!=0||
+       b.text!=SpeechBeat.Caption(b.transcript)||string.IsNullOrWhiteSpace(b.text)||b.text.Length>64||
+       b.text.Any(char.IsControl)||!b.text.Any(char.IsLetterOrDigit)||b.text.Contains((char)96)||
+       b.text.IndexOf("http",StringComparison.OrdinalIgnoreCase)>=0||b.pinned||b.pauseMs is <0 or >650||
+       !AllowedVoiceStyle(b.style)||b.pace is not ("steady" or "gentle" or "quick")||
+       !SpokenMovements.Contains(b.gesture)||b.gaze is not ("user" or "aside" or "up" or "down" or "self" or "left" or "right")||
+       !RoleVocabulary.Known(b.cue))return false;
+    if(!string.IsNullOrEmpty(b.focus)&&(b.focus.Length is <2 or >18||!b.text.Contains(b.focus)||
+       b.text.IndexOf(b.focus,StringComparison.Ordinal)!=b.text.LastIndexOf(b.focus,StringComparison.Ordinal)))return false;
+    raw[i]=b.transcript;cursor+=raw[i].Length;
+    var segment=parts[i]=new TurnSegment{id="sentence-"+(i+1),text=b.text};
+    string gesture=SpeechGestureAllowed(plan,b.gesture)?b.gesture:null;
+    if(calm&&gesture is ("shrug" or "small_laugh"))gesture=null;
+    var cue=calm?"comfort":b.cue;
+    marks[i]=new PerformanceBeat{id="line-"+(i+1),segment=segment.id,when="on_show",focusQuote=b.focus,
+      gesture=gesture,gaze=b.gaze,cue=cue,tone="catalog"};
+    if(!calm&&!EmptyCue(b.faceId))ResolveVoiceFace(plan,marks[i],b.faceId,b.faceCue);
+   }
+   if(cursor!=text.Length)return false;
+   var score=new PerformanceDraft{version=2,intent=calm?"comfort":"share",pace=calm?"gentle":"steady",segments=parts,beats=marks};
+   bool sound=MaySpeak&&speechPlayer?.options.speechEnabled==true&&speechPlayer.options.speechVolume>0&&!speechPreview;
+   if(!calm)ResolveVoiceClip(score,d.beats,plan,sentences:true);
+   bool started=TryStage(new ConversationReply{participation="act",performance=score},plan,
+     string.Concat(parts.Select(x=>x.text)),source,pinned:true,speech:sound?d.beats:null,transcript:raw);
+   if(Environment.GetEnvironmentVariable("SO1MATE_QA_SENTENCES")=="1")
+    UnityEngine.Debug.Log($"Sentence stage started={started} free={StageFree} sound={sound} parts={raw.Length} epoch={plan.epoch==bodyEpoch} space={SentenceSpace} visible={DesktopChatVisible} expanded={desktopExpanded} nod={CanNod} body={CanStyleBody} quiet={DesktopObservationQuiet} busy={motions.Busy} placed={placedHigh} task={TaskBusy} state={mind.State} turn={pendingTurnCue!=null} bubble={Settings.connection.desktopBubble} question={pendingQuestion!=null} report={WatchReportOffered} controls={controlsVisible} activeNod={dialogueNodOwner!=null} valid={BeatClock.Valid(score,string.Concat(parts.Select(x=>x.text)),sound?d.beats:null,true)}");
+   return started;
+  }
   bool TryMarkedSpeech(ConversationReply r,GesturePlan plan,string prompt,string text,string source){
+   if(DirectiveFor(currentResponse)?.sentenceVersion==1)return false;
    var d=DirectiveFor(currentResponse);
    bool recall=r.bodyRequest=="recall_activity";
    // A retrospective score has no authority to replay a past action or movement.
@@ -315,6 +365,12 @@ namespace Mori {
    return null;
   }
 
+  string WorkFace(GesturePlan plan,ConversationReply r){
+   var offers=r.workFaces.Select(label=>plan.expressions.FirstOrDefault(x=>x.state=="ready"&&!x.explicitFace&&!x.named&&!x.requested&&
+    (x.label==label||x.name==label||x.id=="custom:"+label||x.id==label))?.id)
+    .Where(id=>id!=null&&AllowedFace(plan,id)!=null).Distinct().ToArray();
+   return offers.FirstOrDefault(id=>!recentDialogueFaces.TryGetValue(id,out float t)||UnityEngine.Time.time-t>16)??offers.FirstOrDefault();
+  }
   void ResolveDelivery(ConversationReply r,GesturePlan plan,string prompt,string text,bool supportsV2,bool ordinary){
    if(plan==null||currentResponse==null)return;
    void Reason(string value)=>currentResponse.presentationReason=value;
@@ -352,6 +408,22 @@ namespace Mori {
    if(!EmptyCue(r.intent)||!EmptyCue(r.bodyRequest)||!EmptyCue(r.moveId)||!EmptyCue(r.visualEffect)||
       (!EmptyCue(r.actionId)&&r.performance?.version!=2)||r.options?.Length>1||r.describeAction||r.isCorrection){
     Reason("dedicated_path");return;
+   }
+   // Empty optional JSON objects may be materialized by JsonUtility. A
+   // missing arc is not a failed script and must not discard the task pose.
+   if(r.arc!=null&&EmptyCue(r.arc.intent)&&EmptyCue(r.arc.focusQuote)&&EmptyCue(r.arc.gesture)&&EmptyCue(r.arc.accent)&&
+     (r.responseGoal?.StartsWith("work_")==true||r.responseGoal?.StartsWith("research_")==true))r.arc=null;
+   if(r.workFaces is {Length:>0 and <=6}&&r.participation is ("act" or "face")&&
+       !plan.expressions.Any(h=>h.named||h.requested)&&EmptyCue(r.bodyRequest)&&EmptyCue(r.actionId)){
+    string safe=WorkFace(plan,r);
+    if(safe!=null){
+     r.expression=safe;
+     var motion=r.participation=="act"?PickMove(plan,r.performanceCue,face:safe,clipsOnly:true):null;
+     if(motion!=null){
+      r.actionId=motion.id;r.actionIntent=motion.variant.intent;Reason("catalog_pair");
+     }else{r.participation="face";Reason("work_face");}
+     return;
+    }
    }
    // Validate the optional facial channel against this snapshot. Never infer
    // a permission from the Core, or replace a specifically requested face.

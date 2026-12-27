@@ -261,7 +261,7 @@ namespace Mori {
   internal int Underruns{get;private set;}
   internal int PreparationHits{get;private set;}
   internal string Error{get;private set;}
-  internal static bool Designed(string name)=>name is "Spark" or "Mochi" or "Soda";
+  internal static bool Designed(string name)=>name is "Spark" or "Mochi" or "Soda" or "So1Fish";
   internal static string ResolveSpeaker(string name)=>name is "Vivian" or "Serena"||Designed(name)?name:"Spark";
   string Speaker=>ResolveSpeaker(options.speechSpeaker);
   string Weights=>Path.Combine(root,Designed(Speaker)?"Base":"model");

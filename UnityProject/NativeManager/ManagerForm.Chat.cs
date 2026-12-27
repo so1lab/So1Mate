@@ -88,6 +88,12 @@ internal sealed partial class ManagerForm {
   more.Items.Add("试试对话选项",null,(s,e)=>Send("chat",text:"陪我聊聊"));
   more.Items.Add("你在做什么",null,(s,e)=>Send("chat",text:"你在做什么"));
   more.Items.Add("检查演示目录",null,(s,e)=>Send("chat",text:"检查演示目录，等我忙完再说"));
+  more.Items.Add("存档并新建对话",null,(s,e)=>{
+   if(MessageBox.Show(this,"将当前角色可共享的对话摘录保存在本机，日后可按需提供给所选模型。每条最多 480 字，最多保留最近 320 轮。敏感内容会尽量过滤。新建后当前聊天列表会清空。继续吗？","存档并新建对话",MessageBoxButtons.OKCancel)==DialogResult.OK)Send("chat_archive_new");
+  });
+  more.Items.Add("删除此角色对话存档",null,(s,e)=>{
+   if(MessageBox.Show(this,"删除当前角色为跨会话检索保留的全部对话摘录？已提炼的长期记忆和当前聊天记录会保留。","删除对话存档",MessageBoxButtons.OKCancel)==DialogResult.OK)Send("chat_archive_purge");
+  });
   more.Items.Add("清空对话",null,(s,e)=>{
    if(MessageBox.Show(this,"清空当前对话记录？","新对话",MessageBoxButtons.OKCancel)==DialogResult.OK)Send("chat_new");
   });
@@ -167,7 +173,7 @@ internal sealed partial class ManagerForm {
   PageTabs(new[]{"连接设置","算力用量"},aiTab,index=>{aiTab=index;Render();});
   if(aiTab==1){ModelUsagePage();return;}
   var profile=state.settings.connection??new ModelProfile();
-  var card=Card("连接对话模型",394);
+  var card=Card("连接对话模型",470);
   var codes=new[]{"deepseek","fangzhou","ollama","compatible"};
   var names=new[]{"DeepSeek 官方","智算方舟","Ollama 本机","自定义兼容服务"};
   int chosen=Math.Max(0,Array.IndexOf(codes,profile.provider));
@@ -175,7 +181,7 @@ internal sealed partial class ManagerForm {
   var drafts=new ModelProfile[codes.Length];
   var typedKeys=new string[codes.Length];
   for(int i=0;i<codes.Length;i++)drafts[i]=new ModelProfile{provider=codes[i],model=i==0?"deepseek-flash":i==1?ModelEndpoint.FangzhouDefaultModel:"",
-   baseUrl=i==0?ModelEndpoint.DeepSeek:i==1?ModelEndpoint.Fangzhou:i==2?ModelEndpoint.Ollama:"",enabled=profile.enabled,desktopBubble=profile.desktopBubble,includeMemory=profile.includeMemory};
+   disableWeb=profile.disableWeb,baseUrl=i==0?ModelEndpoint.DeepSeek:i==1?ModelEndpoint.Fangzhou:i==2?ModelEndpoint.Ollama:"",enabled=profile.enabled,desktopBubble=profile.desktopBubble,includeMemory=profile.includeMemory};
   drafts[chosen]=profile;
   var model=Place(card,new PaperChoice{DropDownStyle=ComboBoxStyle.DropDown,Font=Face(10),MaxLength=120,AccessibleName="模型 ID"},20,123,197,28);
   AddThemeChoices(model);
@@ -199,16 +205,53 @@ internal sealed partial class ManagerForm {
   var address=Input(card,"API Base URL",profile.baseUrl,20,188,card.Width-40);address.MaxLength=350;
   address.AccessibleName="API Base URL";
   address.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
-  var on=Toggle(card,"启用模型对话",profile.enabled,20,250,155);
-  var recall=Toggle(card,"使用相关记忆",profile.includeMemory,185,250,155);
-  var bubble=Toggle(card,"桌面显示回复",profile.desktopBubble,350,250,155);
-  var message=Description(card,"",331,26);
+  var on=Toggle(card,"启用模型对话",profile.enabled,20,250,141);
+  var recall=Toggle(card,"使用相关记忆",profile.includeMemory,166,250,141);
+  var bubble=Toggle(card,"桌面显示回复",profile.desktopBubble,312,250,141);
+  var web=Toggle(card,"联网查资料",!profile.disableWeb,458,250,135);
+  var modes=new[]{"内置","DSH 独立（预览）"};
+  var runtime=Choice(card,"主智能体",20,288,197,modes,modes[0]);
+  var agentTools=Card("DSH 独立工作区",146);
+  var work=Toggle(agentTools,"文件读写",profile.agentWorkspace,20,47,130);
+  var compute=Toggle(agentTools,"代码计算",profile.agentCompute,178,47,130);
+  var publish=Toggle(agentTools,"导出至桌面",profile.agentExport,336,47,155);
+  work.CheckedChanged+=(_,__)=>{publish.Enabled=work.Checked;if(!work.Checked)publish.Checked=false;};
+  Description(agentTools,"文件仅在角色工作区内读写。代码使用受限的 JavaScript 计算，无法运行系统命令。",82,24);
+  Description(agentTools,"只有你在本轮明确要求时，才会在桌面新建文件。关闭基础权限会同时停用关联工具。",107,28);
+  var services=Card("MCP 工具服务",390);
+  var jump=At(card,"MCP 服务 ↓",493,360,()=>stack.ScrollControlIntoView(services),false,101);
+  var mcp=new McpDraft();
+  BuildMcpRows(services,mcp,web,work);
+  var custom=Card("第三方 MCP",298);
+  BuildThirdPartyMcp(custom,mcp);
+  AtRight(services,"第三方服务 ↓",250,334,()=>stack.ScrollControlIntoView(custom),false,110);
+  var mcpMessage=Place(services,TextLabel("更改后保存，下一轮对话生效。",9,false,Muted),169,339,services.Width-425,40);
+  mcpMessage.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
+  var customMessage=Place(custom,TextLabel("与连接设置一并保存，下一轮对话生效。",9,false,Muted),169,249,custom.Width-190,40);
+  customMessage.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
+  mcp.Notify=()=>{mcpMessage.Text=customMessage.Text="有待保存的更改，保存后将重建独立会话。";mcpMessage.ForeColor=customMessage.ForeColor=Muted;};
+  var runtimeHint=Place(card,TextLabel("",9,false,Muted),234,290,card.Width-254,24);
+  var runtimeDetail=Place(card,TextLabel("",9,false,Muted),234,316,card.Width-254,25);
+  runtimeHint.Anchor=runtimeDetail.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
+  Action showRuntime=()=>{
+   bool dsh=chosen==0&&runtime.SelectedIndex==1;
+   agentTools.Visible=services.Visible=custom.Visible=jump.Visible=dsh;
+   runtimeHint.Text=dsh?"使用独立会话，与办公 DSH 隔离。":chosen==0?"使用桌伴内置对话，保存后生效。":"当前服务仅支持内置对话。";
+   runtimeDetail.Text=dsh?"在下方管理工作区权限和 MCP 工具。":"DSH 独立预览仅支持 DeepSeek 官方。";
+   runtimeHint.ForeColor=dsh?FieldFocus:Muted;
+   runtime.AccessibleDescription=runtimeHint.Text+runtimeDetail.Text;
+  };
+  runtime.SelectedIndexChanged+=(_,__)=>showRuntime();
+  var message=Description(card,"",401,26);
   modelTestFeedback=message;
   shownModelTest=(state.connectionStatus==null?null:state.connectionStatus.phase);
-  ai=Strong(card,"",360);
+  ai=Strong(card,"",430);
 
   Func<ModelProfile> read=()=>new ModelProfile{provider=codes[chosen],baseUrl=address.Text,model=model.Text,enabled=on.Checked,
-   includeMemory=recall.Checked,desktopBubble=bubble.Checked};
+   agentRuntime=chosen==0&&runtime.SelectedIndex==1?"dsh":"builtin",
+   agentWorkspace=work.Checked,agentCompute=compute.Checked,agentExport=work.Checked&&publish.Checked,
+   agentMcpInstalled=mcp.Installed,agentMcpEnabled=mcp.Enabled,agentMcpServers=mcp.Servers.ToArray(),
+   includeMemory=recall.Checked,desktopBubble=bubble.Checked,disableWeb=!web.Checked};
   var knownKeys=new System.Collections.Generic.Dictionary<string,bool>(StringComparer.Ordinal);
   var keyLookup=new Timer{Interval=350};
   card.Disposed+=(_,__)=>keyLookup.Dispose();
@@ -247,13 +290,22 @@ internal sealed partial class ManagerForm {
   key.TextChanged+=(_,__)=>credential();
   Action fill=()=>{
    var edit=drafts[chosen];
+   mcp.Loading=true;
+   work.Checked=edit.agentWorkspace;compute.Checked=edit.agentCompute;
+   publish.Enabled=work.Checked;publish.Checked=work.Checked&&edit.agentExport;
    foreach(var button in serviceButtons)button.Selected=ReferenceEquals(button,serviceButtons[chosen]);
    model.Items.Clear();
    if(chosen==0)model.Items.AddRange(new object[]{"deepseek-flash","deepseek-v4-pro"});
    if(chosen==1)model.Items.AddRange(ModelEndpoint.FangzhouModels);
    model.Text=edit.model;key.Text=typedKeys[chosen]??"";
    address.ReadOnly=chosen==0||chosen==1;address.Text=edit.baseUrl;
-   on.Checked=edit.enabled;recall.Checked=edit.includeMemory;bubble.Checked=edit.desktopBubble;
+   on.Checked=edit.enabled;recall.Checked=edit.includeMemory;bubble.Checked=edit.desktopBubble;web.Checked=!edit.disableWeb;web.Visible=chosen==0;
+   mcp.Installed=edit.agentMcpInstalled;mcp.Enabled=edit.agentMcpEnabled;
+   mcp.LoadServers(edit.agentMcpServers);
+   mcp.Loading=false;mcp.Refresh();mcp.RefreshServers();
+   runtime.Enabled=chosen==0;
+   runtime.SelectedIndex=chosen==0&&edit.agentRuntime=="dsh"?1:0;
+   showRuntime();
    deepSeekKey.Visible=docs.Visible=chosen==0;ollamaDocs.Visible=chosen==2;fangzhouConsole.Visible=fangzhouDocs.Visible=chosen==1;
    credential();message.Text="";
   };
@@ -266,43 +318,58 @@ internal sealed partial class ManagerForm {
    serviceButtons[i]=Place(card,button,20+i*143,50,135,35);
   }
   address.TextChanged+=(s,e)=>credential();
-  Button save=null;
-  save=At(card,"保存设置",20,290,async ()=>{
+  Button save=null,saveTools=null,saveCustom=null;
+  Action<Button> commit=async source=>{
+   if(!save.Enabled||!saveTools.Enabled||!saveCustom.Enabled)return;
    var config=read();var sentKey=key.Text;int sentProvider=chosen;
    try{ModelEndpoint.Normalize(config);}
    catch(ArgumentException error){
     message.Text=error.Message;message.ForeColor=Alert;
+    customMessage.Text=mcpMessage.Text=error.Message;customMessage.ForeColor=mcpMessage.ForeColor=Alert;
     if(error.Message.Contains("模型 ID"))model.Focus();else address.Focus();
     return;
    }
-   if(await SaveFrom(save,message,new ControlRequest{action="model_save",connection=config,extra=sentKey})&&!save.IsDisposed){
+   var feedbackLabel=source==saveCustom?customMessage:source==saveTools?mcpMessage:message;
+   var saves=new[]{save,saveTools,saveCustom};
+   foreach(var button in saves)if(button!=source)button.Enabled=false;
+   bool saved=await SaveFrom(source,feedbackLabel,new ControlRequest{action="model_save",connection=config,extra=sentKey});
+   if(save.IsDisposed||saveTools.IsDisposed||saveCustom.IsDisposed)return;
+   foreach(var button in saves)button.Enabled=true;
+   foreach(var label in new[]{message,mcpMessage,customMessage}){label.Text=feedbackLabel.Text;label.ForeColor=feedbackLabel.ForeColor;}
+   if(saved){
     if(chosen==sentProvider&&key.Text==sentKey)key.Clear();
     if(typedKeys[sentProvider]==sentKey)typedKeys[sentProvider]=null;
     if(!string.IsNullOrWhiteSpace(sentKey))knownKeys[config.baseUrl]=true;
     credential();
    }
-  },true,105);
-  checkConnection=At(card,"测试已保存设置",135,290,async ()=>{
+  };
+  save=At(card,"保存设置",20,360,()=>commit(save),true,105);
+  saveTools=At(services,"保存全部连接设置",20,334,()=>commit(saveTools),true,137);
+  saveCustom=At(custom,"保存连接与服务",20,243,()=>commit(saveCustom),true,137);
+  checkConnection=At(card,"测试已保存设置",135,360,async ()=>{
    var answer=await Exchange(new ControlRequest{action="model_test"},false);
    if(!message.IsDisposed&&answer!=null){message.Text=answer.notice;message.ForeColor=answer.ok?Muted:Alert;}
   },false,125);
-  At(card,"停止等待",270,290,()=>Send("chat_cancel"),false,95);
-  var result=Card("诊断与数据范围",228);
-  modelDetail=Description(result,"",48,49);
-  modelUsage=Description(result,"",109,25);
-  Description(result,"密钥按接口地址保存在 Windows 凭据管理器。",143,25);
-  var remove=At(result,"移除已保存密钥",20,178,()=>{
+  At(card,"停止等待",270,360,()=>Send("chat_cancel"),false,95);
+  var result=Card("最近一次模型请求",260);
+  modelDetail=Description(result,"",48,89);
+  modelUsage=Description(result,"",141,25);
+  Description(result,"密钥按接口地址保存在 Windows 凭据管理器。",175,25);
+  var remove=At(result,"移除已保存密钥",20,210,()=>{
    if(MessageBox.Show(this,"移除已保存地址对应的密钥？",Text,MessageBoxButtons.OKCancel)==DialogResult.OK)Send("model_key_remove");
   },false,142);
   remove.Enabled=state.hasKey;
-  Link(result,"DeepSeek 错误码",178,184,ModelEndpoint.ErrorsPage,130);
-  Link(result,"模型与定价",316,184,ModelEndpoint.ModelsPage,104);
+  Link(result,"DeepSeek 错误码",178,216,ModelEndpoint.ErrorsPage,130);
+  Link(result,"模型与定价",316,216,ModelEndpoint.ModelsPage,104);
   result.Visible=false;
   Button details=null;
-  details=At(card,"连接详情",375,290,()=>{
+  details=At(card,"连接详情",375,360,()=>{
    result.Visible=!result.Visible;details.Text=result.Visible?"收起详情":"连接详情";
    if(result.Visible)stack.ScrollControlIntoView(result);
   },false,109);
+  AtRight(services,"运行状态",135,334,()=>{
+   result.Visible=true;details.Text="收起详情";stack.ScrollControlIntoView(result);
+  },false,114);
   var recommendation=Card("算力推荐",100);
   var tag=Description(recommendation,"智算方舟 · 支持 DeepSeek、GLM 等模型",43,21);
   tag.Width=recommendation.Width-176;
@@ -312,6 +379,71 @@ internal sealed partial class ManagerForm {
   offer.MintAction=true;
   offer.Anchor=AnchorStyles.Top|AnchorStyles.Right;
   fill();
+ }
+
+ sealed partial class McpDraft {
+  internal int Installed,Enabled;
+  internal bool Loading;
+  internal Action Refresh,Notify;
+ }
+ void BuildMcpRows(Panel panel,McpDraft draft,CheckBox web,CheckBox work){
+  var names=new[]{"Playwright 网页","Filesystem 文件","PowerPoint 文档"};
+  var descriptions=new[]{
+   "读取公开网页内容。使用隔离浏览器，不读取日常登录状态。",
+   "在角色工作区内查看、创建和修改文件，不开放整台电脑。",
+   "从工作区提纲生成和检查 PPTX。保存到桌面另需导出权限。"};
+  var ids=new[]{ModelEndpoint.McpBrowser,ModelEndpoint.McpFiles,ModelEndpoint.McpSlides};
+  var status=new Label[3];var use=new CheckBox[3];var install=new Button[3];
+  var count=Place(panel,TextLabel("",9,true,FieldFocus),panel.Width-250,18,228,22);
+  count.TextAlign=ContentAlignment.TopRight;count.Anchor=AnchorStyles.Top|AnchorStyles.Right;
+  Description(panel,"随桌伴提供的服务按需加载，移除时保留工作文件。自行安装的服务在下方添加。",48,25);
+  bool syncing=false;
+  draft.Refresh=()=>{
+   if(syncing||draft.Loading||panel.IsDisposed)return;
+   syncing=true;
+   int permits=ModelEndpoint.McpPermitted(web.Checked,work.Checked);
+   draft.Installed&=ModelEndpoint.McpKnown;
+   draft.Enabled&=draft.Installed&permits;
+   int added=0,active=0;
+   for(int i=0;i<ids.Length;i++){
+    bool ready=(draft.Installed&ids[i])!=0,permitted=(permits&ids[i])!=0,running=(draft.Enabled&ids[i])!=0;
+    if(ready)added++;if(running)active++;
+    status[i].Text=!permitted?(i==0?"需开启联网查资料":"需开启文件读写"):!ready?"未安装":running?"按需调用":"已停用";
+    status[i].ForeColor=!permitted?Alert:running?FieldFocus:Muted;
+    use[i].Checked=running;use[i].Enabled=ready&&permitted;
+    install[i].Text=ready?"移除":permitted?"安装并启用":"安装";
+    install[i].AccessibleName=names[i]+" · "+install[i].Text;
+   }
+   count.Text="已安装 "+added+" / 3    ·    已启用 "+active;
+   syncing=false;
+  };
+  Action changed=()=>{
+   if(syncing||draft.Loading)return;
+   draft.Refresh();if(draft.Notify!=null)draft.Notify();
+  };
+  for(int row=0;row<ids.Length;row++){
+   int i=row,y=85+row*81;
+   var rule=Place(panel,new Panel{BackColor=Line},20,y-7,panel.Width-40,1);
+   rule.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
+   Place(panel,TextLabel(names[i],10.5f,true),21,y+7,187,25);
+   status[i]=Place(panel,TextLabel("",9,false,Muted),210,y+9,148,22);
+   use[i]=Toggle(panel,"启用",false,panel.Width-222,y+3,90);
+   use[i].Anchor=AnchorStyles.Top|AnchorStyles.Right;
+   use[i].AccessibleName=names[i]+" · 启用";
+   use[i].CheckedChanged+=(_,__)=>{
+    if(syncing||draft.Loading)return;
+    if(use[i].Checked)draft.Enabled|=ids[i];else draft.Enabled&=~ids[i];
+    changed();
+   };
+   install[i]=AtRight(panel,"安装",129,y,()=>{
+    if((draft.Installed&ids[i])!=0){draft.Installed&=~ids[i];draft.Enabled&=~ids[i];}
+    else {draft.Installed|=ids[i];if((ModelEndpoint.McpPermitted(web.Checked,work.Checked)&ids[i])!=0)draft.Enabled|=ids[i];}
+    changed();
+   },false,108);
+   Description(panel,descriptions[i],y+40,25);
+  }
+  web.CheckedChanged+=(_,__)=>changed();
+  work.CheckedChanged+=(_,__)=>changed();
  }
 
  static LinkLabel Link(Panel card,string title,int x,int y,string url,int width) {
@@ -326,7 +458,8 @@ internal sealed partial class ManagerForm {
  void UpdateChatUI() {
   var status=state.connectionStatus??new ModelStatus();
   var profile=state.settings.connection??new ModelProfile();
-  if(ai!=null){ai.Text=status.phase+(state.hasKey?"  ·  已保存当前地址的密钥":"  ·  当前地址未保存密钥");
+  var runtimeLabel=profile.agentRuntime=="dsh"?"DSH 独立（预览）":"内置";
+  if(ai!=null){ai.Text=runtimeLabel+"  ·  "+status.phase+(state.hasKey?"  ·  已保存当前地址的密钥":"  ·  当前地址未保存密钥");
    modelDetail.Text=string.IsNullOrEmpty(status.detail)?status.endpoint:status.detail;
    var timing=status.milliseconds>0?status.milliseconds+" ms":"";
    modelUsage.Text=status.inputTokens+status.outputTokens>0?
@@ -342,7 +475,7 @@ internal sealed partial class ManagerForm {
   if(checkConnection!=null)checkConnection.Enabled=!status.pending;
   if(chatFeed==null)return;
   bool canUse=profile.enabled&&(profile.provider!="deepseek"||state.hasKey);
-  chatMode.Text=state.desktopLayoutPending?"正在查看桌面…":status.pending?status.phase+"…":canUse?profile.model+"  ·  "+status.phase:"本地模式  ·  可查任务进度、切换专注和保存偏好";
+  chatMode.Text=state.desktopLayoutPending?"正在查看桌面…":status.pending?status.phase+"…":canUse?runtimeLabel+"  ·  "+profile.model+"  ·  "+status.phase:"本地模式  ·  可查任务进度、切换专注和保存偏好";
   sendChat.Text=status.pending?"补充":"发送";sendChat.Enabled=(!status.pending||draftFiles.Count==0)&&!readingFiles&&!sendingDraft;stopChat.Visible=stopChat.Enabled=status.pending||state.desktopLayoutPending;
   retryChat.Visible=state.canRetryChat;retryChat.Enabled=!status.pending;
   bool suggested=state.suggestion!=null&&!string.IsNullOrEmpty(state.suggestion.label);

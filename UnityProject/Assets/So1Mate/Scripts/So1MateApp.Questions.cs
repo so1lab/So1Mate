@@ -13,12 +13,15 @@ namespace Mori {
   bool QuestionPinned=>pendingQuestion!=null&&Time.unscaledTime<pinUntil||agentQuestion!=null&&Time.unscaledTime<agentPin;
 
   void ClearQuestion(){
+   DismissStudyFile();
+   DismissSkill();DismissDraft();
    DismissDelegation();
+   excerptConsent=null;
    visionConsent=null;
    dialogueGeneration++;coreQuestion=false;
    pendingQuestion=null;questionFiles=null;modelQuestion=false;layoutQuestionId=null;questionBody=null;pinUntil=0;
   }
-  void AskQuestion(string prompt,string[] options,ChatAttachment[] files=null,bool fromModel=false,string fullReply=null,bool permission=false){
+  void AskQuestion(string prompt,string[] options,ChatAttachment[] files=null,bool fromModel=false,string fullReply=null,bool permission=false,string noticeSource=null){
    ClearQuestion();
    pendingQuestion=new PetQuestion{id=Guid.NewGuid().ToString("N"),prompt=prompt,options=options};
    questionBody=string.IsNullOrWhiteSpace(fullReply)?prompt:fullReply.Trim();
@@ -26,7 +29,7 @@ namespace Mori {
    pagedReply=null;
    if(desktopEditing&&editorQuestionId==null)editorQuestionId=pendingQuestion.id;
    questionFiles=files;modelQuestion=fromModel;desktopExpanded=false;
-   AddChat(permission?"notice":"assistant",fullReply??prompt,permission?(options[0]!="仅这次发送"?"视觉指认 · 等你授权":"全屏视觉 · 等你授权"):"等你选择");
+   AddChat(permission?"notice":"assistant",fullReply??prompt,noticeSource??(permission?(options[0]!="仅这次发送"?"视觉指认 · 等你授权":"全屏视觉 · 等你授权"):"等你选择"));
   }
   void AnswerQuestion(string id,string option,string written=null){
    var q=pendingQuestion;
@@ -34,7 +37,11 @@ namespace Mori {
    string answer=option=="first"?q.options[0]:option=="second"?q.options[1]:option=="write"?written?.Trim():null;
    if(string.IsNullOrWhiteSpace(answer))throw new ArgumentException("请选择一项，或写下自己的回答。");
    InterruptMotionPreviewForChat();
+   if(studyFileConsent!=null){AnswerStudyFile(option,answer);return;}
+   if(excerptConsent!=null){AnswerExcerpt(option);return;}
    if(visionConsent!=null){AnswerVision(option,answer);return;}
+   if(skillPreview!=null){AnswerSkill(option);return;}
+   if(draftPreview!=null){AnswerDraft(option,answer);return;}
    if(delegateOffer!=null){AnswerDelegation(option,answer);return;}
    bool fromCore=coreQuestion;
    var files=questionFiles;bool fromModel=modelQuestion;

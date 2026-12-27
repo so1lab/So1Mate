@@ -75,6 +75,9 @@ namespace Mori {
    if(string.IsNullOrEmpty(file)||!Path.IsPathRooted(file)||!string.Equals(Path.GetExtension(file),".zip",StringComparison.OrdinalIgnoreCase))
     throw new ArgumentException("请选择本地 ZIP 扩展包。");
    using var input=File.OpenRead(file);
+   return ReadBehaviorArchive(input);
+  }
+  static ExtensionManifest ReadBehaviorArchive(Stream input){
    if(input.Length>PackageLimit)throw new ArgumentException("首版配置扩展包须小于 256 KB。");
    using var zip=new ZipArchive(input,ZipArchiveMode.Read);
    if(zip.Entries.Count!=1||zip.Entries[0].FullName!="manifest.json")throw new ArgumentException("ZIP 根目录应包含一个 manifest.json。");
@@ -90,12 +93,31 @@ namespace Mori {
    return manifest;
   }
 
+  // Generated packages never share the manager's pending install ticket.
+  internal ExtensionManifest CheckDraft(byte[] bytes,string expectedId){
+   using var input=new MemoryStream(bytes,false);
+   var m=ReadBehaviorArchive(input);
+   if(Notice!=null||m.id!=expectedId||!m.id.StartsWith("local.d",StringComparison.Ordinal)||
+      m.version!="1.0.0"||m.kind!="behavior"||m.rules.Length!=1||m.permissions.Length!=0||
+      m.publishes.Length!=0||m.subscriptions.Length!=0||m.tools.Length!=0||
+      m.rules[0].cooldownSeconds<1||string.IsNullOrWhiteSpace(m.rules[0].bubble))
+    throw new ArgumentException("生成结果必须是单规则、无权限的新行为包。");
+   if(Find(m.id)!=null||entries.Count>=ExtensionLimit)throw new ArgumentException("无法添加新扩展，请检查扩展数量和标识。");
+   return m;
+  }
+  internal void InstallDraft(byte[] bytes,string expectedId){
+   var m=CheckDraft(bytes,expectedId);
+   if(entries.Any(e=>e.manifest.kind=="behavior"&&e.manifest.rules.Any(r=>r.on==m.rules[0].on&&
+      r.intent==m.rules[0].intent&&r.bubble==m.rules[0].bubble)))
+    throw new ArgumentException("已安装相同行为，不会重复添加。");
+   Replace(null,new Entry{manifest=m,enabled=true,automatic=true});
+  }
   public string Install(string ticket,bool enabled) {
    if(pending==null||ticket!=pendingTicket||DateTime.UtcNow>pendingUntil)throw new ArgumentException("这次安装预览已过期，请重新选择扩展包。");
    var manifest=pending;
    var old=Find(manifest.id);
    if(old?.manifest.version!=pendingVersion)throw new ArgumentException("已安装的版本发生变化，请重新查看安装预览。");
-   var entry=new Entry{manifest=manifest,enabled=enabled,automatic=old?.automatic??true,
+   var entry=new Entry{manifest=manifest,enabled=enabled,automatic=old?.automatic??(manifest.id!="so1lab.mines"),
     pinned=old?.pinned==true&&manifest.rules.Any(rule=>rule.on=="command.invoked")};
    Replace(old,entry);
    pending=null;return manifest.id;

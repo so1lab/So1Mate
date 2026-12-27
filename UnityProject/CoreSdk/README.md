@@ -1,4 +1,4 @@
-# 替代核心（Windows 0.8.26）
+# 替代核心（Windows 0.8.17）
 
 OfflineExample.cs 是独立的离线协议示例，使用 .NET Framework 标准库。它用固定回复验证路由，记忆保存在自己的文件中。可在公开工程根目录用 PowerShell 编译示例到一个新目录，再构建桌宠。
 
@@ -82,7 +82,3 @@ selfManagedChat 为 true 时，宿主将普通文本交给 --model，即使模�
 - `gait.running` 由宿主确定。只可从 `gait.styles` 里选一项。步行可用 small、stroll、swing、brisk、shy、sway，小跑可用 jog、bounce、quick、knees、sprint、prance。动作库里取消「参与移动」并保存后，下一趟起移出候选。聊天、原地自主表演和扩展调用仍使用各自的开关。
 - 回复沿用同一个 `id`，`version=1`、`kind=gait`、`intent` 为所选标识。可附 `gaitMood` 和 0.85 至 1.15 的 `gaitPace`。核心不支持、无可用结果或约 120 毫秒内未收到结果，宿主按可用性回退到日常走跑或基础动画。
 - 动画成功开始后，宿主发送 `kind=gait_started`，其 `parentId` 指向原请求，`selection` 为实际开始的步态。此时可更新近期使用记录。到达、打断仍以移动回执为准。一次行程不会因后来的心情变化临时换步。
-
-## 可选的 DeepSeek Harness 连接
-
-接收会话通知和文字委派需要相应的版本声明。详见[连接协议、任务回执与权限边界](../PluginSdk/DSH.md)。不使用这项功能的核心可以省略这些声明。

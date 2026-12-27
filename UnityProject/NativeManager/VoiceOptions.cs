@@ -30,7 +30,14 @@ internal sealed class VoiceOptions {
   get {var test=Environment.GetEnvironmentVariable("MORI_TEST_PROFILE");
    return string.IsNullOrEmpty(test)?Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"So1Mate"):test;}
  }
- internal static string SettingsFile {get{return Path.Combine(Home,"voice-v1.json");}}
+ // The preview owns its settings. Input models continue using the installed
+ // data directory. QA callers supply an isolated home, never a user fallback.
+ static readonly bool Preview=string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MORI_TEST_PROFILE"))&&
+  File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"So1Mate.preview"));
+ internal static string SettingsFile {get{
+  return Preview?Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","AgentPreviewData","voice-v1.json")):
+   Path.Combine(Home,"voice-v1.json");
+ }}
  internal static string Models {
   get {
    var file=Path.Combine(Home,"voice-root.txt");
@@ -43,11 +50,14 @@ internal sealed class VoiceOptions {
  }
  internal static VoiceOptions Load(){
   try{
-   if(File.Exists(SettingsFile)){
-    var o=new JavaScriptSerializer().Deserialize<VoiceOptions>(File.ReadAllText(SettingsFile));
+   string current=SettingsFile;
+   if(Preview&&!File.Exists(current))current=Path.Combine(Home,"voice-v1.json");
+   if(File.Exists(current)){
+    var o=new JavaScriptSerializer().Deserialize<VoiceOptions>(File.ReadAllText(current));
     o.delay=Math.Max(1,Math.Min(10,o.delay));return o;
    }
    var old=new VoiceOptions();
+   if(Preview){old.speechEnabled=true;old.speechSpeaker="So1Fish";}
    var file=Path.Combine(Home,"voice-shortcut.txt");
    if(File.Exists(file)){
     string mode=File.ReadAllText(file).Trim();
@@ -59,7 +69,7 @@ internal sealed class VoiceOptions {
   }catch(Exception){return new VoiceOptions{enabled=false};}
  }
  internal void Save(){
-  Directory.CreateDirectory(Home);
+  Directory.CreateDirectory(Path.GetDirectoryName(SettingsFile));
   string tmp=SettingsFile+"."+Guid.NewGuid().ToString("N");
   try{
    File.WriteAllText(tmp,new JavaScriptSerializer().Serialize(this));

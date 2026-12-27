@@ -6,7 +6,7 @@
   "version": "1.1.0",
   "author": "守一桌伴 · 示例",
   "license": "CC0-1.0",
-  "description": "接收官方 QQ 机器人通知，让桌宠提醒你。只登记事件类别和数量。",
+  "description": "接收官方 QQ 机器人通知，让大肥鱼提醒你。只登记事件类别和数量。",
   "kind": "bridge",
   "permissions": ["events.publish", "tools.provide"],
   "publishes": ["message.received", "message.sample"],

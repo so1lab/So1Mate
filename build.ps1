@@ -80,6 +80,19 @@ try {
     foreach($voiceId in 'Spark','Mochi','Soda'){
         Copy-Item -LiteralPath "$PSScriptRoot/UnityProject/VoiceWorker/Voices/$voiceId.wav" -Destination $refs -Force
     }
+    # Optional official runtime, supplied separately in the matching Windows release.
+    if ($env:SO1MATE_RUNTIME_ROOT) {
+        $runtime = (Resolve-Path -LiteralPath $env:SO1MATE_RUNTIME_ROOT).Path
+        if ((Get-FileHash "$runtime/So1MateCore.exe").Hash -ne (Get-FileHash "$output/So1MateCore.exe").Hash) {
+            throw 'Use the matching So1Mate release and bundled Core.'
+        }
+        foreach ($part in 'DshRuntime','LocalEncoder','SkillKit') {
+            if (Test-Path "$output/$part") { throw "Use a fresh destination for $part" }
+            & robocopy.exe "$runtime/$part" "$output/$part" /E /XJ /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+            if ($LASTEXITCODE -ge 8) { throw "Could not stage $part" }
+        }
+        $global:LASTEXITCODE=0
+    }
     & "$PSScriptRoot/Test-MotionPack.ps1" -PlayerRoot $output
     & "$PSScriptRoot/Test-Companion.ps1" -PlayerRoot $output
     if ($useHistory) {

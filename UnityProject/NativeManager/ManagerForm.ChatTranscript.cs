@@ -26,6 +26,21 @@ internal sealed partial class ManagerForm {
   int revision;
   string speaker;
 
+  static string ResearchDetails(ChatLine line){
+   var r=line.response==null?null:line.response.research;
+   if(line.role!="assistant"||r==null||r.version!=1)return "";
+   if(r.state=="cancelled")return "\n  已结束这次学习";
+   string text="\n  资料核对 · 搜索 "+r.searches+" 次 · 读到 "+r.pages+" 页正文";
+   if(!string.IsNullOrEmpty(r.lessonEvent))text="\n  "+r.lessonEvent;
+   if(r.routine!=null&&r.routine.version==1)text+=" · "+r.routine.name+" · "+(r.routine.paused?"已暂停":r.routine.stage=="ready"?"可自主使用":"练习中");
+   if(r.saved)text+=" · 已存入当前角色知识库";
+   if(!string.IsNullOrEmpty(r.coaching))text+="\n  用户补充  "+r.coaching;
+   if(!string.IsNullOrEmpty(r.reason))text+=" · "+r.reason;
+   if(!string.IsNullOrEmpty(r.method))text+="\n  练习笔记  "+r.method;
+   if(r.sources!=null)foreach(var item in r.sources)if(item!=null)
+    text+="\n  "+item.title+"\n  "+item.url+"\n  「"+item.quote+"」";
+   return text;
+  }
   static Row[] Project(List<ChatLine> lines,string name){
    var rows=new Row[lines==null?0:lines.Count];
    for(int i=0;i<rows.Length;i++){
@@ -33,7 +48,7 @@ internal sealed partial class ManagerForm {
     bool user=line.role=="user";
     rows[i]=new Row{user=user,heading="  "+(user?"你":line.role=="notice"?"状态":name)+"   "+line.time+
      (user?"":"   "+line.source)+"\n",
-     body="  "+(line.text??"").Replace("\r\n","\n").Replace('\r','\n').Replace("\n","\n  ")+"\n\n"};
+     body="  "+(line.text??"").Replace("\r\n","\n").Replace('\r','\n').Replace("\n","\n  ")+ResearchDetails(line)+"\n\n"};
    }
    return rows;
   }

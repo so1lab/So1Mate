@@ -291,6 +291,25 @@ namespace Mori {
   string savedLife;
   LifeSnapshot Life()=>new LifeSnapshot{history=Value.history,relationships=Value.relationships,task=Value.task};
   void LoadCoreMemory()=>SyncMemories(new MemoryRequest{operation="load",seed=Value.memories,life=Life()});
+  public MemorySnapshot CompanionRecords(string operation,string id,string stamp,string correction=null){
+   var request=new MemoryRequest{directory=directory,operation=operation,archiveRole=CurrentPersonaId,id=id,archiveStamp=stamp};
+   if(operation=="companion_correct"||operation=="companion_confirm"){
+    if(string.IsNullOrWhiteSpace(id)||string.IsNullOrWhiteSpace(stamp))
+     throw new InvalidOperationException("请重新打开档案，选择要修改的条目。");
+    // Confirmation uses the candidate in Core under this exact stamp.
+    // Only a correction may supply replacement text from the manager.
+    if(operation=="companion_correct"){
+     var value=(correction??"").Trim();
+     if(value.Length==0||value.Length>120)throw new InvalidOperationException("更正内容需在 1 到 120 个字符之间。");
+     request.item=new MemoryItem{content=value};
+    }
+   }
+   var data=Newtonsoft.Json.JsonConvert.SerializeObject(request);
+   var result=Newtonsoft.Json.JsonConvert.DeserializeObject<MemorySnapshot>(WorkerCall.Run(WorkerCall.CorePath,"--memory",data,4000));
+   if(result==null||result.version!=1||!String.IsNullOrEmpty(result.error)||String.IsNullOrEmpty(result.archiveStamp)||result.memories==null)
+    return new MemorySnapshot{error=result?.error??"当前核心未提供角色档案，请更新后重试。"};
+   return result;
+  }
   void SyncMemories(MemoryRequest request){
    request.directory=directory;
    string core=WorkerCall.CorePath;

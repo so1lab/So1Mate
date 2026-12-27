@@ -15,7 +15,7 @@ internal static class Program {
  static void ConfigureDpi(string[] args){
   // Only the fixed-grid Forms UI uses logical 96-DPI units. Keep probes, tray and
   // the desktop composer in physical screen coordinates shared with Unity.
-  if(args.Length>0&&(args[0]=="--feed"||args[0]=="--manual"||!args[0].StartsWith("--",StringComparison.Ordinal))){
+  if(args.Length>0&&(args[0]=="--feed"||args[0]=="--manual"||args[0]=="--widget"||!args[0].StartsWith("--",StringComparison.Ordinal))){
    try{
     const int unawareGdiScaled=-5,unaware=-1;
     if(SetProcessDpiAwarenessContext(new IntPtr(unawareGdiScaled))||
@@ -30,6 +30,14 @@ internal static class Program {
 
  [STAThread] static void Main(string[] args) {
   ConfigureDpi(args);
+  if(args.Length==2&&args[0]=="--widget"){
+   Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
+   SkillWindow.Run(args[1]);return;
+  }
+  if(args.Length==3&&args[0]=="--broadcast"){
+   Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
+   BroadcastWindow.Run(args[1],args[2]);return;
+  }
   if(args.Length==1&&args[0]=="--guide-probe"){GuideProbe.Run();return;}
   int x,y;
   if(args.Length==3&&args[0]=="--qa-layer-window"&&!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MORI_MANAGER_QA"))&&

@@ -5,7 +5,16 @@ using System.Threading;
 
 namespace Mori {
  internal sealed class ConversationResult {
-  public string agentProposal,agentPick;
+  public string runtimeStatus;
+  internal string runtimeAck;
+  public bool reviewScreen;
+  public CoachingReceipt coaching;
+  public StudyReport studyReport;
+  public WidgetOrder order;
+  public SkillRecipe skill;
+  public BehaviorPlan behavior;
+  public ResearchReceipt research;
+  public string agentProposal,agentPick,studyBrief,showSkill;
   public string agentFollowup;
   public int agentBase,agentOther;
   public bool agentAutoSafe;
@@ -21,7 +30,13 @@ namespace Mori {
  }
 
  internal sealed class ConversationTurn {
+  internal string runtimeSession;
+  internal bool runtimeLearn;
+  internal Func<bool?> pendingLearningPolicy;
+  internal bool runtimeHistory;
+  internal ConversationMessage[] runtimeResume;
   internal string delegateSession;
+  internal SubjectFrame subject;
   internal AgentReceipt[] agentReceipts;
   internal string agentLastStatus,agentIssue;
   internal AgentReceipt agentPending;
@@ -112,7 +127,7 @@ namespace Mori {
    Status.pending=false;Status.milliseconds=result.Milliseconds;
    Status.inputTokens=result.Input;Status.outputTokens=result.Output;
    Status.phase=result.Error==null?"连接正常":"连接失败";
-   Status.detail=result.Error??(turn.Test?"模型服务通过连接测试。":"收到了模型回复。");
+   Status.detail=result.Error??result.runtimeStatus??(turn.Test?"模型服务通过连接测试。":"收到了模型回复。");
    if(!turn.Test){
     if(result.Error!=null){RetryPrompt=turn.Prompt;RetryAfterChoice=turn.AfterChoice;RetryInputCount=turn.inputCount;}
     else {history.Clear();if(result.History!=null)history.AddRange(result.History);}

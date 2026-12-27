@@ -40,6 +40,7 @@ namespace Mori {
   public Rect WorkArea {get;private set;}
   public WindowTarget LastExternal;
   public int ExcludedProcess {get;set;}
+  internal int BroadcastProcess {get;set;}
   public int InputProcess {get;set;}
   public bool Available {get{return Application.platform==RuntimePlatform.WindowsPlayer;}}
   public void Initialize() {
@@ -125,7 +126,7 @@ namespace Mori {
    target=default;
    if(window==IntPtr.Zero||window==handle)return false;
    GetWindowThreadProcessId(window,out uint processId);
-   if(processId==0||processId==ExcludedProcess||processId==InputProcess||
+   if(processId==0||processId==ExcludedProcess||processId==BroadcastProcess||processId==InputProcess||
       processId==ownProcessId||(GetWindowLong(window,-20)&0x80)!=0)return false;
    var name=new StringBuilder(256);GetWindowText(window,name,256);
    if(name.Length==0||name.ToString()=="Program Manager"||!QueryWindow(window,out var bounds))return false;

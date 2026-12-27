@@ -10,8 +10,9 @@ namespace Mori {
  // Sample the same mono buffer as the Unity audio source, at its actual play head.
  // A 32 ms window centred on the current sample gives a little visual anticipation.
  internal sealed class SpeechMouth {
-  [Serializable] internal sealed class Profile {public float[] Vivian,Serena,Spark,Mochi,Soda;
+  [Serializable] internal sealed class Profile {public float[] Vivian,Serena,Spark,Mochi,Soda,So1Fish;
    internal float[] For(string name)=>name switch{
+    "So1Fish"=>So1Fish?.Length==60?So1Fish:Spark,
     "Spark"=>Spark,"Mochi"=>Mochi,"Soda"=>Soda,"Serena"=>Serena,_=>Vivian
    };}
   internal const int Rate=24000, Window=768, Features=12;

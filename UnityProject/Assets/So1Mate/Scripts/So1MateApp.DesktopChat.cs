@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using UnityEngine;
 using Process=System.Diagnostics.Process;
@@ -114,6 +115,20 @@ namespace Mori {
   DesktopInputState DesktopEditorRequest(ControlRequest request) {
    if(desktopEditorSession==null||request.id!=desktopEditorSession)return new DesktopInputState();
    string action=request.action;
+   if(audienceEditor!=null&&request.id==audienceEditor){
+    if(action=="desktop_editor_close"||!desktopEditing||arcade==null){
+     EndCommentEditor();return new DesktopInputState();
+    }
+    if(action=="desktop_editor_send"){
+     bool ok=PostComment(arcade,request.text);
+     if(ok){EndCommentEditor();return new DesktopInputState{submitted=true};}
+     arcade.caption="请输入一条不重复的短弹幕，最多32字";arcade.captionUntil=Time.unscaledTime+3;
+    }
+    desktopEditorDeadline=Time.unscaledTime+4;
+    var box=DesktopInputRect(true);var pt=desktop.ToScreen(Mathf.RoundToInt(box.x*Scale),Mathf.RoundToInt(box.y*Scale));
+    return new DesktopInputState{open=true,personaName="模拟弹幕",draft=request.text??"",x=(int)pt.x,y=(int)pt.y,
+      width=Mathf.RoundToInt(box.width*Scale),height=Mathf.RoundToInt(box.height*Scale),dpi=desktopDpi,returnWindow=desktopReturnWindow.ToInt64()};
+   }
    bool wasDictating=ListeningNow;
    ObserveVoice(request);
    if(PresenceEnabled&&!wasDictating&&desktopEditing&&action=="desktop_editor_draft"&&!request.voiceCapturing&&
@@ -604,8 +619,13 @@ namespace Mori {
      last.response.firstPaintUtc=System.DateTime.UtcNow.ToString("o");chatHistoryDirty=Settings.saveLocalConversation;
     }
    }
-   if(Event.current.type==EventType.Repaint&&pagedDesktopReply&&pagedReply==desktopReply&&hud.question==null)
+   if(Event.current.type==EventType.Repaint&&pagedDesktopReply&&pagedReply==desktopReply&&hud.question==null){
     ObservePaintedSegment();
+    if(currentResponse?.commitLesson!=null&&replyPageIndex+1==replyPages.Count){
+     var delivered=conversation.LastOrDefault(x=>x.response==currentResponse&&x.role=="assistant");
+     if(delivered?.text==pagedReply)ConfirmStudyDelivery(delivered);
+    }
+   }
    StagePainted();
    if(hud.pageNumber.width<=0)return;
    DrawChatText(hud.pageNumber,$"{replyPageIndex+1}/{replyPages.Count}",11,ChatMuted,false,TextAnchor.MiddleCenter);

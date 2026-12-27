@@ -10,6 +10,7 @@ namespace Mori {
   [Serializable] sealed class ShareFacts {
    public string kind,personality,action,effect,interest,earlier,laterOutcome;
    public string lens,bridge,mood,theme;
+   public string memoryRef;
    [NonSerialized] public string reviewId,topicSource;
    [NonSerialized] public int generation;
    [NonSerialized] public Invitation opportunity;
@@ -49,6 +50,9 @@ namespace Mori {
    return Diary.traits?.FirstOrDefault(t=>t.topic==kind&&t.days>=3&&t.evidence?.Contains(source)==true);
   }
   bool StoryEnabled=>ShareEnabled&&ReflectionEnabled&&DiaryAI;
+  const string MemoryShareKind="memory.reflection";
+  bool CanReflectMemory=>AllowTalkTopics&&ReflectionEnabled&&Settings.connection?.agentRuntime=="dsh"&&
+   Settings.questionNextUtc<=DateTime.UtcNow.Ticks;
   bool ShareEligible=>ShareEnabled&&ShareBudget&&ShareMoment&&!composingReflection;
   bool StoryValid(string id,string kind){
    var v=LiveReflection;
@@ -166,6 +170,15 @@ namespace Mori {
     RespondToConversation(e,offer,stamp);return;
    }
    if(!string.IsNullOrEmpty(offer.topicSource)){
+    if(offer.kind==MemoryShareKind){
+     if(!CanReflectMemory||!e.life.memoryReflection||!e.life.topicsEnabled||e.id!=offer.ticket||
+        offer.topicSource.Length!=32||!offer.topicSource.All(Uri.IsHexDigit))return;
+     // Core re-reads the current source before generation and after review.
+     // The host only has a version fingerprint and the normal display ticket.
+     RequestShare(e,stamp,null,new ShareFacts{kind=MemoryShareKind,theme="friends",memoryRef=offer.topicSource,
+      topicSource=offer.topicSource,personality=memory.CurrentPersona.SelfDescription(),generation=diaryGeneration});
+     return;
+    }
     var t=TopicEvidence(offer.kind,offer.topicSource);
     if(t==null||Settings.questionNextUtc>DateTime.UtcNow.Ticks||!e.life.topicsEnabled||e.id!=offer.ticket||string.IsNullOrEmpty(offer.lens)||
       string.IsNullOrEmpty(t.theme)&&CurrentLifeView?.interests?.Any(i=>i.kind==offer.kind&&i.signal>=0)!=true)return;
@@ -202,6 +215,10 @@ namespace Mori {
    facts.mood=Feeling?.feeling;
    var job=new ModelJob{traceId=item?.ticket??e.id,parentId=e.id,profile=Settings.connection,prompt=facts.kind,context=JsonUtility.ToJson(facts),
     avatarRoleNote=memory.Avatar(Settings.avatarId)?.notes?.role,shareLife=true,askTopic=facts.topicSource!=null,shareReflection=facts.reviewId!=null,persona=e.persona,directory=profileDirectory};
+   if(facts.kind==MemoryShareKind){
+    if(!CanReflectMemory)return;
+    job.runtimeHistory=true;
+   }
    // Bound provider work independently of delivered messages.
    if(Settings.shareAttemptDay!=ShareDay){Settings.shareAttemptDay=ShareDay;Settings.shareAttempts=0;}
    Settings.shareAttempts++;Settings.shareRetryUtc=DateTime.UtcNow.AddMinutes(15).Ticks;
@@ -217,7 +234,8 @@ namespace Mori {
    string core=WorkerCall.CorePath;
    bool StillSafe()=>!source.IsCancellationRequested&&Current(e)&&revision==chatRevision&&stamp==mind.Until&&
     ShareEnabled&&ShareMoment&&(facts.reviewId==null||StoryValid(facts.reviewId,kind))&&
-    (topic?facts.generation==diaryGeneration&&(facts.opportunity!=null?InvitationCurrent(facts.opportunity):
+    (topic?facts.generation==diaryGeneration&&(kind==MemoryShareKind?CanReflectMemory:
+     facts.opportunity!=null?InvitationCurrent(facts.opportunity):
      TopicEvidence(kind,facts.topicSource)!=null):Time.realtimeSinceStartup-item.at<=80)&&(topic&& !string.IsNullOrEmpty(facts.theme)||CurrentLifeView?.interests?.Any(i=>i.kind==kind&&i.signal>=0)==true);
    try{
     var task=Task.Run(()=>WorkerCall.Run(core,"--model",payload,16000,source.Token));

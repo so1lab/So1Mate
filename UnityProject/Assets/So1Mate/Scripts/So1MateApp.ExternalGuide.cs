@@ -42,6 +42,38 @@ namespace Mori {
    cursorTrail.Enqueue(new CursorMark{root=root.ToInt64(),ticks=now,x=p.x,y=p.y});
    while(cursorTrail.Count>360||cursorTrail.Peek().ticks<now-2*TimeSpan.TicksPerSecond)cursorTrail.Dequeue();
   }
+  string excerptConsent,excerptQuestion;
+  float excerptUntil;
+  bool TryExcerpt(string prompt){
+   if(!Regex.IsMatch(prompt,@"^(?:(?:请|你|帮我|给我|麻烦|一下|能不能|可以|把|，|\s)){0,8}(?:划词解释|(?:解释|讲讲|翻译|读懂|分析|看)(?:一下|下|看)?(?:我|这|当前|的|刚才)*选(?:区|中|取|文)|(?:我|这|当前|刚才)*选(?:中|区|文).{0,15}(?:意思|解释|看懂|怎么理解))")||
+      Regex.IsMatch(prompt,"不要|不用|别|不许|禁止|如果|假如|转述|[「“]"))return false;
+   if(!Settings.guideExternal||!Settings.windows||Settings.focus||DesktopObservationQuiet){
+    ShowChatLine("请先开启窗口感知和 Windows 指认，退出专注后再试。","本机 · 划词");return true;
+   }
+   if(!ChatBackendAvailable||Settings.connection.provider!="deepseek"){
+    ShowChatLine("解释选文需要先连接 DeepSeek。","本机 · 划词");return true;
+   }
+   var mark=lockedVoiceGuide?voiceMark:cursorTrail.LastOrDefault();
+   if(!lockedVoiceGuide&&draftMark.root!=0&&GuideProcess(new IntPtr(mark.root),out var pid)!=0&&pid==desktopInputProcess?.Id)mark=draftMark;
+   if(mark.root==0||GuideProcess(new IntPtr(mark.root),out var targetPid)==0||targetPid==GuideHostPid||targetPid==desktopInputProcess?.Id||targetPid==managementProcess?.Id){
+    ShowChatLine("鼠标放在选中的正文上，再叫我解释吧。","本机 · 划词");return true;
+   }
+   StartCoroutine(ProbeWindowsGuide(new ProbeRequest{selection=true,windows=true,root=mark.root,x=mark.x,y=mark.y},prompt,false));
+   return true;
+  }
+  void AnswerExcerpt(string option){
+   var text=excerptConsent;var prompt=excerptQuestion;
+   ClearQuestion();editorQuestionId=null;
+   ReadProbe();
+   if(option!="first"||!Settings.windows||!Settings.guideExternal||!ProbeBox(out _)||probe.reading.label!=text||
+      Time.unscaledTime>excerptUntil||currentResponse?.personaId!=memory.CurrentPersonaId||
+      !ChatBackendAvailable||Settings.connection.provider!="deepseek"){
+    StopProbe();ShowChatLine("未发送选文。","本机 · 划词");return;
+   }
+   workOwner=currentResponse.id;workWindow=null;workUntil=Time.unscaledTime+3;
+   try{BeginModelRequest(prompt,false,excerpt:text);}
+   catch(Exception){StopProbe();ShowChatLine("这次没能连接模型。","本机 · 划词");}
+  }
   bool TryWindowsGuide(string prompt,bool afterChoice){
    if(!desktop.Available||!overlay||DialogueInterruption.IsStop(prompt)||prompt.Contains("看屏")||prompt.Contains("截屏")||prompt.Contains("截图"))return false;
    if(Regex.IsMatch(prompt,"(?:桌面|守一|桌伴).{0,3}管理页")||prompt.Contains("Windows 指认"))return false;
@@ -113,6 +145,9 @@ namespace Mori {
     }
     if(Time.unscaledTime>p.deadline)p.done=true;
    }catch(Exception){p.done=true;}
+   if(p.done&&excerptConsent!=null){
+    ClearQuestion();StopProbe();ShowChatLine("选区已变化，没发出去。","本机 · 划词");return;
+   }
    if(p.done&&p.process!=null){
     try{if(!p.process.HasExited)p.process.Kill();}catch(Exception){}
     p.process.Dispose();p.process=null;
@@ -149,6 +184,15 @@ namespace Mori {
    }catch(Exception){p.done=true;}
    while(probe==p&&!p.done&&p.reading==null)yield return null;
    if(probe!=p||currentResponse!=p.owner)yield break;
+   if(request.selection){
+    if(!ProbeBox(out _)||p.reading?.kind!="selection"){
+     StopProbe();ShowChatLine("没读到选文。请把鼠标留在选中的正文上，最长 320 字。输入框和不支持划词的窗口读不到。","本机 · 划词");yield break;
+    }
+    var text=p.reading.label;
+    AskQuestion("将鼠标处选中的 "+text.Length+" 字发给 DeepSeek 解释？",new[]{"发送选文","取消"},permission:true);
+    excerptQuestion=prompt;excerptConsent=text;excerptUntil=Time.unscaledTime+30;
+    yield break;
+   }
    if(!ProbeBox(out _)){
     var reason=p.state=="private"?"输入区域里的内容我不读。指一下旁边的按钮试试？":
      p.state=="denied"?"请先在「能力与扩展」开启相应的窗口感知或桌面图标感知。":

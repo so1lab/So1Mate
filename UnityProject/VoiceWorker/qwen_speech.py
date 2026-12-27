@@ -377,11 +377,17 @@ class DraftFocus:
             self.submitted = len(self.audio)
 
 
+# The reference text is part of the ICL prompt. Match it to the recorded
+# words per speaker, both for warm-up and for actual replies.
+_BASE_LINE = "诶？你怎么又在看她呀？我也很可爱嘛！"
+REFERENCE_TEXT = dict.fromkeys(("Spark", "Mochi", "Soda", "So1Fish"), _BASE_LINE)
+
+
 def voice_stream(model, refs, designed, speaker, **args):
     if designed:
         return model.generate_voice_clone_streaming(
             ref_audio=str(refs / (speaker + ".wav")), xvec_only=False,
-            ref_text="诶？你怎么又在看她呀？我也很可爱嘛！", **args)
+            ref_text=REFERENCE_TEXT[speaker], **args)
     return model.generate_custom_voice_streaming(speaker=speaker, **args)
 
 
@@ -452,7 +458,7 @@ def run():
         return
     designed = len(sys.argv) > 2 and sys.argv[2] == "designed"
     refs = pathlib.Path(__file__).resolve().parent / "Voices"
-    allowed = ("Spark", "Mochi", "Soda") if designed else ("Vivian", "Serena")
+    allowed = tuple(REFERENCE_TEXT) if designed else ("Vivian", "Serena")
     send("loading")
     model = FasterQwen3TTS.from_pretrained(str(root/("Base" if designed else "model")),device="cuda",dtype=torch.bfloat16,
                                          attn_implementation="sdpa",max_seq_len=1024)

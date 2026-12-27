@@ -62,6 +62,7 @@ namespace Mori {
    if(index==VisibleExtensions){ringPage=RingPage.Main;return;}
    if(index>VisibleExtensions){extensionPage=(extensionPage+1)%ExtensionPages;return;}
    var entry=extensionShortcuts[extensionPage*ActionsPerPage+index];
+   if(entry.Id==MineId){controlsVisible=false;ToggleArcade();return;}
    var rule=entry.manifest.rules.First(r=>r.on=="command.invoked");
    controlsVisible=false;
    QueuePresentation(entry.Id,"桌面快捷入口",rule.intent,null,null,rule.bubble,false);
@@ -80,7 +81,7 @@ namespace Mori {
   ExtensionInspection InspectExtension(ControlRequest request) {
    try {
     string file=request.text;
-    if(request.id=="focus"||request.id=="timer"||request.id=="tool"||request.id=="qq"||request.id=="mail"||request.id=="agent"||request.id=="dsh")
+    if(request.id=="focus"||request.id=="timer"||request.id=="tool"||request.id=="qq"||request.id=="mail"||request.id=="agent"||request.id=="dsh"||request.id=="mines")
      file=Path.Combine(Application.streamingAssetsPath,"MoriExtensions",request.id+".zip");
     return extensions.Inspect(file);
    } catch(ArgumentException error){return new ExtensionInspection{error=error.Message};}
@@ -134,6 +135,7 @@ namespace Mori {
     case "extension_test":
      var entry=extensions.Find(request.id);
      if(entry?.enabled!=true)throw new ArgumentException("请先启用这个扩展。");
+     if(entry.Id==MineId)return ToggleArcade();
      var rule=entry.manifest.rules.FirstOrDefault(r=>r.on=="command.invoked")??entry.manifest.rules.FirstOrDefault();
      if(rule==null)throw new ArgumentException("这个扩展没有可试用的行为。");
      QueuePresentation(entry.Id,"手动试用",rule.intent,null,null,rule.bubble,false);
@@ -154,6 +156,7 @@ namespace Mori {
   }
 
   void ResetExtensionRuntime(string id,string note) {
+   if(id==MineId)CloseArcade();
    CancelPresentations(id,note);
    ResetCapabilityProvider(id,note);
    for(int i=extensionKeyOrder.Count;i>0;i--){
@@ -223,7 +226,7 @@ namespace Mori {
     if(Time.unscaledTime>=work.expires){Complete(work.receipt,"已过期","等待桌面空闲超时。");extensionQueue.RemoveAt(i--);continue;}
     if(work.receipt.topic=="pet.present"&&!SaveExtensionHistory())continue;
     var policy=PresentationNow;
-    if(work.scene=="greeting"||work.intent=="wave"&&HasWelcomeRule()){
+    if(work.scene=="greeting"||work.intent=="wave"&&string.IsNullOrWhiteSpace(work.bubble)&&HasWelcomeRule()){
      extensionQueue.RemoveAt(i);
      if(work.avatar!=Settings.avatarId||!policy.AutomaticExtensionWindow||!policy.ExtensionGesture){
       Complete(work.receipt,"未执行","当前角色或桌面状态已改变。");break;

@@ -35,8 +35,8 @@ namespace Mori {
    if(!Check(Settings.avatarId=="builtin"&&memory.Value.avatars.Count==1&&memory.Avatar("builtin")!=null&&
      memory.Value.actions.Count>=DesktopMotions.Labels.Length,"clean launch with one embedded companion and bundled motions"))yield break;
 #if SO1MATE_OFFICIAL_AVATAR
-   if(!Check(memory.Avatar("builtin").name=="守一大肥鱼"&&pet.Expressions.Profiles.Count==82&&pet.Tail!=null,
-     "official Shouyi avatar with 82 expressions and tail"))yield break;
+   if(!Check(memory.Avatar("builtin").name=="守一大肥鱼"&&pet.Expressions.Profiles.Count==62&&pet.Tail!=null,
+     "official Shouyi avatar with 62 expressions and tail"))yield break;
 #endif
    {
     const string id="builtin";

@@ -238,7 +238,9 @@ namespace Mori {
    internal DialogueCue(string prompt) {
     prompt??="";
     Text=Compact(prompt);
-    Still=Stillness.Any(prompt.Contains)||DialogueInterruption.IsStop(prompt);
+    // A constraint on the remainder of an edit applies to those properties.
+    string movement=Regex.Replace(prompt,@"(?:其[他它余]|别的|剩下的|以外)(?:的|部分|参数|设置|选项|都|一律|暂时|先|一概)*(?:不要动|别动)(?!作)","");
+    Still=Stillness.Any(movement.Contains)||DialogueInterruption.IsStop(prompt);
     NoJump=ProhibitJump.IsMatch(prompt);
     KeepPosition=NoJump||PinPosition.IsMatch(prompt);
     requested=Requests.Any(prompt.Contains);

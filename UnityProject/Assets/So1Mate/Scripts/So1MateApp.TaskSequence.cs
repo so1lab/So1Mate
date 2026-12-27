@@ -38,11 +38,22 @@ namespace Mori {
   bool IsCompoundRequest(string prompt){
    if(string.IsNullOrWhiteSpace(prompt)||prompt.StartsWith(AttachmentMarker,StringComparison.Ordinal))return false;
    if(GoalLaunch(prompt,out _))return false;
+   // The sequence planner owns real desktop targets. Verbs such as "open"
+   // and "organize" alone don't imply use of a Windows capability.
+   if(Settings.connection?.agentRuntime=="dsh"&&!IsUnreadRequest(prompt)&&!WantsPlayback(prompt)&&
+      !HasTaskWord(prompt,"文件夹|目录|新增文件|分类移动|移动计划|邮箱|邮件|切歌|换歌|换一首|下一首|上一首|换首|切一首|启动应用|打开应用|插件|扩展")&&
+      !DesktopApps.Any(a=>AppLabels(a).Any(label=>!string.IsNullOrWhiteSpace(label)&&
+       prompt.IndexOf(label,StringComparison.OrdinalIgnoreCase)>=0))&&
+      !(extensions?.Entries.Any(e=>e.enabled&&e.manifest.tools?.Any(t=>!string.IsNullOrEmpty(t.name)&&
+       prompt.Contains(t.name))==true)??false))return false;
    // This is only a routing hint, never approval to execute anything.
    int kinds=0;
    if(HasTaskWord(prompt,"文件夹|目录|新增文件")&&(!HasTaskWord(prompt,"整理|归类|分类移动")||
     HasTaskWord(prompt,"检查|清点|查看|统计|新增|扫一遍|看看|查查")))kinds++;
-   if(HasTaskWord(prompt,"整理|归类|分类移动"))kinds++;
+   // Distinguish organizing ideas from a filesystem plan. Keep ambiguous compound requests on the permission path.
+   bool writing=HasTaskWord(prompt,"知识库|笔记|思路|技巧|成文|学习|经验|提纲|话术|方法|要点|网页|总结")&&
+    !HasTaskWord(prompt,"文件|目录|桌面|下载|磁盘|硬盘|照片|演示整理|分类移动");
+   if(!writing&&HasTaskWord(prompt,"整理|归类|分类移动"))kinds++;
    if(HasTaskWord(prompt,"邮件|邮箱|未读"))kinds++;
    if(HasTaskWord(prompt,"切歌|换歌|换一首|下一首|上一首|换首|切一首"))kinds++;
    if(WantsPlayback(prompt))kinds++;

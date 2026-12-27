@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace Mori {
  public sealed partial class So1MateApp {
-  [Serializable] sealed class ConversationFile {public List<ChatLine> lines;}
+  [Serializable] sealed class ConversationFile {public List<ChatLine> lines; public string runtimeThread;}
   [Serializable] sealed class ExtensionHistoryFile {
    public List<ExtensionActivity> activity;
    public List<NoticeBatch> notices;
@@ -205,20 +205,52 @@ namespace Mori {
    line.historyExcluded=true;
    if(line.response!=null)line.response.historyExcluded=true;
   }
-  void DeleteConversationFiles(){
+  void DeleteConversationFiles(bool includeArchives=false){
    File.Delete(ConversationPath+".tmp");
    File.Delete(ConversationPath);
+   // SDK session logs mirror shared chat. Curated per-role memory is separate.
+   var root=new DirectoryInfo(Path.Combine(profileDirectory,"Companion-v1"));
+   if(!root.Exists||(root.Attributes&FileAttributes.ReparsePoint)!=0)return;
+   foreach(var role in root.EnumerateDirectories()){
+    if((role.Attributes&FileAttributes.ReparsePoint)!=0||!System.Text.RegularExpressions.Regex.IsMatch(role.Name,"^[a-f0-9]{20}$"))continue;
+    if(includeArchives){
+     var history=new FileInfo(Path.Combine(role.FullName,"dialogs-v1.json"));
+     if(history.Exists&&(history.Attributes&FileAttributes.ReparsePoint)==0)history.Delete();
+    }
+    var outcomes=new FileInfo(Path.Combine(role.FullName,"outcomes.json"));
+    if(outcomes.Exists&&(outcomes.Attributes&FileAttributes.ReparsePoint)==0)outcomes.Delete();
+    var sessions=new DirectoryInfo(Path.Combine(role.FullName,"sessions"));
+    if(!sessions.Exists||(sessions.Attributes&FileAttributes.ReparsePoint)!=0)continue;
+    foreach(var scope in sessions.EnumerateDirectories()){
+     if((scope.Attributes&FileAttributes.ReparsePoint)!=0||!System.Text.RegularExpressions.Regex.IsMatch(scope.Name,"^[a-f0-9]{20}$"))continue;
+     var log=new DirectoryInfo(Path.Combine(scope.FullName,"sdk-v1"));
+     if(log.Exists&&(log.Attributes&FileAttributes.ReparsePoint)==0)RemoveSdkChatCache(log);
+    }
+   }
+  }
+  static void RemoveSdkChatCache(DirectoryInfo dir){
+   foreach(var entry in dir.EnumerateFileSystemInfos()){
+    if((entry.Attributes&FileAttributes.ReparsePoint)!=0)continue;
+    if(entry is DirectoryInfo child)RemoveSdkChatCache(child);
+    else entry.Delete();
+   }
+   if(!dir.EnumerateFileSystemInfos().Any())dir.Delete();
   }
   void RestoreConversation(){
    if(!Settings.saveLocalConversation){
     // Recover from stopping between committing the preference and unlinking the files.
-    try{DeleteConversationFiles();}
+    try{DeleteConversationFiles(true);}
     catch(Exception error)when(error is IOException or UnauthorizedAccessException){
      Debug.LogWarning("Local history cleanup: "+error.GetType().Name);
     }
     return;
    }
-   var lines=ReadResidentHistory<ConversationFile>(ConversationPath)?.lines;
+   var saved=ReadResidentHistory<ConversationFile>(ConversationPath);
+   var lines=saved?.lines;
+   if(Settings.connection is {includeMemory:true,agentRuntime:"dsh"}&&lines!=null&&
+      Guid.TryParseExact(saved.runtimeThread,"N",out var thread)&&
+      lines.Any(x=>x?.response?.runtimeShared==true&&x.personaId==memory.CurrentPersonaId))
+     agentSessionId=thread.ToString("N");
    if(lines!=null)conversation.AddRange(lines.Where(line=>line!=null&&line.text!=null).TakeLast(ConversationLineLimit));
    TrimConversation();
   }
@@ -236,12 +268,13 @@ namespace Mori {
   void SetLocalConversation(bool enabled){
    bool previous=Settings.saveLocalConversation;
    if(previous==enabled)return;
+   if(Settings.connection.agentRuntime=="dsh"){CancelModelRequest(false);RotateAgentSession();session.ClearContext();}
    // Never reactivate a stale file left by a failed or interrupted cleanup.
-   if(enabled)DeleteConversationFiles();
+   if(enabled)DeleteConversationFiles(true);
    Settings.saveLocalConversation=enabled;
    try {
     memory.Save();
-    if(!enabled)DeleteConversationFiles();
+    if(!enabled)DeleteConversationFiles(true);
    }catch {
     Settings.saveLocalConversation=previous;
     memory.Save();
@@ -283,7 +316,8 @@ namespace Mori {
    if(chatHistoryDirty&&Settings.saveLocalConversation)
     try {
      var lines=conversation.Where(line=>!line.historyExcluded).ToList();
-     if(lines.Count>0)WriteResidentHistory(ConversationPath,new ConversationFile{lines=lines});
+     if(lines.Count>0)WriteResidentHistory(ConversationPath,new ConversationFile{lines=lines,
+       runtimeThread=Settings.connection is {includeMemory:true,agentRuntime:"dsh"}?agentSessionId:null});
      else DeleteConversationFiles();
      chatHistoryDirty=false;
     }

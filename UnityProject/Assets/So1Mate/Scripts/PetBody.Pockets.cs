@@ -16,7 +16,7 @@ namespace Mori {
     (vrm.Vrm.Meta?.Name?.StartsWith("守一大肥鱼",System.StringComparison.Ordinal)??false);
   }
 
-  void TuckHands(bool allowed,ref Vector3 lu,ref Vector3 ll,ref Vector3 ru,ref Vector3 rl){
+  void TuckHands(bool allowed,ref Vector3 lu,ref Vector3 ll,ref Vector3 ru,ref Vector3 rl,float boardSide){
    Tucked=default;
    if(!hoodie)return;
    // Start already tucked. After a gesture, walk or drag, ease back in.
@@ -28,8 +28,8 @@ namespace Mori {
    }
    pocketFrame=Time.frameCount;
    if(!allowed){pocketTime=0;return;}
-   float l=TuckSide(true,leftSide,ref lu,ref ll);
-   float r=TuckSide(false,-leftSide,ref ru,ref rl);
+   float l=boardSide!=0&&BoardLeft(boardSide)?0:TuckSide(true,leftSide,ref lu,ref ll);
+   float r=boardSide!=0&&!BoardLeft(boardSide)?0:TuckSide(false,-leftSide,ref ru,ref rl);
    Tucked=new Vector2(l,r);
   }
 

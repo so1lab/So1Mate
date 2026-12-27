@@ -174,8 +174,14 @@ internal sealed partial class ManagerForm {
    note.Text=notes[mode.SelectedIndex];
    SaveSpeech(x=>x.speechResidency=modes[mode.SelectedIndex]);
   };
-  previewSpeech=At(output,"试听声音",20,171,()=>Send("speech_preview"),true,109);
-  stopSpeech=At(output,"停止",142,171,()=>Send("speech_stop"),false,82);
+  var auditions=new[]{"neutral","happy","mischievous","shy","gentle"};
+  var audition=new PaperChoice{AccessibleName="试听语气",DropDownStyle=ComboBoxStyle.DropDownList,Font=Face(9),IntegralHeight=false,DropDownHeight=190};
+  AddThemeChoices(audition);
+  Place(output,audition,20,170,151,32);
+  audition.Items.AddRange(new object[]{"日常问候","得意 · 扫雷","吐槽 · 最终版","心虚 · 偷吃","关心 · 休息"});
+  audition.SelectedIndex=0;
+  previewSpeech=At(output,"试听声音",187,171,()=>Send("speech_preview",auditions[Math.Max(0,audition.SelectedIndex)]),true,109);
+  stopSpeech=At(output,"停止",309,171,()=>Send("speech_stop"),false,82);
   speechStrip=Place(output,new SpeechStrip(),20,213,output.Width-40,37);
   speechStrip.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
   var usage=Card("说话与发送",146);

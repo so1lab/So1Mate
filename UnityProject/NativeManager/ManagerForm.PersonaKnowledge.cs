@@ -254,21 +254,58 @@ internal sealed partial class ManagerForm {
  }
 
  void KnowledgeLibrary(){
-  var card=Card("知识库",251);
-  Description(card,"仅供当前角色在本机查阅。可以问「查资料：怎么恢复窗沿停靠？」",43,30);
+  var card=Card("知识库",423);
+  Description(card,"资料按角色保存。选中学过的技巧，查看使用时机、练习情况和直播授权。",43,30);
   var list=LibraryList(card,"已导入资料",20,83,card.Width-42,100,26);
   list.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
   var documents=(state.knowledge??new KnowledgeEntry[0]).Where(item=>MemoryMatches(item.name)).ToArray();
-  list.Items.AddRange(documents.Select(item=>(object)(item.name+"   ·   已可查阅   ·   "+LocalTime(item.updated))).ToArray());
+  list.Items.AddRange(documents.Select(item=>(object)((item.routine!=null&&item.routine.version==1?"【"+(item.routine.paused?"暂停":item.routine.stage=="ready"?"已掌握":"练习中")+"】"+item.routine.name:item.name)+"   ·   "+LocalTime(item.updated))).ToArray());
   var remove=At(card,"移除资料",145,205,()=>{
    int selected=list.SelectedIndex;
    if(selected>=0&&MessageBox.Show(this,"移除「"+documents[selected].name+"」？","移除知识库资料",MessageBoxButtons.OKCancel)==DialogResult.OK)
     Send("knowledge_remove",documents[selected].id);
   },false,105);
-  remove.Enabled=false;list.SelectedIndexChanged+=(_,__)=>remove.Enabled=list.SelectedIndex>=0;
+  remove.Enabled=false;
+  var material=At(card,"查看材料",522,205,()=>{
+   int i=list.SelectedIndex;
+   if(i<0||i>=documents.Length||String.IsNullOrWhiteSpace(documents[i].material))return;
+   var doc=documents[i];
+   using(var form=new Form{Text=doc.name,StartPosition=FormStartPosition.CenterParent,BackColor=Page,
+     ShowInTaskbar=false,ShowIcon=false,KeyPreview=true,Padding=new Padding(20),
+     MinimumSize=new System.Drawing.Size(360,290),Size=new System.Drawing.Size(660,595)}){
+    var reader=new TextBox{ReadOnly=true,Multiline=true,WordWrap=true,ScrollBars=ScrollBars.Vertical,
+      Dock=DockStyle.Fill,Font=Face(10),BackColor=Page,ForeColor=Ink,BorderStyle=BorderStyle.None,
+      AccessibleName="本次学习材料",Text=doc.material.Replace("\r","").Replace("\n",Environment.NewLine)};
+    form.Controls.Add(reader);
+    form.Shown+=(s,e)=>reader.Select(0,0);
+    form.KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Escape)form.Close();};
+    form.ShowDialog(this);
+   }
+  },true,104);
+  material.Enabled=false;
+  var hint=Description(card,"可以在这里查看已整理的学习材料和练习情况。",251,155);
+  var use=At(card,"暂停技能",262,205,()=>{
+   int i=list.SelectedIndex;if(i>=0&&documents[i].routine!=null)Send("lesson_access",documents[i].id,"use",null,documents[i].routine.paused);
+  },false,104);
+  var air=At(card,"允许直播使用",378,205,()=>{
+   int i=list.SelectedIndex;if(i<0)return;
+   var r=documents[i].routine;if(r!=null)Send("lesson_access",documents[i].id,"live",null,!r.liveAllowed);
+  },false,132);
+  use.Enabled=air.Enabled=false;
+  list.SelectedIndexChanged+=(_,__)=>{
+   int i=list.SelectedIndex;remove.Enabled=i>=0&&i<documents.Length;
+   material.Enabled=remove.Enabled&&!String.IsNullOrWhiteSpace(documents[i].material);
+   var p=remove.Enabled?documents[i].routine:null;
+   use.Enabled=p!=null&&p.version==1;use.Text=use.Enabled&&p.paused?"恢复技能":"暂停技能";
+   air.Enabled=use.Enabled&&!p.paused&&p.stage=="ready"&&!string.IsNullOrEmpty(p.pattern);
+   air.Text=air.Enabled&&p.liveAllowed?"停止直播使用":"允许直播使用";
+   if(!use.Enabled){hint.Text="这是一份参考资料。可以在聊天中让她练习其中的互动方法。";return;}
+   hint.Text="方法  "+p.how+"\n适用  "+p.when+"\n避开  "+p.avoid+"\n练习 "+p.trials+" 次    自主用过 "+p.applications+" 次    指导 "+p.corrections+" 次    直播 "+p.liveUses+" 次\n"+
+    (air.Enabled?"直播只允许使用通用互动方式，不传私聊和原文。":"已核验并试演的指导可在私聊中尝试。直播使用须另行授权。");
+  };
   At(card,"去聊天查资料",20,205,()=>OpenChatBesidePet("查资料："),false,114);
   if(documents.Length==0)list.Items.Add("暂无符合条件的资料");
-  if(documents.Length==0)list.Enabled=false;
+  if(documents.Length==0)list.Enabled=false;else list.SelectedIndex=0;
  }
 
  async void ImportKnowledgeFile(){

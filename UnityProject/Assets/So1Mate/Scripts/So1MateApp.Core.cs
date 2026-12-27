@@ -71,7 +71,7 @@ namespace Mori {
    nextCoreTick=Time.unscaledTime+.55f;tickPending=true;
    TrackShareAnswer();
    var e=Observe("tick");if(Coordinated)e.frame=ReadFrame();e.available=FreeToRoam;e.near=near;
-   if(LifeEnabled){e.available=CanChooseLife;e.life=PerceiveLife(near,e.available);}
+   if(LifeEnabled){e.available=CanChooseLife;e.life=PerceiveLife(near,e.available);OfferArcade(e);}
    if(qaDrive&&e.life!=null&&Time.unscaledTime<qaBusyUntil){e.life.task=true;e.life.canShare=false;}
    var offered=desktop.LastExternal.Handle;
    float stamp=mind.Until;
@@ -83,6 +83,9 @@ namespace Mori {
     if(e.life!=null){
      AcceptLifeView(e,r);
      AcceptAttention(e,r);
+     if(r?.kind=="arcade"&&r.intent==MineId&&e.selection==MineId&&Current(e)&&mind.Until==stamp&&CanOfferArcade){
+      ToggleArcade();return;
+     }
      if(r?.kind=="plan_life")PlanLife(e,r.ideaOffer);
      else if(r?.kind=="life_share")TryShareLife(e,r.share,stamp);
      else if(r?.kind=="life")ChooseLife(e,r.life,stamp,offered);

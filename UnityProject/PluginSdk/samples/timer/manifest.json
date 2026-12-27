@@ -6,7 +6,7 @@
   "version": "1.0.0",
   "author": "守一桌伴 · 示例",
   "license": "CC0-1.0",
-  "description": "让独立计时器发送到点事件，桌宠会在桌面上祝贺你。",
+  "description": "让独立计时器发送到点事件，大肥鱼会在桌面上祝贺你。",
   "kind": "bridge",
   "permissions": ["pet.read","events.read","events.publish","pet.present"],
   "subscriptions": ["plugin.mori.timer.timer.completed"],

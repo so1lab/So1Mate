@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Runtime.InteropServices;
 using UnityEngine;
 
@@ -23,7 +24,14 @@ namespace Mori {
     else Welcome(false);
     return true;
    }
-   bool context=t.Contains("欢迎")||t.Contains("招呼")||t.Contains("回来")||t.Contains("挥手")||t.Contains("挥挥手");
+   // This shortcut writes a persistent *personal* homecoming preference.
+   // Leave third-party conversations, quotes and training feedback to Core.
+   bool personal=System.Text.RegularExpressions.Regex.IsMatch(t,
+    @"我(?:再|下次|每次|刚|一|又|刚刚|重新)?(?:回来|回到桌面|回到电脑前|上线|回家)|欢迎我|(?:和|跟|向|对|给)我(?:打(?:个)?招呼|挥(?:挥)?手)|(?:喊|叫)我一声");
+   bool justWelcomed=conversation.LastOrDefault(x=>x.role=="assistant"&&x.personaId==memory.CurrentPersonaId)?.source=="本机 · 欢迎";
+   if(!personal&&!justWelcomed&&t is not ("忘掉欢迎约定" or "忘记欢迎约定" or "以后也这样"))return false;
+   if(System.Text.RegularExpressions.Regex.IsMatch(t,@"[“”「」『』""]|(?:如果|假设|转述|原话|听说|别人|他说|她说)|(?i:\bdsh\b|deepseek\s*harness)"))return false;
+   bool context=personal||justWelcomed&&t.Length<=14;
    bool future=System.Text.RegularExpressions.Regex.IsMatch(t,@"以后|今后|下次(?!见(?:[吧啦，,。！!?]|$))");
    bool quiet=t.Contains("别")||t.Contains("不要")||t.Contains("不用")||t.Contains("安静");
    string reply;

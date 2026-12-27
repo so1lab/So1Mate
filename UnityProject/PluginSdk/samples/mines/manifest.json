@@ -1,0 +1,6 @@
+{
+ "manifestVersion":1,"apiVersion":1,"id":"so1lab.mines","name":"扫雷","version":"1.0.0",
+ "author":"守一桌伴","license":"LicenseRef-So1Mate","kind":"behavior",
+ "description":"看桌伴自己扫雷。每次一局，首格安全。使用已启用的对话模型选格和点评，按 Esc 结束。",
+ "rules":[{"on":"command.invoked","intent":"attentive"}]
+}

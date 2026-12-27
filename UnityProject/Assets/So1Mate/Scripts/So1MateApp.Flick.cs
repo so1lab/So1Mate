@@ -168,21 +168,25 @@ namespace Mori {
    if(f.spread||Vector2.Distance(loadPalm,palm)>W*.085f)CancelFlickAim("手掌移开",now);
    return true;
   }
-  void LaunchFlick(){
+  bool arcadeImpact;
+  void LaunchFlick(string gameImpact=null){
+    arcadeImpact=gameImpact!=null;
     flickSign=loadPoint.x<feet.x?1:-1;
     ClearFlickAim();
     StopContact();StopFinger();motions.Stop("被弹开");handArmed=false;
     flickOrigin=feet;flickOrigin.y=Ground();
     flickMood="neutral";flickFace=null;flickRate=1;flickRise=1.46f;flickRun=1.94f;flickTime=0;flickHorizon=Mathf.Min(315,Ground()*.44f);
+    if(arcadeImpact){flickSign=arcade.rect.center.x<feet.x?1:-1;flickMood=gameImpact;flickFace=ContactFace("impact");}
     flickLogged=FlickPhase.None;flickPace=0;
     Camera.onPreCull+=RenderFlick;Camera.onPostRender+=RestoreFlick;
     flickTicket=System.Guid.NewGuid().ToString("N");
     flickStart=Time.time;ProjectFlick(0,0);
-    SetFlick(FlickPhase.Air,"被弹飞了！");
+    SetFlick(FlickPhase.Air,arcadeImpact?"扫雷踩中了，被炸飞了！":"被弹飞了！");
   }
   void SetFlick(FlickPhase phase,string reason){
    if(flickPhase==phase)return;
-   BodyFeedback(flickTicket,"flick",phase.ToString());
+   if(!arcadeImpact)BodyFeedback(flickTicket,"flick",phase.ToString());
+   else Debug.Log("ARCADE flight "+phase);
    flickPhase=phase;
    mind.Set("Flick",reason,10);
    if(desktop.IsolatedContact)Debug.Log("FLICK "+phase+" "+feet);
@@ -197,13 +201,15 @@ namespace Mori {
     if(feet.y<Ground()-3)StartFall("收住动作，落回桌面。");
     else mind.Set("Idle",complete?"爬起来跑回原处了。":"停下来。",3);
    }
-   if(complete&&SafeDaily&&!placedHigh)StartDaily(11,null,null,dir);
-   BodyFeedback(flickTicket,"flick",complete?"returned":"cancelled");flickTicket=null;
+   if(!arcadeImpact&&complete&&SafeDaily&&!placedHigh)StartDaily(11,null,null,dir);
+   if(!arcadeImpact)BodyFeedback(flickTicket,"flick",complete?"returned":"cancelled");
+   else Debug.Log("ARCADE returned="+complete);
+   arcadeImpact=false;flickTicket=null;
    if(desktop.IsolatedContact)Debug.Log("FLICK end complete="+complete+" "+feet);
   }
   void TickFlick(){
    if(!Flicking)return;
-   if(mind.State!="Flick"||dragging||Settings.focus||!Settings.handEnabled||controlsVisible||avatarLoading||
+   if(mind.State!="Flick"||dragging||Settings.focus||(!arcadeImpact&&!Settings.handEnabled)||controlsVisible||avatarLoading||
       holdDialoguePose||desktopEditing||desktopExpanded||DesktopWaiting||TaskBusy||stage!=null||
       room!=null||nearScene!=null||encore!=null||dialogueWalk!=null||motions.ManualBusy||
       desktop.EscapeDown()||Input.GetKeyDown(KeyCode.Escape)){EndFlick(false);return;}

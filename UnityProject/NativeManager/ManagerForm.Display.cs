@@ -10,7 +10,10 @@ internal sealed partial class ManagerForm {
 
  void ClearDisplayControls(){loadPanel=null;voiceLoad=null;displayMeasured=displayMode=displaySurface=null;}
 
+ int displayTab;
  void DisplayPage(){
+  PageTabs(new[]{"显示与性能","直播模式"},displayTab,index=>{displayTab=index;stack.AutoScrollPosition=new System.Drawing.Point(0,0);Render();});
+  if(displayTab==1){BroadcastPage();return;}
   var current=displayDraft??DisplayProfile.Normalize(state.settings.display);
   var status=Card("当前桌面渲染",116,true);
   status.Margin=new Padding(0,0,0,10);
@@ -90,6 +93,7 @@ internal sealed partial class ManagerForm {
  }
 
  void UpdateDisplayUI(){
+  UpdateBroadcastUI();
   var live=state.displayRuntime;
   if(displayMeasured==null||live==null)return;
   if(voiceLoad!=null)voiceLoad.Text=live.voiceReady?

@@ -25,10 +25,15 @@ namespace Mori {
    readonly DateTime stamp;
    int stopped;
    internal bool busy;
-   internal ModelPipe(string path,string scope,DateTime stamp){
+   internal ModelPipe(string path,string scope,DateTime stamp,string startup=null){
     this.path=path;this.scope=scope;this.stamp=stamp;
-    child=Process.Start(new ProcessStartInfo(path,"--model-pipe"){UseShellExecute=false,CreateNoWindow=true,
-     RedirectStandardInput=true,RedirectStandardOutput=true,StandardOutputEncoding=new UTF8Encoding(false,true)})
+    var info=new ProcessStartInfo(path,"--model-pipe"){UseShellExecute=false,CreateNoWindow=true,
+     RedirectStandardInput=true,RedirectStandardOutput=true,StandardOutputEncoding=new UTF8Encoding(false,true)};
+    // An older Core can ignore this startup hint. It contains no conversation,
+    // credential, grant to run a tool, or command to send to a provider.
+    info.EnvironmentVariables.Remove("SO1MATE_PIPE_HINT");
+    if(!String.IsNullOrEmpty(startup)&&startup.Length<=8192)info.EnvironmentVariables["SO1MATE_PIPE_HINT"]=startup;
+    child=Process.Start(info)
      ??throw new IOException("无法启动模型组件。");
    }
    internal bool Matches(string file,string profile,DateTime modified)=>
@@ -37,6 +42,11 @@ namespace Mori {
     if(Interlocked.Exchange(ref stopped,1)!=0)return;
     try{if(!child.HasExited)child.Kill();}
     catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
+   }
+   internal void Accept(string id){
+    var message=Encoding.ASCII.GetBytes("@so1-accepted "+id+"\n");
+    var stream=child.StandardInput.BaseStream;
+    stream.Write(message,0,message.Length);stream.Flush();
    }
    public void Dispose(){
     Stop();
@@ -59,7 +69,7 @@ namespace Mori {
      if(deadline.IsCancellationRequested)throw new IOException("模型组件执行超时。");
      if(Volatile.Read(ref stopped)!=0)throw new IOException("模型组件已关闭。");
      if(line==null)throw new EndOfStreamException();
-     if(line.StartsWith(Prefix,StringComparison.Ordinal)&&line.Length<=1536&&++count<=8){
+     if(line.StartsWith(Prefix,StringComparison.Ordinal)&&line.Length<=1536&&++count<=192){
       progress?.Invoke(line.Substring(Prefix.Length));continue;
      }
      if(!line.StartsWith(final,StringComparison.Ordinal)||line.Length<=final.Length||line[final.Length]!='{'||line[line.Length-1]!='}')
@@ -78,6 +88,37 @@ namespace Mori {
   }
   internal static void DisposeModelPipe(){
    lock(pipeGate){quitting=true;RetirePipe();}
+  }
+  static int generation;
+  internal static bool NeedsPipe=>!quitting&&Volatile.Read(ref currentPipe)==null;
+  internal static void ResetConversationRuntime(){
+   lock(pipeGate){generation++;RetirePipe();}
+  }
+  internal static void PrepareConversation(string executable,string scope,string startup){
+   int ticket=Volatile.Read(ref generation);
+   _=Task.Run(()=>{
+    lock(pipeGate){
+     if(quitting||ticket!=generation||currentPipe!=null)return;
+     try{currentPipe=new ModelPipe(executable,scope,File.GetLastWriteTimeUtc(executable),startup);}
+     catch(Exception){currentPipe=null;}
+    }
+   });
+  }
+  internal static void AcceptConversation(string id,string delivered){
+   if(string.IsNullOrEmpty(id)||id.Length>120||id.IndexOfAny(new[]{'\r','\n',' '})>=0)return;
+   lock(pipeGate){
+    if(quitting||currentPipe==null||currentPipe.busy)return;
+    try{
+     // A new Core requests a receipt for the text actually shown in this
+     // conversation. Older cores continue receiving just the bare turn ID.
+     if(id.EndsWith("~D",StringComparison.Ordinal)){
+      using(var hash=System.Security.Cryptography.SHA256.Create())
+       id+=":"+Convert.ToBase64String(hash.ComputeHash(Encoding.UTF8.GetBytes(delivered??"")));
+     }
+     currentPipe.Accept(id);
+    }
+    catch(Exception){RetirePipe();}
+   }
   }
   // Prime only the local executable. Never send a request or displace
   // an existing pipe. RunModel still checks scope and the binary timestamp.
@@ -123,7 +164,7 @@ namespace Mori {
    string line;
    while((line=await reader.ReadLineAsync().ConfigureAwait(false))!=null){
     if(line.StartsWith(Prefix,StringComparison.Ordinal)){
-     if(line.Length<=1536&&count++<8)progress(line.Substring(Prefix.Length));
+     if(line.Length<=1536&&count++<192)progress(line.Substring(Prefix.Length));
     }else reply.AppendLine(line);
    }
    return reply.ToString();
@@ -145,6 +186,9 @@ namespace Mori {
     if(!proc.WaitForExit(timeout))throw new IOException("组件执行超时。");
     cancellation.ThrowIfCancellationRequested();
     if(proc.ExitCode!=0)throw new IOException("组件未完成请求："+Path.GetFileName(executable));
+    // Process exit does not guarantee EOF if another process inherited the
+    // output handle. Never stall the Unity thread waiting for that handle.
+    if(!output.IsCompleted&&!output.Wait(Math.Min(timeout,1000)))throw new IOException("组件输出未能按时关闭。");
     return output.GetAwaiter().GetResult();
    }finally{Stop();}
   }

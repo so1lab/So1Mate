@@ -13,11 +13,18 @@ namespace Mori {
   bool desktopInventoryGaze;
 
   static readonly Regex DesktopLayoutSubject=new Regex(@"(?:电脑|Windows|系统)?桌面",RegexOptions.IgnoreCase);
-  static readonly Regex DesktopLayoutRequest=new Regex(@"看[看下]|看一下|瞧[瞧下]|检查|观察|整洁|乱不乱|凌乱|杂乱|清爽|摆得|布局|怎么样|什么样|图标.*(?:多|少|几|怎么排)|(?:几|多少).*图标");
+  // Read icons only for an observation about the desktop. Merely mentioning a
+  // destination somewhere else in a sentence about checking work is insufficient.
+  const string DesktopNoun=@"\s*(?:(?:我的?|当前的?|现在的?|这[张个]|电脑的?|Windows|系统的?)\s*){0,3}桌面";
+  static readonly Regex DesktopLayoutRequest=new Regex(
+   @"(?:看[看下]|看一下|瞧[瞧下]|检查|观察)(?:一下)?"+DesktopNoun+
+   @"|桌面[^，。；！？,;!?\r\n]{0,12}(?:整洁|乱不乱|凌乱|杂乱|清爽|摆得|布局|怎么样|什么样)|图标.*(?:多|少|几|怎么排)|(?:几|多少).*图标",RegexOptions.IgnoreCase);
+  static readonly Regex DesktopDestination=new Regex(
+   @"(?:存|放|写入?|导出|下载|生成|复制|移|搬|传|发|输出|新建|创建)(?:一份|文件)?(?:至|到|在|于)"+DesktopNoun,RegexOptions.IgnoreCase);
   static readonly Regex DesktopLayoutOtherTask=new Regex(@"(?:打开|移动|删除|清理|整理|排列|重排|归类|改名)\s*(?:(?:我的?|电脑)\s*)?桌面|桌面(?:的)?(?:截图|壁纸|背景)|桌面(?:上|里).*?(?:文件内容|文档内容|截图|壁纸|背景)|(?:怎么|如何)\s*(?:让|把|整理|清理)|(?:不要|不用|别)\s*(?:查看|看看|读取|检查|观察)");
   static readonly Regex DesktopInventoryQuestion=new Regex(@"桌面.{0,12}(?:有什么|有啥|有哪些|有谁)|(?:看看|观察|扫描)(?:一下)?(?:我的?|当前的?)?桌面[。！？?! ]*$");
 
-  static bool WantsDesktopLayout(string prompt)=>DesktopLayoutSubject.IsMatch(prompt)&&
+  static bool WantsDesktopLayout(string prompt)=>DesktopLayoutSubject.IsMatch(prompt)&&!DesktopDestination.IsMatch(prompt)&&
     DesktopLayoutRequest.IsMatch(prompt)&&!DesktopLayoutOtherTask.IsMatch(prompt);
 
   static bool SceneQuestion(string prompt){
@@ -25,7 +32,9 @@ namespace Mori {
    return prompt.Contains("桌面")&&Regex.IsMatch(prompt,@"有什么|有啥|有哪些|有谁|什么东西|看到什么|看见什么|几只|同伴|伙伴|桌宠|大肥鱼|(?:感知|观察|扫描|看看)(?:一下)?(?:我的?|当前的?)?桌面[。！？?! ]*$")||
     Regex.IsMatch(prompt,@"(?:另一只|另外一只|2[dD]的?|二维的?)(?:大肥鱼|桌宠|小鱼).{0,12}(?:在哪|在不在|在吗|看见|看到)|(?:看见|看得到|看到|有没有).{0,6}(?:另一只|另外一只|2[dD]|二维).{0,4}(?:大肥鱼|桌宠)");
   }
-  static readonly Regex SelfPosition=new Regex(@"你(?:自己)?(?:现在|目前)?(?:站|坐|待|躲)?在(?:我的?|这个)?(?:桌面|屏幕)?(?:上|的)?(?:哪|什么位置)|你在(?:桌面|屏幕)(?:上|的)?(?:什么位置|哪个位置)");
+  // Consume the complete location question. A locative phrase followed by
+  // another predicate belongs to the conversation, not the desktop sensor.
+  static readonly Regex SelfPosition=new Regex(@"你(?:自己)?(?:现在|目前)?(?:站|坐|待|躲)?在(?:我的?|这个)?(?:桌面|屏幕|显示器)?(?:上|的)?(?:哪(?:里|儿|边|一?侧|一?角|一?块|个角落|个位置|个地方|个屏幕|个显示器|一?个屏)?|什么位置)(?:呢|呀|啊|啦|吗|哦|了|来着|嘛|哇)*\s*(?=$|[，,。！？?!；;…])");
   string observedCompanions;
   float companionsObservedAt;
   string OwnScreenRegion(DesktopMonitor[] monitors)=>ScreenRegion(desktop.ToScreen(
@@ -64,7 +73,7 @@ namespace Mori {
   }
 
   bool TryDesktopLayoutChat(string prompt,bool grounded=false){
-   bool self=!grounded&&SelfPosition.IsMatch(prompt),scene=SceneQuestion(prompt)&&!DesktopLayoutOtherTask.IsMatch(prompt);
+   bool self=!grounded&&SelfPosition.IsMatch(prompt),scene=SceneQuestion(prompt)&&!DesktopLayoutOtherTask.IsMatch(prompt)&&!DesktopDestination.IsMatch(prompt);
    if(!scene&&!self&&!WantsDesktopLayout(prompt))return false;
    var owner=currentResponse;
    owner.goal="inspect_desktop";

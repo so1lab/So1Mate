@@ -31,11 +31,13 @@ namespace Mori {
      (b.when!="on_show"||!string.IsNullOrEmpty(b.gesture)));
   internal string Pace=>Speech?.pace is "quick" or "steady" or "gentle"?Speech.pace:draft.pace;
   internal float Tempo=>Pace=="quick"?.80f:Pace=="gentle"?1.22f:1f;
-  internal float Hold=>Mathf.Clamp(.66f+Part.text.Length*.091f,1.08f,3.15f)*Tempo;
+  readonly bool sentences;
+  internal float Hold=>sentences?Mathf.Clamp(.62f+Part.text.Length*.119f,1.38f,7.4f)*Tempo:Mathf.Clamp(.66f+Part.text.Length*.091f,1.08f,3.15f)*Tempo;
   readonly PerformanceDraft draft;
   internal TurnSegment Part=>draft.segments[index];
   internal PerformanceBeat At(string moment)=>Array.Find(draft.beats,b=>b.segment==Part.id&&b.when==moment);
-  internal BeatClock(PerformanceDraft plan,SpeechBeat[] speech=null){
+  internal BeatClock(PerformanceDraft plan,SpeechBeat[] speech=null,bool sentences=false){
+   this.sentences=sentences;
    draft=plan;this.speech=speech;
    phase=At("before_show")==null?Phase.Reveal:Phase.Prepare;
   }
@@ -114,15 +116,16 @@ namespace Mori {
    d.beats=kept.ToArray();
    return Valid(d,text);
   }
-  internal static bool Valid(PerformanceDraft d,string text,SpeechBeat[] speech=null){
-   if(d?.version!=2||d.segments==null||d.segments.Length is <1 or >12||d.beats==null||d.beats.Length>4||
+  internal static bool Valid(PerformanceDraft d,string text,SpeechBeat[] speech=null,bool sentences=false){
+   if(d?.version!=2||d.segments==null||d.segments.Length<1||d.segments.Length>(sentences?96:12)||
+      d.beats==null||d.beats.Length>(sentences?d.segments.Length:4)||
       (speech==null?d.beats.Length==0:speech.Length!=d.segments.Length)||
-      !Has("tease|comfort|agree|curious|decline|surprise|share",d.intent)||string.IsNullOrEmpty(text)||text.Length>112)return false;
+      !Has("tease|comfort|agree|curious|decline|surprise|share",d.intent)||string.IsNullOrEmpty(text)||text.Length>(sentences?3600:112))return false;
    var ids=new HashSet<string>();
    foreach(var p in d.segments)
     if(p==null||!Id(p.id)||!ids.Add(p.id)||string.IsNullOrWhiteSpace(p.text)||
-       (speech==null?p.text:p.text.TrimEnd()).Length>42||p.text.Any(char.IsControl))return false;
-   if(text.Any(char.IsControl)||(speech==null?!Align(d.segments,text):string.Concat(d.segments.Select(p=>p.text))!=text))return false;
+       (speech==null?p.text:p.text.TrimEnd()).Length>(sentences?64:42)||p.text.Any(char.IsControl))return false;
+   if(text.Any(char.IsControl)||(speech==null&&!sentences?!Align(d.segments,text):string.Concat(d.segments.Select(p=>p.text))!=text))return false;
    var beats=new HashSet<string>();var slots=new HashSet<string>();
    foreach(var b in d.beats){
     if(b==null||!Id(b.id)||!beats.Add(b.id)||!ids.Contains(b.segment)||!slots.Add(b.segment+"/"+b.when)||
@@ -179,6 +182,9 @@ namespace Mori {
  public sealed partial class So1MateApp {
   sealed class Stage {
    internal int fullLength;
+   internal string[] transcript;
+   internal int exposed;
+   internal string Raw=>transcript==null?clock.Part.text:transcript[clock.index];
    internal ResponseRecord owner;
    internal BeatClock clock;
    internal GesturePlan catalog;
@@ -187,6 +193,7 @@ namespace Mori {
    internal int frame=-10;
    internal float hidden,age,duration;
    internal bool lastPage,usedClip,muteRemaining,preparedNext;
+   internal float poseGap;
    internal float heard,lookDelay,gestureDelay,focusDeadline;
    internal bool seekFocus,aligned;
    internal int interveningUnits;
@@ -208,10 +215,21 @@ namespace Mori {
   }
   Stage stage;
   static readonly string stageMode=Environment.GetEnvironmentVariable("SO1MATE_PERFORMANCE")??"run";
+  // Report environmental suppression independently of an occupied rig.
+  string StageBlockedBy=>desktopSession is "locked" or "suspended"?"session_inactive":
+    DesktopObservationQuiet?"fullscreen_quiet":Settings.focus||QuietCompany||mind.Quiet?"quiet":
+    holdDialoguePose?"paused":dragging||carrying?"held":motions.ManualBusy?"manual_clip":
+    motions.Busy?"motion_busy":ListeningNow?"listening":"body_busy";
   bool StageFree=>!ListeningNow&&(stage?.clip!=null&&dailyDone==null?CanPerform&&CanStyleFace&&!holdDialoguePose&&!placedHigh&&!motions.Walking:CanNod)&&!Settings.focus&&!QuietCompany&&DesktopChatVisible&&!desktopExpanded&&Settings.connection.desktopBubble&&
     (!motions.Busy||stage?.clip!=null)&&!carrying&&!ComplaintPoseActive&&!MaidPerformanceActive&&
     encore==null&&nearScene==null&&pendingQuestion==null&&!WatchReportOffered&&dialogueWalk==null&&
     pendingTurnCue==null&&seatedGestureOwner==null&&dialogueNodOwner==null;
+  // A transient body owner must not turn a multi-sentence answer into
+  // a single bubble. Check the rig separately on every sentence.
+  bool SentenceSpace=>!ListeningNow&&!Settings.focus&&!QuietCompany&&!mind.Quiet&&!holdDialoguePose&&
+    DesktopChatVisible&&!desktopExpanded&&Settings.connection.desktopBubble&&!carrying&&
+    !ComplaintPoseActive&&!MaidPerformanceActive&&encore==null&&nearScene==null&&pendingQuestion==null&&!WatchReportOffered;
+  bool CanContinueStage(bool sentences)=>sentences?SentenceSpace:StageFree;
   static bool EmptyCue(string value)=>string.IsNullOrWhiteSpace(value)||value=="none";
   // Only receipts that reached the body can bias a new turn. No global random rerolls.
   IEnumerable<ResponseRecord> RecentShows()=>conversation.AsEnumerable().Reverse()
@@ -231,13 +249,14 @@ namespace Mori {
     if(alt!=null){b.gesture=alt;break;}
    }
   }
-  bool TryStage(ConversationReply reply,GesturePlan catalog,string text,string source,bool pinned=false,SpeechBeat[] speech=null){
+  bool TryStage(ConversationReply reply,GesturePlan catalog,string text,string source,bool pinned=false,SpeechBeat[] speech=null,string[] transcript=null){
    var draft=reply.performance;
    if(stageMode=="off"||currentResponse==null||stage!=null||catalog==null||catalog.still||catalog.epoch!=bodyEpoch||
-      catalog.avatarRevision!=gestureAvatarRevision||currentResponse.delivery=="quiet"||!StageFree||
+      catalog.avatarRevision!=gestureAvatarRevision||currentResponse.delivery=="quiet"||!CanContinueStage(transcript!=null)||
       reply.delivery=="quiet"||reply.company=="quiet"||reply.participation!="act"||reply.actionIntent=="none"||
       !EmptyCue(reply.moveId)||!EmptyCue(reply.bodyRequest)||!EmptyCue(reply.intent)||reply.describeAction||
-      !BeatClock.Valid(draft,text,speech))return false;
+      !BeatClock.Valid(draft,text,speech,transcript!=null)||
+      transcript!=null&&transcript.Length!=draft.segments.Length)return false;
    if((catalog.style=="subdued"||draft.intent=="comfort")&&draft.beats.Any(b=>
       b.gesture is "small_laugh" or "shrug"||b.tone is "mischievous" or "happy"))return false;
    if(stageMode=="observe"){Debug.Log("Performance v2 observed: "+draft.intent+" beats="+draft.beats.Length);return false;}
@@ -248,7 +267,7 @@ namespace Mori {
     beats=speech==null?draft.beats:Array.Empty<PerformanceBeat>()};
    currentResponse.requestPosture=DialoguePosture;
    AttachTurnPlan(currentResponse,plan);
-   var run=stage=new Stage{owner=currentResponse,clock=new BeatClock(draft,speech),catalog=catalog,posture=DialoguePosture,source=source};
+   var run=stage=new Stage{owner=currentResponse,clock=new BeatClock(draft,speech,transcript!=null),transcript=transcript,catalog=catalog,posture=DialoguePosture,source=source};
    PrepareStageEffects(run,draft,speech);
    // The backend returned the whole turn. Only the revealed prefix belongs in history.
    run.fullLength=draft.segments.Length;
@@ -272,7 +291,7 @@ namespace Mori {
      if(!string.IsNullOrEmpty(target))run.owner.effects.Add(new TurnEffect{traceId=run.owner.traceId??run.owner.id,parentId=run.owner.id,id=run.owner.id+"/"+beat.id+"/"+channel,
        channel=channel,target=target,state="scheduled",preparedUtc=DateTime.UtcNow.ToString("o"),segmentId=beat.segment});
     }
-    string faceTarget=speech==null?beat.tone:beat.cue;
+    string faceTarget=speech==null&&run.transcript==null?beat.tone:beat.cue;
     if(beat.expression!=null&&run.catalog!=null&&run.catalog.faceCues.TryGetValue(beat,out var directed))faceTarget=directed;
     Add("action",beat.gesture);Add("expression",faceTarget);Add("gaze",beat.gaze);
    }
@@ -325,16 +344,18 @@ namespace Mori {
    run.frame=-10;run.hidden=0;run.heard=0;
    AppendStagePart(run);
    if(run.line==null){
-    AddChat("assistant",part.text,run.source,run.owner);
+    AddChat("assistant",run.Raw,run.source,run.owner);
     run.line=conversation.Last();
    }else{
-    run.line.text+=part.text;CommitDeliveredValues(run.line);chatHistoryDirty=Settings.saveLocalConversation;chatReply=Limit(run.line.text,150);
+    run.line.text+=run.Raw;CommitDeliveredValues(run.line);chatHistoryDirty=Settings.saveLocalConversation;chatReply=Limit(run.line.text,150);
     SetDesktopReply(part.text,memory.CurrentPersona.name,8);
     if(run.owner.delivery!="quiet"){
      if(run.preparedNext)speechPlayer.RevealSegment(run.clock.Speech,()=>SpeakReply(part.text,run.owner),run.clock.JoinedPrevious);
      else SpeakReply(part.text,run.owner);
     }
    }
+   if(run.transcript!=null&&Environment.GetEnvironmentVariable("SO1MATE_QA_SENTENCES")=="1")
+    Debug.Log($"Sentence reveal {run.clock.index+1}/{run.fullLength} at {Time.realtimeSinceStartup:F3}");
    if(run.CurrentSpeech?.state=="scheduled"&&!Voicing(run.owner))
     FinishStageSpeech(run.CurrentSpeech,"skipped",0,0,run.owner.speech?.reason??"unavailable");
    if(run.preparedNext){
@@ -347,11 +368,30 @@ namespace Mori {
   void StagePainted(){
    if(stage==null||stage.line==null||!pagedDesktopReply||pagedReply!=stage.clock.Part.text||Event.current.type!=EventType.Repaint)return;
    stage.frame=Time.frameCount;stage.lastPage=replyPageIndex+1==replyPages.Count;
+   if(stage.lastPage&&stage.transcript!=null){
+    stage.exposed=stage.line.text.Length;
+    if(stage.clock.index+1==stage.fullLength)AcceptShown(stage.line,stage.line.text);
+   }
   }
   void TickStage(){
    var run=stage;if(run==null)return;
+   // A posture settling for a few frames is not a second user request.
+   // Do not advance into a new sentence while its bubble is occluded.
+   // A grab, menu, mute or a change of turn still wins immediately.
+   if(run.transcript!=null&&!DesktopChatVisible&&DesktopChatAvailable&&!dragging&&!carrying&&!controlsVisible&&
+      !planOpen&&!desktopExpanded&&!FocusEdgeHidesChat&&!ListeningNow&&!Settings.focus&&!mind.Quiet&&!QuietCompany&&
+      !holdDialoguePose&&MaySpeak&&Settings.connection.desktopBubble&&run.owner==currentResponse&&
+      run.catalog.epoch==bodyEpoch&&run.catalog.avatarRevision==gestureAvatarRevision&&desktopReply==run.clock.Part.text&&
+      (mind.State=="Fall"||perched&&Time.time<seatStarted+seatDuration)){
+    run.poseGap+=Time.unscaledDeltaTime;
+    if(run.poseGap<.28f)return;
+   }else run.poseGap=0;
+   if(run.transcript!=null&&desktopReply==run.clock.Part.text&&desktopReplyUntil>Time.unscaledTime)
+    desktopReplyUntil=Mathf.Max(desktopReplyUntil,Time.unscaledTime+2.8f);
    if(run.owner!=currentResponse||run.owner.personaId!=memory.CurrentPersonaId||run.catalog.avatarRevision!=gestureAvatarRevision||
-      run.catalog.epoch!=bodyEpoch||!StageFree||expressionPlayback.ActiveId!=null&&expressionPlayback.ActiveId!=run.faceId||run.posture!=DialoguePosture||run.line!=null&&desktopReply!=run.clock.Part.text){
+      run.catalog.epoch!=bodyEpoch||!CanContinueStage(run.transcript!=null)||
+      run.transcript==null&&expressionPlayback.ActiveId!=null&&expressionPlayback.ActiveId!=run.faceId||
+      run.posture!=DialoguePosture||run.line!=null&&desktopReply!=run.clock.Part.text){
     CancelStage("context_changed");return;
    }
    float dt=Mathf.Min(Time.unscaledDeltaTime,.1f);
@@ -385,6 +425,7 @@ namespace Mori {
      bodyDt=Mathf.Max(0,heard-run.age);
     }
    }
+   if(run.transcript!=null&&run.clip==null&&run.playing!=null&&!StageFree)EndBeat(StageBlockedBy);
    if(run.playing!=null)run.age+=bodyDt;
    if(run.pendingClip!=null){
     if(!speaking||run.age>=run.gestureDelay){
@@ -440,7 +481,10 @@ namespace Mori {
    run.clock.Advance(dt,visible,run.lastPage,StartBeat,RevealPart,speaking,voice?.state=="completed");
    if(run.clock.Done&&run.playing==null&&!(speechPlayer?.Busy==true&&!speechPreview)){
     if(run.clock.Next())RevealPart();
-    else if(!StartSpeechTail(run)){run.owner.completionPosture=DialoguePosture;lastLineAt=Time.realtimeSinceStartup;stage=null;StageChanged();}
+    else if(!StartSpeechTail(run)){
+     run.owner.completionPosture=DialoguePosture;lastLineAt=Time.realtimeSinceStartup;stage=null;StageChanged();
+     if(run.lastPage)ConfirmStudyDelivery(run.line);
+    }
    }
   }
   // Use the existing stage as the sole owner of cancellation, loading and
@@ -494,10 +538,16 @@ namespace Mori {
   }
   void CancelStage(string reason){
    var run=stage;if(run==null)return;
+   if(run.transcript!=null&&Environment.GetEnvironmentVariable("SO1MATE_QA_SENTENCES")=="1")
+    Debug.Log($"Sentence stop {reason} line={run.clock.index+1} visible={DesktopChatVisible} available={SentenceSpace} epoch={run.catalog.epoch==bodyEpoch} same={desktopReply==run.clock.Part.text} state={mind.State} dragging={dragging} held={carrying} controls={controlsVisible} plan={planOpen} perch={perched} focusEdge={FocusEdgeHidesChat} overlay={DesktopChatAvailable} desktop={desktopSession} poseGap={run.poseGap}");
    CancelNextSpeech(run);
    if(!speechPreview)StopSpeech(false,reason);
    if(run.clip!=null){run.stopReason=reason;if(dailyDone!=null)EndDaily("interrupted");else motions.Stop(reason);}
    MarkInterruption(run.owner,reason);
+   if(run.transcript!=null&&run.line!=null&&run.owner.runtimeAck!=null){
+    int delivered=Math.Min(run.line.text.Length,run.exposed);
+    AcceptShown(run.line,run.line.text.Substring(0,delivered));
+   }
    EndBeat(reason);
    run.owner.interruptedLine=run.line==null||run.owner.plan.segments.Length<run.fullLength;
    if(run.line==null)session.DiscardUnshownReply();
@@ -637,7 +687,8 @@ namespace Mori {
    bool separate=run.catalog.faceCues.TryGetValue(b,out var faceCue)&&lookup!=null;
    var cue=b.cue??(separate?null:CueOf(lookup))??CueOf(Lookup(run.catalog.actions,b.actionId))??StageCue(b.tone);
    string face;
-   if(separate&&DirectedFace(run.clock.Speech)&&lookup.id==run.clock.Speech.faceId){
+   bool silentDirection=run.transcript!=null&&run.clock.Speech==null&&b.tone=="catalog"&&lookup!=null&&lookup.id==b.expression;
+   if(separate&&(silentDirection||DirectedFace(run.clock.Speech)&&lookup.id==run.clock.Speech.faceId)){
     // The Core has already looked at the last performances. A second
     // cooldown pass here can erase a deliberate continuation mid-phrase.
     face=CanStyleFace&&memory.CurrentPersona.expressionStrength>0&&
@@ -647,12 +698,18 @@ namespace Mori {
    else if(separate)face=ValidVoiceFace(run.catalog,lookup.id,faceCue)?PickFace(run.catalog,faceCue,RoleVocabulary.Tone(faceCue),lookup.id):null;
    else face=b.tone=="neutral"?"neutral":string.IsNullOrEmpty(b.tone)?null:
     b.cue==null&&lookup==null&&EmptyCue(b.actionId)?StageFace(b.tone):PickFace(run.catalog,cue,RoleVocabulary.Tone(cue),b.expression);
+   if(run.transcript!=null&&!StageFree){
+    foreach(var e in run.owner.effects.Where(e=>e.state=="scheduled"&&e.segmentId==b.segment&&e.channel!="speech"))
+     FinishEffect(e,"skipped",StageBlockedBy);
+    StageChanged();return;
+   }
    bool wantsClip=b.gesture=="clip";
-   var clip=wantsClip&&!run.usedClip&&(run.posture=="standing"||perched)&&!run.catalog.still&&!Calm(run.catalog)?
+   // A completed clip may make way for a later, separately authorised sentence.
+   var clip=wantsClip&&(!run.usedClip||run.transcript!=null&&run.clip==null&&run.pendingClip==null)&&(run.posture=="standing"||perched)&&!run.catalog.still&&!Calm(run.catalog)?
     PickMove(run.catalog,cue,b.actionId,face,clipsOnly:true):null;
    TurnEffect clipEffect=null;
    foreach(var e in run.owner.effects.Where(e=>e.state=="scheduled"&&e.id.StartsWith(run.owner.id+"/"+b.id+"/",StringComparison.Ordinal))){
-    if(run.CurrentSpeech!=null&&!Voicing(run.owner)&&b.focusQuote!=null&&e.channel is ("action" or "gaze")){
+    if(run.transcript==null&&run.CurrentSpeech!=null&&!Voicing(run.owner)&&b.focusQuote!=null&&e.channel is ("action" or "gaze")){
      FinishEffect(e,"skipped","speech_unavailable");continue;
     }
     if(e.channel=="action"&&wantsClip){

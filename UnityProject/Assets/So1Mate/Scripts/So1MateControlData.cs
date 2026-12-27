@@ -10,6 +10,33 @@ namespace Mori {
 #endif
  }
 
+
+ [Serializable] public sealed class BroadcastLayout {
+  public int size=100,x=65,y=93,boardSize=100,boardX=31,boardY=53,background=0;
+  public string image="";
+  public bool hideBoard,hideCaptions,fixedCamera;
+  public bool portrait,moreRoom,rotateForObs;
+  public void Limit(){
+   size=Math.Max(45,Math.Min(145,size));boardSize=Math.Max(50,Math.Min(125,boardSize));
+   x=Math.Max(0,Math.Min(100,x));y=Math.Max(0,Math.Min(100,y));
+   boardX=Math.Max(0,Math.Min(100,boardX));boardY=Math.Max(0,Math.Min(100,boardY));
+   if(background<0||background>2)background=0;
+   if(background!=2)image="";
+  }
+ }
+ [Serializable] public sealed class BroadcastFrame {
+  public const int Side=768,Foot=692,Offset=16384,Bytes=Side*Side*4;
+  public BroadcastLayout layout;
+  public string cells,status,state,caption,speaker;
+  public int[] flags;
+  public int round,last,step,aim,first=-1,second=-1,votesA,votesB;
+  public string poll,aside,goal,label,streak,shot;
+  public float zoom,optical,focus,tipX,tipY,press,burst;
+  public int pick=-1,seconds;
+  public bool boardRight;
+  public float lift,depth;
+ }
+
  // Stable movement vocabulary shared by Core, the player and the manager.
  // Match the pack key, including when an older local import has a different ID.
  public static class TravelStyles {
@@ -37,7 +64,7 @@ namespace Mori {
  [Serializable] public sealed class ProbeRequest {
   public long root;
   public int x,y;
-  public bool windows,icons,desktop;
+  public bool windows,icons,desktop,selection;
   public string name;
  }
  [Serializable] public sealed class ProbeReading {
@@ -58,6 +85,7 @@ namespace Mori {
   public GuideWidget[] widgets;
  }
  [Serializable] public sealed class ControlRequest {
+  public BroadcastLayout broadcast;
   public GuideWindow guideWindow;
   public string action, id, text, extra, tone, expression, description, chatMode, catalogIntent;
   public float value, second, third;
@@ -237,6 +265,7 @@ namespace Mori {
   public float energy,curiosity,boredom;
  }
  [Serializable] public sealed class ControlSnapshot {
+  public McpServerProfile mcpDiscovered;
   public string speechPhase,speechDetail;
   public int speechSeconds;
   public string guideHighlight;
@@ -283,6 +312,10 @@ namespace Mori {
   public CapabilityFolder capabilityFolder;
   public CapabilityView[] capabilityTools;
   public CapabilityRun[] capabilityRuns;
+  public BroadcastLayout broadcast;
+  public bool broadcasting,arcadePlaying,roomLinked,roomText,roomPause,roomMute,roomFans;
+  public string roomState;
+  public int roomSeconds;
   public DisplayRuntime displayRuntime;
   public string handStatus,handBackend;
   public string handLearning,handLesson;
@@ -379,9 +412,24 @@ namespace Mori {
   public bool enabled=true;
  }
 
+ [Serializable] public sealed class McpToolProfile {
+  public string name,description;
+  public bool enabled;
+ }
+ [Serializable] public sealed class McpServerProfile {
+  public string name,entry,hash,fingerprint,seal;
+  public string[] args;
+  public bool enabled;
+  public McpToolProfile[] tools;
+ }
  [Serializable] public sealed class ModelProfile {
   public string provider="deepseek",baseUrl="https://api.deepseek.com",model="deepseek-flash";
-  public bool enabled,includeMemory,desktopBubble=true;
+  public string agentRuntime="builtin";
+  public bool agentWorkspace,agentCompute,agentExport;
+  // The shipped bits and independently granted local providers have separate namespaces.
+  public int agentMcpInstalled,agentMcpEnabled;
+  public McpServerProfile[] agentMcpServers;
+  public bool enabled,includeMemory,desktopBubble=true,disableWeb;
  }
 
  [Serializable] public sealed class ModelStatus {
@@ -422,7 +470,59 @@ namespace Mori {
   public bool filtered;
   public string state,reason;
  }
+ [Serializable] public sealed class ResearchSource {
+  public string url,title,quote,via;
+ }
+ [Serializable] public sealed class LessonEvent {
+  public string id,utc,kind,scene,line,stamp;
+ }
+ [Serializable] public sealed class LearnedRoutine {
+  public LessonEvent[] events;
+  public int simulationUses;
+  public string lastLiveApplied,lastSimulationApplied;
+  public string publicPolicy;
+  public int revisedAfterTrial;
+  public int version,trials,applications,approvals,corrections,liveUses;
+  public string name,when,avoid,how,keywords,stage,pattern,lastApplied,stamp;
+  public bool paused,liveAllowed;
+ }
+ // A rehearsal is conversational evidence only. Nothing here grants permission to act.
+ [Serializable] public sealed class CoachingReceipt {
+  public int version;
+  public string id,owner,utc,aim,scene,advice,line,kind;
+  public string deliverable,publicFocus;
+  public bool delivered;
+ }
+ [Serializable] public sealed class StudyReport {
+  public int version;
+  public string owner,studyId,markdown,title;
+  public bool save;
+ }
+ [Serializable] public sealed class ResearchReceipt {
+  // Private teaching context. Never forwarded in an external ticket.
+  public CoachingReceipt brief;
+  public bool videoRequested;
+  public string mediaBasis;
+  public string studiedUtc;
+  public string executor,taskId;
+  public LearnedRoutine routine;
+  public string lessonEvent;
+  public string aim,parentStudy,reflection,experiment,extraQuery;
+  public int version,searches,fetches,pages;
+  public bool archive,saved;
+  public string coaching;
+  public string id,owner,utc,query,topic,state,reason,note,method;
+  public ResearchSource[] sources;
+ }
  [Serializable] public sealed class ResponseRecord {
+  public bool runtimeShared;
+  [NonSerialized] public string runtimeAck;
+  public ResearchReceipt unfinishedStudy;
+  public string studyPhase,studyFailure;
+  public CoachingReceipt coaching;
+  public string studyFile,studyFileState;
+  public ResearchReceipt research;
+  [NonSerialized] internal Action commitLesson;
   // Session and rig identity for short-lived delivery evidence. Never restore
   // a prior character's last pose with the saved conversation.
   [NonSerialized] internal object performanceSession;
@@ -496,6 +596,8 @@ namespace Mori {
   public bool pauseLearning;
  }
  [Serializable] public sealed class KnowledgeEntry {
+  public string material;
+  public LearnedRoutine routine;
   public string id,name,updated;
  }
  [Serializable] public sealed class PersonaTrialView {

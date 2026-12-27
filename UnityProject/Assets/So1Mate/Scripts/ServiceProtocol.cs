@@ -1,7 +1,18 @@
 using System;
 using System.Collections.Generic;
 namespace Mori {
+ // A negative constraint on the format of a requested spoken performance
+ // isn't a global mute. Keep muting ambiguous, private or bare prohibitions.
+ public static class SpokenScope {
+  public static string ForMuteDetection(string raw){
+   if(String.IsNullOrEmpty(raw)||raw.Length>2400||
+    !System.Text.RegularExpressions.Regex.IsMatch(raw,@"演(?:出|示|给|一|两)|口头|讲(?:给|一|两)|说(?:给|一|两)|用.{0,6}(?:语气|口吻)|回答|描述|解释|介绍|展示"))return raw;
+   return System.Text.RegularExpressions.Regex.Replace(raw,
+    @"(?:不用|不必|别|不要|不需要)(?:再|照着|光|只)?(?:念|读|说)(?:一遍|那个|一堆|长篇的|那份|整份|什么)?(?:原文|材料|条款|步骤|过程|文字稿|讲稿|报告|稿子|说明书|台词|道理|清单|术语|全文|长篇大论|废话)(?=[，。；！？、,!?;\s]|$)"," ");
+  }
+ }
  [Serializable] public sealed class MemoryRequest {
+  public string archiveRole,archiveStamp;
   public int version=1;
   public string directory,operation,id,label;
   public MemoryItem item;
@@ -12,6 +23,7 @@ namespace Mori {
  }
  [Serializable] public sealed class LifeSnapshot {public List<MemoryItem> history;public List<RelationshipView> relationships;public WatchTask task;}
  [Serializable] public sealed class MemorySnapshot {
+  public string archiveStamp;
   public int version=1;
   public List<MemoryItem> memories;
   public LifeSnapshot life;
@@ -151,7 +163,88 @@ namespace Mori {
  [Serializable] public sealed class AgentCheckResult {
   public string status,detail;
  }
+ [Serializable] public sealed class SubjectSkill {
+  public string id,label,kind;public bool onRequest;
+ }
+ [Serializable] public sealed class SkillProbe {
+  public int[] input,expected,initial;
+ }
+ [Serializable] public sealed class SkillRecipe {
+  public int version;
+  public string id,name,source,period,goal,brief;
+  public string[] labels,tags,commands;
+  public SkillProbe[] checks;
+  public int[] options;
+ }
+ [Serializable] public sealed class WidgetOrder {
+  public string id,kind,verb;
+  public string subject,attitude,aside; public bool subdued;
+  public SpeechDirective voice;
+  public int number,rest;
+ }
+ [Serializable] public sealed class SkillRequest {
+  public WidgetOrder order;
+  public int version,attempt,value;
+  public string directory,persona,op,code,eventId,topic,id,token,note;
+  public int revision;
+  public long at;
+  public SkillRecipe recipe;
+ }
+ [Serializable] public sealed class SkillReport {
+  public ConversationReply performance;
+  public int version,count;
+  public string id,status,detail,prompt,token;
+  public string kind,title,note,layout,receipt;
+  public int[] values,options;
+  public int revision;
+  public long deadline;
+  public bool notify;
+ }
+ [Serializable] public sealed class BehaviorPlan {
+  public int version,seconds;
+  public string trigger,intent,exact,goal;
+ }
+ [Serializable] public sealed class BehaviorReview {
+  public int version;
+  public BehaviorPlan plan;
+  public string raw,id,directory;
+  public ModelProfile profile;
+ }
+ [Serializable] public sealed class BehaviorVerdict {
+  public int version;
+  public string id,error;
+  public ExtensionManifest manifest;
+ }
+ [Serializable] public sealed class SubjectFrame {
+  public ResearchReceipt unfinishedStudy;
+  public int coachingVersion;
+  public CoachingReceipt[] coaching;
+  public int researchDelegateVersion;
+  public int behaviorVersion,developmentVersion,interactionVersion;
+  public string excerpt;
+  public ConversationMessage[] practiceLog;
+  public string panelFocus,lastPlayedId,lastPlayedLabel;
+  public string[] visibleWidgets;
+  public int researchVersion,lessonVersion;
+  public string lessonFocus;
+  public string delegateState;
+  public string[] availableModes;
+  public string recentAim;
+  public ResearchReceipt[] studies;
+  public int version;
+  public string speaker;
+  public bool studio,game,voice,learn,store;
+  public SubjectRound[] rounds;
+  public SubjectSkill[] skills;
+ }
  [Serializable] public sealed class ModelJob {
+  // Only the foreground conversation may use the selected primary runtime.
+  public int runtimeProtocol;
+  public bool runtimeAcceptProtocol,runtimeDeliveryDigest;
+  public string runtimeSession;
+  public bool runtimeHistory;
+  public ConversationMessage[] runtimeResume;
+  public SubjectFrame subject;
   public string agentLastStatus,agentIssue;
   public AgentReceipt agentPending;
   public AgentReceipt[] agentReceipts;
@@ -174,7 +267,9 @@ namespace Mori {
   public int speechProtocol;
   // Optional progress frames and scored speech. A v1 peer still returns one final envelope.
   public int liveProtocol;
+  public int workProtocol;
   public bool prepareAudio;
+  public int sentenceProtocol;
   public IdeaOffer idea;public bool planLife,reviewDiary,reflectLife,shareReflection,askTopic;
   public int version=1;
   public ModelProfile profile;
@@ -185,6 +280,8 @@ namespace Mori {
  }
  [Serializable] public sealed class ConversationMessage {
   public string role,content,evaluationAngle;
+  // Session-local pointer. Never authorizes a handoff.
+  public string studyTopic;
   // Session-only. Carried on the latest user turn, never serialized verbatim to a provider.
   public string[] userCorrections;
   public string exchangeMode,exchangeCue;public long exchangeUntil;public int exchangeTurns;
@@ -216,6 +313,7 @@ namespace Mori {
  [Serializable] public sealed class BondFeedback {public string key,direction,quote;}
  [Serializable] public sealed class ConversationReply {
   // Optional Core-derived receipt dependencies, never model-supplied.
+  public string[] workFaces;
   public string recallSources;
   public string imprint,reviewedGrowth; public GrowthRank[] faceRanks;
   // Local exclusions for automatic speech only, scoped to the offered catalog.
@@ -238,6 +336,30 @@ namespace Mori {
  // Only the final displayed text may be spoken. A cue carries no command or clip ID.
  [Serializable] public sealed class SpeechBeat {
   public string text,focus,gesture,gaze,cue,style,pace,catalogId;
+  // The transcript is lossless. Both peers must derive the identical caption
+  // before sharing it with the speech synthesizer. Never speak extra text.
+  public string transcript;
+  // Archive the whole answer, but keep terminal citation lines out of TTS.
+  // Only accept complete URL lines, never remove a mixed sentence or an instruction.
+  public static string OralBody(string raw){
+   if(String.IsNullOrEmpty(raw)||raw.Length>3600||raw.IndexOf("http",StringComparison.OrdinalIgnoreCase)<0)return raw;
+   int end=raw.TrimEnd().Length;
+   bool found=false;
+   while(end>0){
+    var i=raw.LastIndexOf('\n',end-1);
+    if(i<0)break;
+    var line=raw.Substring(i+1,end-i-1).Trim();
+    if(!System.Text.RegularExpressions.Regex.IsMatch(line,@"(?i)^(?:(?:[-*•]|\d{1,3}[.、])[ \t]*)?(?:(?:参考|出处|来源|链接|地址|资料|笔记|原文|文档|引用|网页|网址|source|reference)[^\r\n:：。！？]{0,14}[:：][ \t]*)?https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+[。]?$"))break;
+    found=true;end=i;while(end>0&&Char.IsWhiteSpace(raw[end-1]))end--;
+   }
+   return found&&end>0?raw.Substring(0,end):raw;
+  }
+  public static string Caption(string raw){
+   if(String.IsNullOrEmpty(raw))return "";
+   string line=System.Text.RegularExpressions.Regex.Replace(OralBody(raw).Trim(),@"(?m)^[ \t]*(?:#{1,6}|[-*•])[\t ]+","");
+   line=System.Text.RegularExpressions.Regex.Replace(line,@"\*\*([^*\r\n]+)\*\*","$1");
+   return System.Text.RegularExpressions.Regex.Replace(line,@"[\r\n\t]+"," ").Trim();
+  }
   // Optional, turn-local expression hint. The client must check its live catalog.
   public string faceId,faceCue;
   // Optional Core direction for this spoken segment. Zero keeps the legacy envelope.
@@ -251,16 +373,47 @@ namespace Mori {
   public bool pinned;
  }
  [Serializable] public sealed class ModelProgress {
+  public int workSeq;
+  public float workRate;
+  public string workBeats;
   public int version,revision;
   public string turn,kind,attention,text,style,pace;
  }
  [Serializable] public sealed class SpeechDirective {
   public SpeechBeat[] beats;
+  public int sentenceVersion;
   public int version,revision,lead;
   public string turn,mode,style,leadStyle,pace,focus,gesture,gaze;
  }
+ [Serializable] public sealed class StudyFailure {
+  public int version,attempt;
+  public string status,reason;
+  public bool pulled,truncated;
+ }
+ [Serializable] public sealed class StudyRecovery {
+  public int version;
+  public string code,message;
+  public bool retry;
+ }
  [Serializable] public sealed class ModelWireResult {
+  public string runtimeId;
+  public int runtimeSteps,runtimePlans,runtimeSearches;
+  public int runtimePages,runtimeFiles,runtimePrograms,runtimeSkills;
+  public int runtimeMcpCalls;
+  public string runtimeMcpSummary;
+  public string runtimeExport;
+  public bool runtimeContinued;
+  public string runtimeAck;
+  public bool runtimePrivate;
+  public bool reviewScreen;
+  public CoachingReceipt coaching;
+  public StudyReport studyReport;
+  public WidgetOrder order;
   public string agentFollowup,agentProposal,agentPick;
+  public ResearchReceipt research;
+  public SkillRecipe skill;
+  public BehaviorPlan behavior;
+  public string studyBrief,showSkill;
   public int agentBase,agentOther;
   public bool agentAutoSafe;
   public string hearingCheck;public SpeechDirective speech;public bool visionRead;public int version=1,status;public string error;public int input,output;public bool usageKnown;public ConversationReply reply;public ConversationMessage[] history;

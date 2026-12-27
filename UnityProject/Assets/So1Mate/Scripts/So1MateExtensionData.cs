@@ -61,8 +61,14 @@ namespace Mori {
   public int port;
  }
 
+ [Serializable] public sealed class SubjectRound {
+  public string owner,session,utc,activity,outcome;
+  public int steps,opened,total;
+  public bool studio;
+ }
  [Serializable] public sealed class ExtensionActivity {
   public string id,pluginId,time,topic,status,detail;
+  public SubjectRound subjectRound;
  }
 
  [Serializable] public sealed class ExtensionInspection {

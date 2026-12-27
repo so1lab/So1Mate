@@ -117,8 +117,38 @@ internal static class GuideProbe {
   }
   return null;
  }
+ // Read only a highlighted range in a document under the indicated point.
+ // Never simulate Ctrl+C, inspect the clipboard or fall back to all document text.
+ static void Selected(ProbeRequest req,IntPtr root,Action<ProbeReading> send){
+  if(!req.windows||Shell(root)||Root(req.x,req.y)!=root)return;
+  var e=AutomationElement.FromPoint(new System.Windows.Point(req.x,req.y));
+  for(int i=0;i<9&&e!=null;i++,e=TreeWalker.ControlViewWalker.GetParent(e)){
+   if(Private(e)||e.Current.IsOffscreen)return;
+   if(e.Current.ControlType==ControlType.Window)return;
+   object raw;
+   if(e.Current.ControlType!=ControlType.Document||!e.TryGetCurrentPattern(TextPattern.Pattern,out raw))continue;
+   string first=null;
+   var clock=Stopwatch.StartNew();
+   while(clock.ElapsedMilliseconds<40000&&IsWindowVisible(root)&&!IsIconic(root)&&!Private(e)){
+    var ranges=((TextPattern)raw).GetSelection();
+    if(ranges.Length!=1)return;
+    var boxes=ranges[0].GetBoundingRectangles();
+    if(boxes.Length==0||boxes.Length>16)return;
+    var box=first==null?Array.Find(boxes,b=>b.Contains(req.x,req.y)):boxes[0];
+    if(box.IsEmpty||box.Width<1||box.Height<1||Root((int)(box.Left+box.Width/2),(int)(box.Top+box.Height/2))!=root)return;
+    string text=ranges[0].GetText(321);
+    if(String.IsNullOrWhiteSpace(text)||text.Length>320||Regex.IsMatch(text,@"(?i)密钥|密码|口令|验证码|password|bearer\s|token\s*[:=]|sk-[a-z0-9]{10}|[\x00-\x08\x0B\x0C\x0E-\x1F]"))return;
+    if(first==null)first=text;else if(text!=first)return;
+    send(new ProbeReading{status="ok",kind="selection",root=req.root,label=text.Trim(),enabled=true,
+     l=(int)box.Left,t=(int)box.Top,r=(int)Math.Ceiling(box.Right),b=(int)Math.Ceiling(box.Bottom)});
+    Thread.Sleep(240);
+   }
+   return;
+  }
+ }
  static void Track(ProbeRequest req,Action<ProbeReading> send){
   var root=new IntPtr(req.root);
+  if(req.selection){Selected(req,root,send);return;}
   if(req.desktop&&req.icons&&!String.IsNullOrEmpty(req.name)){
    root=IntPtr.Zero;
    EnumWindows((h,p)=>{if(Folder(h)==IntPtr.Zero)return true;root=h;return false;},IntPtr.Zero);

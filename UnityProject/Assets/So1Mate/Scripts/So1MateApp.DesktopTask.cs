@@ -14,7 +14,7 @@ namespace Mori {
   CapabilityRun LatestMailTask()=>capabilityJournal?.Runs.FirstOrDefault(r=>IsDesktopMail(r)&&
    (r.response==null||r.response.personaId==memory.CurrentPersonaId));
 
-  static bool SilentDelivery(string text)=>System.Text.RegularExpressions.Regex.IsMatch(text,@"不用(?:念|说|读|播报)|别(?:念|打扰|播报)|不要(?:念|打扰|播报)|静默|安静(?:查|办)|不必(?:念|提醒)|查完.{0,4}不用");
+  static bool SilentDelivery(string text)=>System.Text.RegularExpressions.Regex.IsMatch(SpokenScope.ForMuteDetection(text),@"不用(?:念|说|读|播报)|别(?:念|打扰|播报)|不要(?:念|打扰|播报)|静默|安静(?:查|办)|不必(?:念|提醒)|查完.{0,4}不用");
   static bool IsUnreadRequest(string text)=>!System.Text.RegularExpressions.Regex.IsMatch(text,@"(?:别|不要|不用|不必)(?:再|帮我)?(?:查|看)")&&
    System.Text.RegularExpressions.Regex.IsMatch(text,@"(?:邮箱|邮件).{0,16}(?:未读|没读)|(?:未读|没读).{0,12}(?:邮箱|邮件)|几封未读");
   bool TryRecallQuery(string text,out string result,out CapabilityRun run){

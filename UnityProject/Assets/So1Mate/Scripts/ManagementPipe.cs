@@ -8,11 +8,13 @@ namespace Mori {
  internal sealed class ManagementPipe : IDisposable {
   internal sealed class Message {
    public string Request,Response;
+   public Action Delivered;
    public readonly DateTime Deadline=DateTime.UtcNow.AddMilliseconds(2400);
    public readonly ManualResetEventSlim Ready=new ManualResetEventSlim();
   }
   public readonly string Name="MoriPet-"+Guid.NewGuid().ToString("N");
   public readonly ConcurrentQueue<Message> Requests=new ConcurrentQueue<Message>();
+  public readonly ConcurrentQueue<Action> Deliveries=new ConcurrentQueue<Action>();
   readonly Thread worker;
   volatile bool closed;
 
@@ -44,6 +46,7 @@ namespace Mori {
      Requests.Enqueue(message);
      if(!message.Ready.Wait(2500))continue;
      writer.Write(message.Response??"{}");writer.Flush();
+     if(message.Delivered!=null)Deliveries.Enqueue(message.Delivered);
     } catch(IOException) {} catch(ObjectDisposedException) {}
    }
   }

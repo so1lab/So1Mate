@@ -51,6 +51,7 @@ namespace Mori {
    if(File.Exists(Path.Combine(path,"Spark0.wav"))){
     data.Spark=Profile("Spark");data.Mochi=Profile("Mochi");data.Soda=Profile("Soda");
    }
+   if(File.Exists(Path.Combine(path,"So1Fish0.wav")))data.So1Fish=Profile("So1Fish");
    File.WriteAllText(Path.Combine(path,"SpeechProfiles.json"),JsonUtility.ToJson(data));
    return data;
   }
@@ -69,11 +70,15 @@ namespace Mori {
     raw.CopyTo(dst);
     return dst;
    }
-   internal SpeechFrameWriter(string directory,StreamWriter records){
+   internal SpeechFrameWriter(string directory,StreamWriter records,bool compress=false){
     writer=Task.Factory.StartNew(()=>{
      foreach(var frame in queue.GetConsumingEnumerable()){
       if(frame.pixels!=null){
-       File.WriteAllBytes(Path.Combine(directory,frame.number+".rgba"),frame.pixels);
+       if(compress){
+        using var file=File.Create(Path.Combine(directory,frame.number+".deflate"));
+        using var data=new System.IO.Compression.DeflateStream(file,System.IO.Compression.CompressionLevel.Fastest);
+        data.Write(frame.pixels,0,frame.pixels.Length);
+       }else File.WriteAllBytes(Path.Combine(directory,frame.number+".rgba"),frame.pixels);
        recycled.Enqueue(frame.pixels);
       }
       records.WriteLine(frame.row);
@@ -104,7 +109,9 @@ namespace Mori {
    yield return new WaitForSecondsRealtime(2);
    Settings.quietHours=false;Settings.focus=false;mind.Quiet=false;mind.Autonomous=false;
    Settings.allowFullscreenActivity=true;
-   var config=ModelEndpoint.Normalize(new ModelProfile{enabled=true,includeMemory=true,desktopBubble=true});
+   bool sentences=Environment.GetEnvironmentVariable("SO1MATE_QA_SENTENCES")=="1";
+   var config=ModelEndpoint.Normalize(new ModelProfile{enabled=true,includeMemory=true,desktopBubble=true,
+     agentRuntime=sentences?"dsh":"builtin",disableWeb=sentences});
    SaveModelProfile(config,null);
    if(!hasApiKey||config.provider!="deepseek"||!v.options.speechEnabled){
     Debug.LogError("FILM credential or voice unavailable");Application.Quit(1);yield break;

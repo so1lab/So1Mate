@@ -44,11 +44,63 @@ namespace Mori {
     profileScope=new DesktopProfileScope(Path.GetFullPath(Path.Combine(Application.dataPath,"..")),
      Application.streamingAssetsPath,false,root,test,directTest);
     startupScope=profileScope.DirectoryPath;
+    if(profileScope.Channel=="agent-preview"){
+     var temp=Directory.CreateDirectory(Path.Combine(startupScope,"Temp")).FullName;
+     Environment.SetEnvironmentVariable("TEMP",temp);
+     Environment.SetEnvironmentVariable("TMP",temp);
+     Environment.SetEnvironmentVariable("SO1MATE_DISABLE_METRICS","1");
+    }
     if(testRoot)Debug.Log($"PROFILE channel={profileScope.Channel} instance={profileScope.InstanceName} scope={startupScope}");
     return true;
    }catch(Exception error)when(error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException){
     Debug.LogError("无法确定桌伴档案目录，请重新完整解压发行包。 "+error.GetType().Name);
     enabled=false;Application.Quit(2);return false;
+   }
+  }
+
+  // Preview builds have separate archives. Only these switches follow the local
+  // builder across versions. Never copy credentials, server commands or memory.
+  [Serializable] internal sealed class PreviewSwitches {
+   public int version,installed,active;
+   public bool chat,recall,bubble,web,files,compute,export;
+   internal static PreviewSwitches Capture(ModelProfile p)=>new PreviewSwitches {
+    version=1,chat=p.enabled,recall=p.includeMemory,bubble=p.desktopBubble,web=!p.disableWeb,
+    files=p.agentWorkspace,compute=p.agentCompute,export=p.agentExport,
+    installed=p.agentMcpInstalled,active=p.agentMcpEnabled
+   };
+   internal static ModelProfile FirstConnection(string path) {
+    if(path!=null&&File.Exists(path)){
+     try{
+      var v=JsonUtility.FromJson<PreviewSwitches>(File.ReadAllText(path));
+      if(v?.version==1)return ModelEndpoint.Normalize(new ModelProfile{
+       agentRuntime="dsh",enabled=v.chat,includeMemory=v.recall,desktopBubble=v.bubble,
+       disableWeb=!v.web,agentWorkspace=v.files,agentCompute=v.compute,agentExport=v.export,
+       agentMcpInstalled=v.installed,agentMcpEnabled=v.active
+      });
+     }catch(Exception e)when(e is IOException or UnauthorizedAccessException or ArgumentException){}
+     Debug.LogWarning("无法读取预览版开关，已暂停模型和工具。");
+     return new ModelProfile{agentRuntime="dsh",disableWeb=true};
+    }
+    return ModelEndpoint.Normalize(new ModelProfile{
+     agentRuntime="dsh",enabled=true,includeMemory=true,desktopBubble=true,disableWeb=false,
+     agentWorkspace=true,agentCompute=true,agentExport=true,
+     agentMcpInstalled=ModelEndpoint.McpBrowser|ModelEndpoint.McpFiles|ModelEndpoint.McpSlides,
+     agentMcpEnabled=ModelEndpoint.McpBrowser|ModelEndpoint.McpFiles|ModelEndpoint.McpSlides
+    });
+   }
+   internal static void Store(string path,ModelProfile profile){
+    if(path==null||profile.provider!="deepseek"||profile.agentRuntime!="dsh")return;
+    string temp=path+".tmp";
+    File.WriteAllText(temp,JsonUtility.ToJson(Capture(profile),true));
+    if(File.Exists(path))File.Replace(temp,path,null);
+    else File.Move(temp,path);
+   }
+  }
+
+  void SavePreviewSwitches(){
+   try{PreviewSwitches.Store(profileScope.PreviewSwitchPath,Settings.connection);}
+   catch(Exception e)when(e is IOException or UnauthorizedAccessException){
+    Debug.LogWarning("连接设置已在本版保存，未能同步至下个预览版。");
    }
   }
 
@@ -58,7 +110,13 @@ namespace Mori {
    try {MigratePreviousProfile();}
    catch(IOException){managerNotice="旧版档案暂时不可读取，当前使用默认设置。";}
    catch(UnauthorizedAccessException){managerNotice="当前无法读取旧版档案，当前使用默认设置。";}
+   bool newAgentProfile=profileScope.Channel=="agent-preview"&&!File.Exists(Path.Combine(profileDirectory,"pet-profile.json"));
    memory=new PetMemory(profileDirectory);
+   if(newAgentProfile){
+    Settings.connection=PreviewSwitches.FirstConnection(profileScope.PreviewSwitchPath);
+    memory.Save();
+   }
+   InitializeChat();
    // A legacy distribution can keep its profile, but never auto-install a second avatar.
    try{
     memory.InstallMotionPack(Application.streamingAssetsPath);
@@ -72,11 +130,11 @@ namespace Mori {
    memory.LoadSkills("builtin",pet.Expressions);
    if(Settings.avatarId=="builtin")PrepareFaces("builtin",pet.Expressions.Profiles);
    managerNotice=memory.LoadNotice??managerNotice;
-   InitializeChat();
    RestoreConversation();
    ApplyPersonality();
    ApplyAvatar(memory.Avatar("builtin"));
    if(Settings.avatarId!="builtin")SwitchAvatar(memory.Avatar(Settings.avatarId),startup:true);
+   PrepareChatPipe();
   }
 
   [System.Runtime.InteropServices.DllImport("advapi32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
@@ -163,6 +221,7 @@ namespace Mori {
 
   void ReadManagementRequests() {
    if(management==null)return;
+   while(management.Deliveries.TryDequeue(out var delivered))delivered();
    while(management.Requests.TryDequeue(out var message)) {
     bool ok=true,omitConversation=false;
     string notice=managerNotice;
@@ -171,6 +230,19 @@ namespace Mori {
      var request=JsonUtility.FromJson<ControlRequest>(message.Request)??throw new ArgumentException("请求无法读取。");
      if(request.action?.StartsWith("desktop_editor_",StringComparison.Ordinal)==true){
       message.Response=JsonUtility.ToJson(DesktopEditorRequest(request));message.Ready.Set();continue;
+     }
+     if(request.action=="companion_list"||request.action=="companion_forget"||request.action=="companion_clear"||
+        request.action=="companion_correct"||request.action=="companion_confirm"){
+      MemorySnapshot records;
+      try{
+       bool change=request.action!="companion_list";
+       if(request.text!=memory.CurrentPersonaId)throw new InvalidOperationException("角色已切换，请重新打开档案。");
+       if(change&&session.WaitingForReply)throw new InvalidOperationException("请等本轮对话结束再整理档案。");
+       if(change)InvalidateModelContext();
+       records=memory.CompanionRecords(request.action,request.id,request.extra,request.description);
+      }catch(InvalidOperationException e){records=new MemorySnapshot{error=e.Message};}
+       catch(Exception){records=new MemorySnapshot{error="角色档案暂时不可用，请稍后重试。"};}
+      message.Response=JsonUtility.ToJson(records);message.Ready.Set();continue;
      }
      if(request.action=="motion_catalog"){
       message.Response=JsonUtility.ToJson(ReadMotionDirectory(request));message.Ready.Set();continue;
@@ -208,7 +280,14 @@ namespace Mori {
     } catch(ArgumentException e){ok=false;notice=e.Message;}
       catch(InvalidOperationException e){ok=false;notice=e.Message;}
       catch(Exception e){Debug.LogWarning("Management request: "+e.GetType().Name);ok=false;notice="这项操作没有完成，请检查文件或重新打开管理。";}
-    message.Response=JsonUtility.ToJson(Snapshot(ok,notice,omitConversation));message.Ready.Set();
+    message.Response=JsonUtility.ToJson(Snapshot(ok,notice,omitConversation));
+    // A manager-only conversation has no desktop bubble. Wait for the full
+    // snapshot to leave the pipe, then commit on the Unity thread.
+    if(ok&&!omitConversation&&currentResponse?.commitLesson!=null&&stage==null){
+     var sent=conversation.LastOrDefault(l=>l.role=="assistant"&&l.response==currentResponse);
+     if(sent!=null)message.Delivered=()=>ConfirmStudyDelivery(sent);
+    }
+    message.Ready.Set();
    }
   }
 
@@ -222,7 +301,7 @@ namespace Mori {
    desktopLayoutPending=desktopLayoutOwner!=null,busy=TaskBusy||avatarLoading||modelStatusLive.pending||iconScanning||desktopLayoutOwner!=null,conversation=omitConversation?null:conversation,conversationUnchanged=omitConversation,connectionStatus=modelStatusLive,canRetryChat=CanRetryChat,
    suggestion=memorySuggestion,operation=operationSuggestion,desktopIcons=desktopIcons,chatRevision=chatRevision,
    extensions=ExtensionList(),extensionActivity=extensionLog.ToArray(),extensionNotice=extensions?.Notice,extensionApiStatus=ExtensionApiStatus,
-   displayRuntime=CurrentDisplay(),capabilityNotice=capabilityJournal?.Notice,
+   broadcast=LiveLayout,broadcasting=LiveActive,roomState=RoomState(),roomLinked=roomPort!=null,roomText=roomPort?.talking==true,roomFans=roomPort?.remember==true,roomPause=roomPaused,roomMute=roomMute,roomSeconds=voteDuration,arcadePlaying=arcade!=null,displayRuntime=CurrentDisplay(),capabilityNotice=capabilityJournal?.Notice,
    handStatus=Time.unscaledTime<handLocalUntil?handLocalWarning:previewFault?"预览启动失败，可重试。"+handStatus:handStatus,handDevices=handDevices,
    handBackend=handBackend,handPreview=previewActive,handPreviewReady=handPipe?.ready==true,handImitation=imitating,
    handLearning=lessonKind,handLesson=LessonText,
@@ -236,7 +315,7 @@ namespace Mori {
    if(room!=null&&request.action is ("desktop_open_chat" or "chat" or "chat_retry" or "appearance" or "models_use" or "expression" or "bottom" or "watch" or "focus" or "desktop_toggle_focus" or "desktop_task_open" or "motion_play" or "models_import" or "perch" or "extension_test"))LeaveRoom();
    switch(request.action) {
     case "speech_reload":ReloadSpeech(false);return null;
-    case "speech_preview":ReloadSpeech(true);return null;
+    case "speech_preview":ReloadSpeech(true,request.id);return null;
     case "speech_stop":StopSpeech(true);return null;
     case "desktop_fullscreen_quiet":
      Settings.allowFullscreenActivity=!request.flag;memory.Save();return null;
@@ -273,6 +352,11 @@ namespace Mori {
     case "desktop_quit":Application.Quit();return "桌宠正在退出。";
     case "capability_folder":case "capability_approve":case "capability_run":case "capability_cancel":
      return CapabilityControl(request);
+    case "room_forget":case "room_fans":case "room_stop":case "room_pause":case "room_mute":case "room_link":case "room_time":case "room_pair":case "room_text":return RoomManage(request.action);
+    case "broadcast_open":return OpenBroadcast(request.flag?request.broadcast:null);
+    case "broadcast_save":SaveBroadcast(request.broadcast);return "直播布局已保存。";
+    case "broadcast_close":CloseBroadcast();return "已关闭直播窗口。";
+    case "broadcast_mines":return LiveMines();
     case "display":SaveDisplaySettings(request.display);return "显示设置已应用。";
     case "extension_delegate":return ConfigureDelegation(request);
     case "extension_install":case "extension_options":case "extension_remove":case "extension_revoke":case "extension_test":
@@ -421,6 +505,7 @@ namespace Mori {
      StartPersonaTrial(request);return null;
     case "knowledge_import":
      ImportKnowledge(request);return "资料已加入本机知识库。";
+    case "lesson_access":return SetLessonAccess(request.id,request.text,request.flag);
     case "knowledge_remove":
      RemoveKnowledge(request.id);return "已移除资料。";
     case "personality":
@@ -468,6 +553,28 @@ namespace Mori {
     case "chat_cancel":StopSpeech();if(!CancelDesktopLayout(true))CancelModelRequest();return "已停止等待当前回复。";
     case "chat_retry":RetryModelChat();return "正在重试上一条消息。";
     case "chat_history_setting":SetLocalConversation(request.flag);return request.flag?"已开启本地对话记录。":"已关闭并清除保存的对话记录。";
+    case "chat_archive_new":{
+     if(session.WaitingForReply)throw new InvalidOperationException("等本轮说完再保存对话。");
+     if(!Settings.saveLocalConversation||!Settings.connection.includeMemory||Settings.connection.agentRuntime!="dsh")
+      throw new InvalidOperationException("需要启用独立 DSH、本地对话保存和使用相关记忆。");
+     if(conversation.Count==0)throw new InvalidOperationException("还没有可以保存的对话。");
+     if(conversation.Any(line=>!line.historyExcluded&&!string.IsNullOrEmpty(line.personaId)&&line.personaId!=memory.CurrentPersonaId))
+      throw new InvalidOperationException("聊天列表里有其他角色的记录，为避免清空其他角色的对话，已取消操作。");
+     chatHistoryDirty=true;FlushResidentHistory();
+     if(chatHistoryDirty)throw new InvalidOperationException("当前记录未写完，请稍后再试。");
+     var saved=memory.CompanionRecords("dialog_archive",null,null);
+     if(!string.IsNullOrEmpty(saved.error))throw new InvalidOperationException(saved.error);
+     ResetChat();
+     return "已为当前角色存档 "+saved.revision+" 轮，已开始新对话。";
+    }
+    case "chat_archive_purge":{
+     if(session.WaitingForReply)throw new InvalidOperationException("请等待本轮结束。");
+     var erased=memory.CompanionRecords("dialog_purge",null,null);
+     if(!string.IsNullOrEmpty(erased.error))throw new InvalidOperationException(erased.error);
+     InvalidateModelContext();
+     if(Settings.saveLocalConversation){chatHistoryDirty=true;FlushResidentHistory();}
+     return "已清除当前角色的对话存档。";
+    }
     case "chat_new":ResetChat();return "已开启新对话。";
     case "chat_remember":AcceptMemorySuggestion();return "已保存到关于你的记忆。";
     case "chat_forget_suggestion":memorySuggestion=null;chatRevision++;return "已忽略这条记忆建议。";
@@ -639,6 +746,7 @@ namespace Mori {
   void SetFocus(bool focus) {
    bool hadFocus=Settings.focus;
    Settings.focus=focus;memory.Save();UpdateQuiet();
+   if(hadFocus!=focus)SkillFocus(focus);
    if(focus&&ambientDesktopRest)InterruptDesktopRest("进入专注");
    if(focus&&!hadFocus){
     if(overlay)BeginFocusRetreat();

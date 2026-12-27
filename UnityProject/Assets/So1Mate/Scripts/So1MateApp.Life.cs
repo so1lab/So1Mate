@@ -87,7 +87,7 @@ namespace Mori {
   readonly Dictionary<string,List<AutonomousExperience>> lifeRecords=new();
   readonly bool allowLife=Environment.GetEnvironmentVariable("SO1MATE_LIFE_MODE")!="off";
   bool LifeEnabled=>allowLife&&ActivityEnabled&&emotionCore.LifeLoop&&loopMode!="observe";
-  bool LifeEngaged=>DesktopEngaged||DesktopWaiting||TaskBusy||pendingQuestion!=null||controlsVisible||
+  bool LifeEngaged=>arcade!=null||DesktopEngaged||DesktopWaiting||TaskBusy||pendingQuestion!=null||controlsVisible||
    modelStatusLive.pending||Time.unscaledTime<desktopReplyUntil||Time.time<watchReportUntil;
   bool LifeQuiet=>imitating||!LifeEnabled||!mind.Autonomous||mind.Quiet||QuietCompany||Settings.focus||DesktopObservationQuiet||
    holdDialoguePose||avatarLoading||FocusEdgeHidesChat;
@@ -110,6 +110,7 @@ namespace Mori {
    bool edge=Settings.windows&&(allowed||emotionCore.LifeHabits)&&LifeSeat(out _);
    var candidate=EligibleConversation();
    return new LifeInput{conversationRef=candidate?.turn.id,conversationTurns=candidate?.thread.discussions??0,
+   memoryReflection=CanReflectMemory,
    sharedCreation=candidate?.thread.relation=="create",
    enabled=true,motivationV1=true,displayReceipts=emotionCore.DisplayReceipts,allowTalkTopics=AllowTalkTopics,topicsEnabled=TopicsEnabled&&ShareBudget&&Settings.questionNextUtc<=DateTime.UtcNow.Ticks,storyEnabled=StoryEnabled&&ShareBudget,diaryReady=Diary?.status=="ok",reflectEnabled=ReflectionEnabled,wonderEnabled=InquiriesEnabled,playbackProbe=mediaProbe==null?0:System.Threading.Interlocked.Read(ref mediaProbe.received),allowFullscreen=Settings.allowFullscreenActivity,attend=!Settings.disableAttention,held=dragging&&moved,task=TaskBusy,responding=modelStatusLive.pending,audioPermission=Settings.senseAudio,
    wishes=WishesEnabled,musicPermission=Settings.senseMusic,windowPermission=Settings.windows,ideas=IdeasEnabled,canPlan=allowed&&CanPlanNow,sharing=ShareEnabled,canShare=allowed&&ShareEligible,goals=emotionCore.LifeGoals,suppressed=LifeQuiet,description=emotionCore.LifeGrowth?memory.CurrentPersona.SelfDescription():null,

@@ -28,13 +28,17 @@ internal sealed partial class ManagerForm {
  }
 
  void ExtensionsPage(){
-  var actions=Card("",58);
+  var actions=Card("",extensionTab==0?104:58);
   if(extensionTab!=0)At(actions,"返回已安装",20,11,()=>OpenExtensionTab(0),false,110);
   else{
    At(actions,"浏览扩展",20,11,()=>OpenExtensionTab(1),false,105);
    At(actions,"导入扩展",135,11,PickExtension,true,105);
    At(actions,"开发者设置",250,11,()=>OpenExtensionTab(2),false,110);
    At(actions,"执行记录",370,11,()=>OpenExtensionTab(3),false,105);
+   At(actions,"制作扩展",485,11,()=>OpenChatBesidePet("请 DSH 帮我做一个行为扩展，"),false,105);
+   At(actions,"开发新技能",20,56,()=>OpenChatBesidePet("请 DSH 帮我开发一个新技能，"),true,120);
+   At(actions,"我的技能",153,56,()=>OpenChatBesidePet("我的技能"),false,110);
+   At(actions,"制作小组件",276,56,()=>OpenChatBesidePet("帮我开发一个桌面小组件，"),false,120);
   }
   if(!string.IsNullOrEmpty(state.extensionNotice))
    Description(Card("扩展档案",81),state.extensionNotice,44,25,Alert);
@@ -44,7 +48,8 @@ internal sealed partial class ManagerForm {
   var installed=InstalledExtensions;
   if(SelectedExtension==null)extensionId=installed.Length==0?null:installed[0].manifest.id;
   var selected=SelectedExtension;
-  var library=Card("已安装扩展",selected==null?178:selected.manifest.kind=="bridge"?348:300,true);
+  bool generated=selected!=null&&selected.manifest.kind=="behavior"&&selected.manifest.id.StartsWith("local.d",StringComparison.Ordinal)&&selected.manifest.rules!=null&&selected.manifest.rules.Length==1;
+  var library=Card("已安装扩展",selected==null?178:selected.manifest.kind=="bridge"||generated?348:300,true);
   if(selected==null){
    Description(library,"导入 ZIP 或从随附示例开始。",55);
    At(library,"安装邮箱扩展",20,101,()=>StartConnectorBinding("mail"),true,122);
@@ -64,7 +69,7 @@ internal sealed partial class ManagerForm {
   ExtensionLabel(library,(manifest.kind=="bridge"?"本机连接":"行为包")+"  ·  v"+manifest.version+"  ·  "+manifest.author,left,89,22,8.5f);
   ExtensionLabel(library,manifest.description,left,114,48,9);
   var enabled=Toggle(library,"已启用",selected.enabled,left,168,92);
-  var automatic=Toggle(library,"自动回应",selected.automatic,left+95,168,100);
+  var automatic=Toggle(library,manifest.id=="so1lab.mines"?"空闲开局":"自动回应",selected.automatic,left+95,168,100);
   var shortcut=Toggle(library,"桌面快捷入口",selected.pinned,left+200,168,139);
   shortcut.Enabled=HasShortcut(selected);
   var apply=At(library,"保存设置",left,206,()=>{},true,96);
@@ -73,10 +78,11 @@ internal sealed partial class ManagerForm {
    await Exchange(new ControlRequest{action="extension_options",id=manifest.id,flag=enabled.Checked,enabled=automatic.Checked,value=shortcut.Checked?1:0},true);
    if(!apply.IsDisposed)apply.Enabled=true;
   };
-  var trial=At(library,"试用",left+105,206,()=>Send("extension_test",manifest.id),false,77);
+  var trial=At(library,manifest.id=="so1lab.mines"?"开/关局":"试用",left+105,206,()=>Send("extension_test",manifest.id),false,77);
   trial.Enabled=selected.enabled&&(manifest.rules??new ExtensionRule[0]).Length>0;
   At(library,"卸载",left+190,206,()=>RemoveExtension(manifest),false,77);
   At(library,"执行记录",left+276,206,()=>{if(extensionRecords!=null)stack.ScrollControlIntoView(extensionRecords.Parent);},false,82);
+  if(generated)At(library,"查看台词与导出",left,299,()=>ExportLocalBehavior(manifest),false,150);
   extensionHealth=ExtensionLabel(library,"",left,244,22,9,true);
   extensionStatus=ExtensionLabel(library,"",left,266,23,9);
   if(manifest.kind=="bridge"){
@@ -116,6 +122,25 @@ internal sealed partial class ManagerForm {
   label.Anchor=AnchorStyles.Top|AnchorStyles.Right|AnchorStyles.Left;return label;
  }
 
+ void ExportLocalBehavior(ExtensionManifest manifest){
+  var rule=manifest.rules[0];
+  if(MessageBox.Show(this,manifest.description+"\n\n「"+rule.bubble+"」\n\n仅导出行为清单和台词。要另存为 ZIP 吗？",
+    manifest.name,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+  using(var dialog=new SaveFileDialog{Filter="行为扩展包 (*.zip)|*.zip",OverwritePrompt=false,FileName=manifest.id+".zip",DefaultExt="zip",RestoreDirectory=true}){
+   if(dialog.ShowDialog(this)!=DialogResult.OK)return;
+   try{
+    using(var buffer=new MemoryStream()){
+     using(var zip=new System.IO.Compression.ZipArchive(buffer,System.IO.Compression.ZipArchiveMode.Create,true))
+     using(var stream=zip.CreateEntry("manifest.json").Open()){
+      var data=Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(manifest));
+      stream.Write(data,0,data.Length);
+     }
+     using(var file=new FileStream(dialog.FileName,FileMode.CreateNew,FileAccess.Write))buffer.WriteTo(file);
+    }
+    SetFeedback("已保存扩展包。",false);
+   }catch(Exception){SetFeedback("无法创建扩展包，请换一个未使用的文件名。",true);}
+  }
+ }
  void ExtensionPermissions(ExtensionView entry){
   var m=entry.manifest;
   var card=Card("权限与事件",237);
@@ -127,6 +152,9 @@ internal sealed partial class ManagerForm {
  }
 
  void ExtensionSamples(){
+  var mines=Card("桌伴扫雷",146,true);
+  Description(mines,"桌伴自己读盘、选格，踩雷后会弹飞。每次一局，可随时按 Esc 收起。",48);
+  At(mines,"查看并安装",20,87,()=>InspectAndInstall(new ControlRequest{action="extension_inspect",id="mines"}),true,122);
   var dsh=Card("DeepSeek Harness",151,true);
   Description(dsh,"连接 dsh-so1mate 插件，接收任务提醒、回复普通选项。操作授权仍在 DSH 完成。",49);
   At(dsh,"查看并安装",20,88,()=>InspectAndInstall(new ControlRequest{action="extension_inspect",id="dsh"}),true,121);
@@ -198,7 +226,7 @@ internal sealed partial class ManagerForm {
   if(extensionApi!=null)extensionApi.Text=state.extensionApiStatus;
   if(extensionStatus!=null&&extensionTab==0&&SelectedExtension!=null){
    var item=SelectedExtension;
-   extensionHealth.Text=!item.enabled?"已停用":item.manifest.id=="so1lab.dsh"?
+   extensionHealth.Text=!item.enabled?"已停用":item.manifest.id=="so1lab.mines"?(item.automatic?"空闲时可开局 · 至少间隔 20 分钟":"仅手动开局 · 选格和点评由桌伴完成"):item.manifest.id=="so1lab.dsh"?
     (!item.automatic?"请开启自动回应再连接":!item.manifest.permissions.Contains("agent.delegate")?"旧版连接包 · 请从浏览扩展更新":!item.paired?"待配对 · 先点下方配对 DSH":!item.agentOnline?"已配对 · 请在 DSH 关联当前会话":
      string.IsNullOrEmpty(item.delegateLease)?"已连接 · 等待委派通道":
      (item.agentRevision?"可读稿和改稿":"仅新任务")+(item.delegateAuto?" · 新任务可自动委派":" · 逐次确认")):
@@ -254,11 +282,11 @@ internal sealed partial class ManagerForm {
   if(m.tools!=null&&m.tools.Length>0)text+="\n能力　"+Values(m.tools.Select(tool=>tool.name).ToArray())+"\n安装后可以逐项授权。";
   if(update)text+="\n\n更新自 v"+preview.previousVersion+"，现有配对会撤销。\n新增权限　"+Values(preview.addedPermissions)+
    "\n新增订阅　"+Values(preview.addedSubscriptions)+"\n新增发布　"+Values(preview.addedPublishes);
-  else text+=request.id=="dsh"?"\n\n安装并启用后，点击「配对 DSH」授权连接。":"\n\n安装后可在「已安装」页启用。";
+  else text+=request.id=="mines"?"\n\n安装并启用后点「扫雷」开局，也可以固定到右键扩展。已开启 AI 时会发送可见棋局和角色风格用于选格和短评。":request.id=="dsh"?"\n\n安装并启用后，点击「配对 DSH」授权连接。":"\n\n安装后可在「已安装」页启用。";
   if(MessageBox.Show(this,text,update?"确认扩展更新":"确认安装扩展",MessageBoxButtons.OKCancel,MessageBoxIcon.Information,
       MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
   bool keepEnabled=update&&InstalledExtensions.Any(item=>item.manifest.id==m.id&&item.enabled);
-  var answer=await Exchange(new ControlRequest{action="extension_install",id=preview.ticket,flag=keepEnabled||bind||request.id=="dsh"},false);
+  var answer=await Exchange(new ControlRequest{action="extension_install",id=preview.ticket,flag=keepEnabled||bind||request.id=="dsh"||request.id=="mines"},false);
   if(answer!=null&&answer.ok&&!IsDisposed){
    extensionId=m.id;OpenExtensionTab(0);
    if(bind)OpenConnectorBinding(m.id);
