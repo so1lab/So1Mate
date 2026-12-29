@@ -60,7 +60,7 @@ namespace Mori {
    var name=(input.model??"").Trim();
    if(name.Length<1||name.Length>120||!Regex.IsMatch(name,@"\A[A-Za-z0-9_.:/-]+\z"))
     throw new ArgumentException("请填写服务提供的模型 ID，例如 deepseek-flash 或 qwen3:8b。");
-   bool independent=input.provider=="deepseek"&&input.agentRuntime=="dsh";
+   bool independent=input.agentRuntime=="dsh";
    int registered=independent&&input.agentMcpInstalled>=0?input.agentMcpInstalled&McpKnown:0;
    int grants=input.agentMcpEnabled>=0?input.agentMcpEnabled&registered&McpPermitted(!input.disableWeb,input.agentWorkspace):0;
    return new ModelProfile{provider=input.provider,baseUrl=address,model=name,enabled=input.enabled,

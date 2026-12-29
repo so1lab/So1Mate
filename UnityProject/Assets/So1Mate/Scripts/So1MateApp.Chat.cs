@@ -519,7 +519,7 @@ namespace Mori {
    // Design requests may describe operations. Never offer live tools or a sequence plan for them.
    bool drafting=!test&&IsBehaviorDesign(prompt)&&config.agentRuntime!="dsh";
    bool addressed=!test&&HarnessTurn(prompt);
-   bool primary=config.agentRuntime=="dsh"&&config.provider=="deepseek"&&
+   bool primary=config.agentRuntime=="dsh"&&
     (test||oneTurn!=null||!drafting&&excerpt==null&&!prompt.StartsWith(AttachmentMarker,StringComparison.Ordinal)&&
       !WantsScreen(prompt)&&!IsCompoundRequest(prompt)&&personaTrial?.pending!=true);
    bool sequence=oneTurn==null&&!test&&!drafting&&!addressed&&IsCompoundRequest(prompt);
@@ -569,7 +569,7 @@ namespace Mori {
       }).ToArray();
     }
    }
-   if(plan!=null&&!test&&!afterChoice&&(directChat||currentResponse?.goal=="inspect_actor")&&!refreshed&&inputCount==1&&config.provider=="deepseek"&&personaTrial?.pending!=true)
+   if(plan!=null&&!test&&!afterChoice&&(directChat||currentResponse?.goal=="inspect_actor")&&!refreshed&&inputCount==1&&(primary||config.provider=="deepseek")&&personaTrial?.pending!=true)
     turn.subject=ReadSubjectFrame(plan,config.includeMemory);
    if(excerpt!=null){turn.subject=ReadSubjectFrame(plan,false);turn.subject.excerpt=excerpt;}
    if(excerpt==null&&directChat&&!test&&!afterChoice&&!sequence&&!refreshed&&inputCount==1&&config.provider=="deepseek"&&

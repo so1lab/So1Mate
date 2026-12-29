@@ -19,7 +19,7 @@ namespace Mori {
    var job=new ModelJob{speechProtocol=1,traceId=turn.traceId,turnId=turn.traceId,batchId=turn.batchId,inputRevision=turn.inputCount,parentId=turn.parentId,vision=vision,screens=turn.screens,performanceV2=turn.performanceV2,profile=profile,prompt=turn.Prompt,context=turn.Context,history=turn.History,test=turn.Test,afterChoice=turn.AfterChoice,
     attachment=turn.Prompt.StartsWith("【用户提供的附件资料】",StringComparison.Ordinal),directory=directory(),persona=persona()};
    job.hearing=turn.hearing;job.subject=turn.subject;
-   bool primary=profile?.agentRuntime=="dsh"&&profile.provider=="deepseek"&&
+   bool primary=profile?.agentRuntime=="dsh"&&
      !string.IsNullOrEmpty(turn.runtimeSession)&&!vision;
    if(primary){
     if(turn.pendingLearningPolicy!=null){
@@ -99,7 +99,7 @@ namespace Mori {
       result.agentFollowup=wire.agentFollowup;result.agentBase=wire.agentBase;result.agentOther=wire.agentOther;
       if(primary&&wire.runtimePrivate)turn.runtimeHistory=false;
       if(primary&&(wire.runtimeAck==job.turnId||wire.runtimeAck==job.turnId+"~D"))result.runtimeAck=wire.runtimeAck;
-      if(primary)result.runtimeStatus="DSH 独立 · "+(wire.runtimeContinued?"续聊":"新会话")+" · "+wire.runtimeSteps+" 步"+
+      if(primary)result.runtimeStatus=turn.Test&&!string.IsNullOrEmpty(wire.runtimeCapabilities)?wire.runtimeCapabilities:"DSH 独立 · "+(wire.runtimeContinued?"续聊":"新会话")+" · "+wire.runtimeSteps+" 步"+
        (wire.runtimePlans>0?" · 规划 "+wire.runtimePlans:"")+(wire.runtimeSearches>0?" · 检索 "+wire.runtimeSearches:"")+
        (wire.runtimePages>0?" · 正文 "+wire.runtimePages:"")+(wire.runtimeSkills>0?" · 技能 "+wire.runtimeSkills:"")+
        (wire.runtimeFiles>0?" · 文件 "+wire.runtimeFiles:"")+(wire.runtimePrograms>0?" · 代码 "+wire.runtimePrograms:"")+

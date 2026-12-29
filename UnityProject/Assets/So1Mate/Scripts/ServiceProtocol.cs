@@ -401,7 +401,7 @@ namespace Mori {
   public int runtimeSteps,runtimePlans,runtimeSearches;
   public int runtimePages,runtimeFiles,runtimePrograms,runtimeSkills;
   public int runtimeMcpCalls;
-  public string runtimeMcpSummary;
+  public string runtimeMcpSummary,runtimeCapabilities;
   public string runtimeExport;
   public bool runtimeContinued;
   public string runtimeAck;

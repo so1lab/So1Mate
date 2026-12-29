@@ -123,12 +123,12 @@ internal sealed partial class ManagerForm {
    Action update=()=>{
     ds=provider.SelectedIndex==0;guide.Visible=ds;alt.Visible=!ds;
     saved.Text=(state.hasKey&&p.provider==(ds?"deepseek":"fangzhou")?"已有密钥，留空可沿用。":"密钥保存在 Windows 凭据管理器。")+
-      (ds&&state.standaloneReady?"使用独立 DSH 会话。":"使用内置对话。");
+      (state.standaloneReady?"使用独立 DSH 会话。":"使用内置对话。");
    };
    provider.SelectedIndexChanged+=(a,b)=>{key.Clear();update();};update();
    next=At(card,"连接并测试",318,393,()=>MeetingStep("connect",null,ds?"deepseek":"fangzhou",key.Text),true,150);
   } else if(i==3){
-   bool tools=state.standaloneReady&&p.provider=="deepseek"&&p.agentRuntime=="dsh";
+   bool tools=state.standaloneReady&&p.agentRuntime=="dsh";
    var plan=Choice(card,"能力组合",26,101,440,new[]{"陪你聊天","聪明的小伙伴（推荐）","自己选择"},"聪明的小伙伴（推荐）");
    var mem=Toggle(card,"使用相关记忆",true,26,166,187);
    var web=Toggle(card,"联网查公开资料",true,238,166,224);

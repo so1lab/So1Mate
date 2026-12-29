@@ -234,10 +234,10 @@ internal sealed partial class ManagerForm {
   var runtimeDetail=Place(card,TextLabel("",9,false,Muted),234,316,card.Width-254,25);
   runtimeHint.Anchor=runtimeDetail.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
   Action showRuntime=()=>{
-   bool dsh=chosen==0&&runtime.SelectedIndex==1;
+   bool dsh=runtime.SelectedIndex==1;
    agentTools.Visible=services.Visible=custom.Visible=jump.Visible=dsh;
-   runtimeHint.Text=dsh?"使用独立会话，与办公 DSH 隔离。":chosen==0?"使用桌伴内置对话，保存后生效。":"当前服务仅支持内置对话。";
-   runtimeDetail.Text=dsh?"在下方管理工作区权限和 MCP 工具。":"DSH 独立预览仅支持 DeepSeek 官方。";
+   runtimeHint.Text=dsh?"独立会话 · 沿用角色记忆和工具权限":"使用桌伴内置对话，保存后生效。";
+   runtimeDetail.Text=dsh?(chosen==0?"在下方管理工作区权限和 MCP 工具。":"建议先测试工具调用。网页读取需授权浏览器 MCP。"):"可切换到 DSH 独立会话。";
    runtimeHint.ForeColor=dsh?FieldFocus:Muted;
    runtime.AccessibleDescription=runtimeHint.Text+runtimeDetail.Text;
   };
@@ -248,7 +248,7 @@ internal sealed partial class ManagerForm {
   ai=Strong(card,"",430);
 
   Func<ModelProfile> read=()=>new ModelProfile{provider=codes[chosen],baseUrl=address.Text,model=model.Text,enabled=on.Checked,
-   agentRuntime=chosen==0&&runtime.SelectedIndex==1?"dsh":"builtin",
+   agentRuntime=runtime.SelectedIndex==1?"dsh":"builtin",
    agentWorkspace=work.Checked,agentCompute=compute.Checked,agentExport=work.Checked&&publish.Checked,
    agentMcpInstalled=mcp.Installed,agentMcpEnabled=mcp.Enabled,agentMcpServers=mcp.Servers.ToArray(),
    includeMemory=recall.Checked,desktopBubble=bubble.Checked,disableWeb=!web.Checked};
@@ -299,12 +299,12 @@ internal sealed partial class ManagerForm {
    if(chosen==1)model.Items.AddRange(ModelEndpoint.FangzhouModels);
    model.Text=edit.model;key.Text=typedKeys[chosen]??"";
    address.ReadOnly=chosen==0||chosen==1;address.Text=edit.baseUrl;
-   on.Checked=edit.enabled;recall.Checked=edit.includeMemory;bubble.Checked=edit.desktopBubble;web.Checked=!edit.disableWeb;web.Visible=chosen==0;
+   on.Checked=edit.enabled;recall.Checked=edit.includeMemory;bubble.Checked=edit.desktopBubble;web.Checked=!edit.disableWeb;web.Visible=true;
    mcp.Installed=edit.agentMcpInstalled;mcp.Enabled=edit.agentMcpEnabled;
    mcp.LoadServers(edit.agentMcpServers);
    mcp.Loading=false;mcp.Refresh();mcp.RefreshServers();
-   runtime.Enabled=chosen==0;
-   runtime.SelectedIndex=chosen==0&&edit.agentRuntime=="dsh"?1:0;
+   runtime.Enabled=true;
+   runtime.SelectedIndex=edit.agentRuntime=="dsh"?1:0;
    showRuntime();
    deepSeekKey.Visible=docs.Visible=chosen==0;ollamaDocs.Visible=chosen==2;fangzhouConsole.Visible=fangzhouDocs.Visible=chosen==1;
    credential();message.Text="";
@@ -313,7 +313,15 @@ internal sealed partial class ManagerForm {
    int index=i;
    var button=ButtonFor(names[i],()=>{
     if(chosen==index)return;
-    drafts[chosen]=read();typedKeys[chosen]=key.Text;chosen=index;fill();
+    var current=drafts[chosen]=read();
+    // Provider controls own only their endpoint, model and key. Carry the live grants
+    // (including explicit revocations) rather than an old per-provider snapshot.
+    var dest=drafts[index];
+    dest.agentRuntime=current.agentRuntime;dest.enabled=current.enabled;
+    dest.agentWorkspace=current.agentWorkspace;dest.agentCompute=current.agentCompute;dest.agentExport=current.agentExport;
+    dest.disableWeb=current.disableWeb;dest.desktopBubble=current.desktopBubble;dest.includeMemory=current.includeMemory;
+    dest.agentMcpInstalled=current.agentMcpInstalled;dest.agentMcpEnabled=current.agentMcpEnabled;dest.agentMcpServers=current.agentMcpServers;
+    typedKeys[chosen]=key.Text;chosen=index;fill();
    });
    serviceButtons[i]=Place(card,button,20+i*143,50,135,35);
   }
@@ -474,7 +482,7 @@ internal sealed partial class ManagerForm {
   }
   if(checkConnection!=null)checkConnection.Enabled=!status.pending;
   if(chatFeed==null)return;
-  bool canUse=profile.enabled&&(profile.provider!="deepseek"||state.hasKey);
+  bool canUse=profile.enabled&&(!ModelEndpoint.RequiresKey(profile.provider)||state.hasKey);
   chatMode.Text=state.desktopLayoutPending?"正在查看桌面…":status.pending?status.phase+"…":canUse?runtimeLabel+"  ·  "+profile.model+"  ·  "+status.phase:"本地模式  ·  可查任务进度、切换专注和保存偏好";
   sendChat.Text=status.pending?"补充":"发送";sendChat.Enabled=(!status.pending||draftFiles.Count==0)&&!readingFiles&&!sendingDraft;stopChat.Visible=stopChat.Enabled=status.pending||state.desktopLayoutPending;
   retryChat.Visible=state.canRetryChat;retryChat.Enabled=!status.pending;
